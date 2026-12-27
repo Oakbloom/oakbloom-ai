@@ -14,6 +14,9 @@ GIB = 1024 ** 3
 json.dump({"ram": 32 * GIB, "cpu": "Test", "gpu": None, "gpus": [], "freeDisk": 400e9}, open(T + "/hw.json", "w"))
 env = {"HOME": HOME, "PATH": BIN + ":/usr/bin:/bin", "LANG": "C.UTF-8", "TMPDIR": T, "TERM": "xterm-256color", "OAK_PORT": PORT, "OAK_IDLE_MS": "99999999",
        "OAK_ENGINE_URL": "http://127.0.0.1:" + EP, "OAK_TEST_HARDWARE": T + "/hw.json", "FRESH": "1", "OAK_REQS": T + "/reqs.jsonl", "GH_FAKE": GH}
+# The Core cannot reach GitHub either, as when a repository is private: the update must go through gh (the real repository is public).
+open(T + "/no-github.js", "w").write("const f = globalThis.fetch; globalThis.fetch = (u, ...a) => (String(u.url || u).startsWith('https://api.github.com') ? Promise.reject(new TypeError('fetch failed')) : f(u, ...a));\n")
+env["NODE_OPTIONS"] = '--require "%s/no-github.js"' % T
 # gh: signed in only while the file "in" is there; it lists the releases and hands out the files.
 open(BIN + "/gh", "w").write("""#!/bin/sh
 [ -f "$GH_FAKE/in" ] || { echo 'To get started with GitHub CLI, please run:  gh auth login' >&2; exit 4; }
