@@ -1,9 +1,8 @@
-# test only: a tiny stand-in for api.github.com (releases of a private repo) on 127.0.0.1:9940.
+# test only: a tiny stand-in for api.github.com (releases of the public repo) on 127.0.0.1:9940.
 # Serves ~/work/ghfake/oakbloom-<FAKE_GH_VER>.zip (default 2.27.5) as the asset of that release. Logs to ~/work/ghfake/log.jsonl.
-# 2.29: a file "public" in that folder makes the repo public (no token needed); "baddigest" sends a wrong sha256 digest.
+# As GitHub does, it refuses a request with a key it does not know. A file "baddigest" in that folder sends a wrong sha256 digest.
 import hashlib, json, os, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-GOOD = 'Bearer github_pat_' + 'A' * 50
 D = os.path.expanduser('~/work/ghfake'); VER = os.environ.get('FAKE_GH_VER', '2.27.5'); ZIP = os.path.join(D, f'oakbloom-{VER}.zip')
 def digest():
     if os.path.exists(os.path.join(D, 'baddigest')): return 'sha256:' + '0' * 64
@@ -19,9 +18,8 @@ class H(BaseHTTPRequestHandler):
         open(os.path.join(D, 'log.jsonl'), 'a').write(json.dumps({'path': self.path, 'auth': auth, 'accept': self.headers.get('Accept')}) + '\n')
         if self.path.startswith('/dl/'):
             return self.send(200, open(ZIP, 'rb').read(), 'application/octet-stream')
-        public = os.path.exists(os.path.join(D, 'public'))
-        if auth != GOOD and not (public and auth is None): return self.send(401, b'{"message":"Bad credentials"}')
-        if self.path == '/repos/oakbloom/oakbloom-ai': return self.send(200, json.dumps({'full_name': 'oakbloom/oakbloom-ai', 'private': True}).encode())
+        if auth: return self.send(401, b'{"message":"Bad credentials"}')
+        if self.path == '/repos/oakbloom/oakbloom-ai': return self.send(200, json.dumps({'full_name': 'oakbloom/oakbloom-ai', 'private': False}).encode())
         if self.path.startswith('/repos/oakbloom/oakbloom-ai/releases?'):
             if os.path.exists(os.path.join(D, 'none')): return self.send(200, b'[]')
             rel = [{'name': 'Oakbloom 2.99.0 beta', 'tag_name': 'v2.99.0', 'draft': False, 'prerelease': True, 'assets': [{'id': 99, 'name': 'oakbloom-2.99.0.zip', 'size': 10}]},

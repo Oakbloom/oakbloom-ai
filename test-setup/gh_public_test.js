@@ -1,5 +1,5 @@
 // 2.29: updates from a PUBLIC GitHub repo without a token (Node Playwright version of the test).
-// Start fake_github.py with FAKE_GH_VER=2.29.5 and a file ~/work/ghfake/public, and the Core with
+// Start fake_github.py with FAKE_GH_VER=2.29.5, and the Core with
 // OAK_TEST_GITHUB=http://127.0.0.1:9940 OAK_TEST_UPDATE=1. Usage: node gh_public_test.js light|dark <shot dir>
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -23,7 +23,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   console.log('start:', await gh());
   await pg.click('#gh-update button:has-text("Check now")'); await wait(1200);
   console.log('checked:', await gh());
-  console.log('token box open:', await pg.locator('.gh-token-box').evaluate(d => d.open));
+  console.log('token box gone:', await pg.locator('#gh-update input, .gh-token-box').count() === 0);
   await pg.screenshot({ path: `${SH}/ghp-newer-${mode}.png` });
   fs.writeFileSync(path.join(D, 'baddigest'), '');
   await pg.click('#gh-update button:has-text("Check now")'); await wait(1200);
@@ -50,14 +50,5 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await pg.screenshot({ path: `${SH}/ghp-autooff-${mode}.png` });
   await pg.click('#gh-update button:has-text("Turn on automatic checks")'); await wait(800);
   console.log('auto on again:', (await gh()).includes('Turn off automatic checks'));
-  await pg.click('.gh-token-box > summary'); await wait(300);
-  await pg.fill('.gh-token', 'hello'); await pg.click('#gh-update button:has-text("Save token")'); await wait(600);
-  console.log('bad token, box still open:', await pg.locator('.gh-token-box').evaluate(d => d.open), '|', (await gh()).slice(-110));
-  await pg.locator('#gh-update').scrollIntoViewIfNeeded();
-  await pg.screenshot({ path: `${SH}/ghp-token-${mode}.png` });
-  await pg.fill('.gh-token', 'github_pat_' + 'A'.repeat(50)); await pg.click('#gh-update button:has-text("Save token")'); await wait(1500);
-  console.log('with token:', await gh());
-  await pg.click('#gh-update button:has-text("Remove token")'); await pg.click('#gh-update button:has-text("Remove?")'); await wait(800);
-  console.log('token removed:', await gh());
   console.log('errors', errs); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

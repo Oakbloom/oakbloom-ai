@@ -654,11 +654,6 @@ header .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; 
 .gh-update h4 { margin: 0 0 6px; font-size: 14px; }
 .gh-update p { margin: 0 0 10px; }
 .gh-update a { color: var(--accent); }
-.gh-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-.gh-token { flex: 1; min-width: 0; padding: 7px 10px; font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); outline: none; }
-.gh-token:focus { border-color: var(--accent); }
-.gh-token-box { margin-top: 12px; font-size: 13px; } .gh-token-box > summary { cursor: pointer; color: var(--quiet); }
-.gh-token-box[open] > summary { margin-bottom: 8px; }
 .gh-notes { margin-top: 8px; font-size: 13px; } .gh-notes > div { white-space: pre-wrap; margin-top: 4px; }
 
 /* 2.27.1: pasted text chips open the full text */

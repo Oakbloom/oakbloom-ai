@@ -19,11 +19,8 @@ case "$(uname -m)" in x86_64|amd64|aarch64|arm64) ;; *) stop "Oakbloom needs a 6
 for t in curl tar xz sha256sum python3; do command -v "$t" >/dev/null 2>&1 || stop "$t is needed (sudo dnf install $t)."; done
 
 say 'Looking for the newest Oakbloom on GitHub'
-GH=0; command -v gh >/dev/null 2>&1 && gh auth token >/dev/null 2>&1 && GH=1
-if [ "$GH" = 1 ]; then JSON=$(gh api "repos/$REPO/releases?per_page=10") || stop 'GitHub did not show the releases. Is this the right account? (gh auth status)'
-else JSON=$(curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: Oakbloom-installer' "$API/repos/$REPO/releases?per_page=10") || stop 'GitHub did not show the releases. If you have access to them, sign in once and run this again: sudo dnf install gh; gh auth login'
-fi
-# The newest non-draft, non-pre-release asset named oakbloom-X.Y.Z.zip with a SHA-256: "name sum id url" (python3 is part
+JSON=$(curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: Oakbloom-installer' "$API/repos/$REPO/releases?per_page=10") || stop 'GitHub did not show the releases. Check the internet connection, or try again in an hour (GitHub limits how often one network may ask).'
+# The newest non-draft, non-pre-release asset named oakbloom-X.Y.Z.zip with a SHA-256: "name sum url" (python3 is part
 # of every Fedora install).
 PICK=$(printf '%s' "$JSON" | python3 -I -c '
 import json, re, sys
@@ -34,16 +31,15 @@ for r in json.load(sys.stdin):
         m = re.fullmatch(r"oakbloom-(\d+)\.(\d+)\.(\d+)\.zip", a.get("name", ""))
         d = re.fullmatch(r"sha256:([0-9a-f]{64})", a.get("digest") or "")
         if m and d and (best is None or tuple(map(int, m.groups())) > best[0]):
-            best = (tuple(map(int, m.groups())), a["name"], d.group(1), a["id"], a["browser_download_url"])
+            best = (tuple(map(int, m.groups())), a["name"], d.group(1), a["browser_download_url"])
 if best: print(*best[1:])
 ') || stop 'Could not read the list of releases.'
 [ -n "$PICK" ] || stop 'GitHub has no Oakbloom release (with a checksum) to install yet.'
-NAME=${PICK%% *}; REST=${PICK#* }; SUM=${REST%% *}; REST=${REST#* }; ID=${REST%% *}; URL=${REST#* }
+NAME=${PICK%% *}; REST=${PICK#* }; SUM=${REST%% *}; URL=${REST#* }
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 say "Downloading $NAME"
-if [ "$GH" = 1 ]; then gh api -H 'Accept: application/octet-stream' "repos/$REPO/releases/assets/$ID" > "$TMP/$NAME" || stop 'The download failed.'
-else curl -fL --retry 3 -H 'User-Agent: Oakbloom-installer' -o "$TMP/$NAME" "$URL" || stop 'The download failed.'; fi
+curl -fL --retry 3 -H 'User-Agent: Oakbloom-installer' -o "$TMP/$NAME" "$URL" || stop 'The download failed.'
 echo "$SUM  $TMP/$NAME" | sha256sum -c - >/dev/null 2>&1 || stop 'The downloaded file does not match its checksum on GitHub.'
 echo '    Checksum matches.'
 python3 -I -m zipfile -e "$TMP/$NAME" "$TMP/x" || stop 'The downloaded file could not be unpacked.'
