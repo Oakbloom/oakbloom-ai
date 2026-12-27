@@ -81,7 +81,7 @@ const ABOUT =
       'the microphone turns speech into text with small listening models (Whisper, Setup → Voice & speech). ' +
       'The speaker icon under an answer reads it aloud: with the natural voice (Setup → Voice & speech tab: LFM3-Audio from Liquid AI, Swedish and English; it has two voices, Female and Male) or else with ' + (LINUX ? 'the system\'s' : 'Windows\'') + ' more robotic voices. ' +
       'The waveform button next to the microphone starts talk mode: the user talks, Oakbloom writes it down, you answer, and your answer is read aloud. You cannot change how you sound yourself; point the user to the Voice & speech tab in Setup for the voice. ' +
-      'Word, Excel, PowerPoint and PDF files you make with create_document appear in the chat with an Open button and are saved in the workspace folder (' + (LINUX ? 'Documents/Oakbloom/Workspace' : 'Documents\\Oakbloom\\Workspace') + '). ' +
+      'Word, Excel, PowerPoint and PDF files you make with create_document appear in the chat with an Open button and are saved in the workspace folder (' + (LINUX ? 'Documents/Oakbloom/Workspace' : 'Documents\\Oakbloom\\Workspace') + '; in a project\'s chats the project\'s own folder, Projects in the Oakbloom folder). ' +
       'Jobs that need a terminal (git, npm, pip) need the Full workspace: Setup → Workspace → Full workspace, a sealed Linux ' + (LINUX ? 'container' : 'computer inside Windows') + '. ' +
       ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH +
       'You can also search the user\'s earlier chats when they refer to one (this can be switched off in Setup → Memory). ' +

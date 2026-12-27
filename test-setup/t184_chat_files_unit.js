@@ -10,14 +10,14 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   for (const d of [path.join(data, 'images'), workspace, parts, path.join(home, 'Pictures')]) fs.mkdirSync(d, { recursive: true });
   const images = require('../app/core/lib/images').makeImages(data), made = require('../app/core/lib/made').makeMade({ file: path.join(data, 'made.json'), source: images.source, folder: async k => path.join(home, k) });
   const store = require('../app/core/lib/store').open(data);
-  const list = ids => filesOf({ chats: ids.map(id => store.allMessages(id).sort((x, y) => x.id - y.id)), others: () => store.otherMessages(ids), workspace, parts, made, copyOf: images.source }).map(f => path.relative(home, f).split(path.sep).join('/'));
+  const list = ids => filesOf({ chats: ids.map(id => store.allMessages(id).sort((x, y) => x.id - y.id)), others: () => [...store.otherMessages(ids)].map(r => ({ ...r, folder: r.project && 'Games' })), workspace, projects: path.join(home, 'Projects'), parts, made, copyOf: images.source }).map(f => path.relative(home, f).split(path.sep).join('/'));
   const ws = (n, t = n) => { const f = path.join(workspace, n); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); };
   const tool = (c, name, args, more = {}) => store.addMessage(c, 'tool', 'x', { name, args, ok: true, ...more });
   const ask = (c, t) => store.addMessage(c, 'user', t);
   const picture = async (c, title) => { const id = crypto.randomUUID() + '.png'; fs.writeFileSync(path.join(data, 'images', id), title); await made.keep(id, title); tool(c, 'make_picture', { prompt: title }, { images: [{ id, type: 'image/png' }] }); return id; };
 
   // the user's own files, there before the chat
-  ws('mine.csv'); ws('mine.txt'); ws('old.csv'); fs.writeFileSync(path.join(parts, 'scan.stl'), 'scan'); fs.writeFileSync(path.join(home, 'Pictures/holiday.png'), 'h');
+  fs.mkdirSync(path.join(home, 'Projects/Games'), { recursive: true }); fs.writeFileSync(path.join(home, 'Projects/Games/mine.txt'), 'mine'); ws('mine.csv'); ws('mine.txt'); ws('old.csv'); fs.writeFileSync(path.join(parts, 'scan.stl'), 'scan'); fs.writeFileSync(path.join(home, 'Pictures/holiday.png'), 'h');
   await wait(3100);
   const A = store.createChat('A').id, B = store.createChat('B').id;
   ask(A, `Look [3D/CAD file from the user, saved by Oakbloom at: ${path.join(parts, 'scan.stl')}]`);
@@ -50,6 +50,14 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const W = store.createChat('W').id; ask(W, 'open Workspace\\game\\index.html'); a.deepEqual(list([A]), all.filter(f => !/game/.test(f))); store.deleteChat(W);
   // changed by the user afterwards
   await wait(1700); ws('report.docx', 'my own words'); a.deepEqual(list([A]), all.filter(f => !/report/.test(f)));
+
+  // 2.195: in a project's folder: another project's index.html is not this one; a chat in the same project that names it uses it
+  const pr = store.createProject('Games'), G = store.createChat('G', null, pr.id).id, pf = (n, t = 'x') => { const f = path.join(home, 'Projects/Games', n); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); return f; };
+  pf('index.html'); tool(G, 'write_file', { path: 'index.html' }, { file: '../Projects/Games/index.html' }); tool(G, 'read_file', { path: 'mine.txt' }); pf('mine.txt'); tool(G, 'write_file', { path: 'mine.txt' }, { file: '../Projects/Games/mine.txt' });
+  const pc = pf('pc/a.html'); tool(G, 'write_file', { path: pc }, { file: pc }); pf('../Other/x.html'); tool(G, 'write_file', { path: 'x' }, { file: '../Projects/../x.html' });
+  ask(B, 'index.html'); const g = ['Projects/Games/index.html', 'Projects/Games/pc/a.html']; a.deepEqual(list([G]), g);
+  const H = store.createChat('H', null, pr.id).id; ask(H, 'change index.html'); a.deepEqual(list([G]), g.slice(1)); store.deleteChat(H);
+  ask(B, 'see Projects/Games/index.html'); a.deepEqual(list([G]), g.slice(1), 'named in full'); store.deleteChat(G);
 
   // the trash
   if (process.platform === 'linux') { process.env.HOME = dir; process.env.XDG_DATA_HOME = path.join(dir, 'share'); }
