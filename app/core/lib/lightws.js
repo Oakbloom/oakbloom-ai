@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { spawn, execFile } = require('node:child_process');
 const textfile = require('./textfile');
+const dirs = require('./projectdirs');
 
 // Pyodide from the npm registry, checked against its published sha512 before anything is unpacked.
 const PYODIDE = {
@@ -21,16 +22,18 @@ const DEFAULT_TIMEOUT = 60, MAX_TIMEOUT = 600, OUT_CAP = 16000;
 // --allow-net exists from Node 25; older Node has no network permission (and then needs no flag).
 const NET_FLAG = Number(process.versions.node.split('.')[0]) >= 25 ? ['--allow-net'] : [];
 
-const state = { root: null, folder: null, parts: null };   // 2.43: parts = the Oakbloom Parts folder (read-only for programs)
+const state = { root: null, folder: null, projects: null, parts: null };   // 2.43: parts = the Oakbloom Parts folder (read-only for programs)
 const pyDir = () => path.join(state.root, 'pyodide', PYODIDE.version);
 const cacheDir = () => path.join(state.root, 'packages');
 const RUNNER = path.join(__dirname, 'light-runner.mjs');
 const PRELOAD = path.join(__dirname, 'light-preload.mjs');
 
 // root: Oakbloom's own folder for Pyodide; folder: the workspace (a normal folder the user can open).
-function configure({ root, folder }) {
+// projects: the folder with the projects' own (2.195).
+function configure({ root, folder, projects = null }) {
   state.root = root;
   state.folder = folder ? path.resolve(folder) : folder;   // 2.43: the same folder however its slashes are written
+  state.projects = projects ? path.resolve(projects) : null;
 }
 // 2.43: connectors (ScanRuler, SolidCraft…) save their files in the Parts folder; the model may read them there.
 function setParts(dir) { state.parts = dir || null; }
@@ -156,17 +159,24 @@ async function setup(onStatus = () => {}) {
 }
 
 // ---------- paths inside the workspace ----------
+// The folder of this answer: the project's (2.195), else Workspace.
+const folder = () => { const f = dirs.here(); return f && state.projects ? path.join(state.projects, f) : state.folder; };
 function wsPath(p) {
+  // 2.195: a name from the chat's list of files says which project's folder it is in (never what a model writes: it has one folder).
+  const its = state.projects && dirs.split(p), at = dirs.here();
+  if (its && (!at || at === its.folder)) p = its.rel;
+  const root = its && !at ? path.join(state.projects, its.folder) : folder();
   let rel = String(p || '').trim().replace(/\\/g, '/');
   rel = rel.replace(/^~\/Workspace\/?/i, '').replace(/^\/?workspace\/?/i, '').replace(/^\.\//, '');
   if (!rel || rel.endsWith('/')) throw new Error('give a file name, for example "hello.py"');
   if (/^[a-z]:/i.test(rel) || rel.startsWith('/')) throw new Error('use a path inside the workspace, for example "data/report.csv"');
-  const full = path.resolve(state.folder, rel);
-  if (full !== state.folder && !full.startsWith(state.folder + path.sep)) throw new Error('the path must stay inside the workspace');
+  const full = path.resolve(root, rel);
+  if (full !== root && !full.startsWith(root + path.sep)) throw new Error('the path must stay inside the workspace');
   // A link inside the workspace must not lead out of it.
+  if (its && !fs.existsSync(root)) throw new Error('That file is not there any more.');
   let dir = path.dirname(full);
-  while (!fs.existsSync(dir) && dir.length > state.folder.length) dir = path.dirname(dir);
-  const real = fs.realpathSync(dir), base = fs.realpathSync(state.folder);
+  while (!fs.existsSync(dir) && dir.length > root.length) dir = path.dirname(dir);
+  const real = fs.realpathSync(dir), base = fs.realpathSync(root);
   const outside = p => p !== base && !p.startsWith(base + path.sep);
   if (outside(real)) throw new Error('the path must stay inside the workspace');
   // 2.180.1: the file itself may be a link too, also one to a file that does not exist yet.
@@ -174,14 +184,14 @@ function wsPath(p) {
   if (link) { let to = null; try { to = fs.realpathSync(full); } catch { /* leads nowhere */ } if (!to || outside(to)) throw new Error('the path must stay inside the workspace'); }
   return full;
 }
-const relOf = full => path.relative(state.folder, full).split(path.sep).join('/');
+const relOf = full => path.relative(folder(), full).split(path.sep).join('/');
 function clip(s) { return s.length > OUT_CAP ? `${s.slice(0, OUT_CAP / 4)}\n…(${s.length - OUT_CAP} characters cut)…\n${s.slice(-OUT_CAP * 3 / 4)}` : s; }
 
 // ---------- running ----------
 function runNode(args, { input, timeout, signal }) {
   return new Promise(resolve => {
     const env = { SystemRoot: process.env.SystemRoot || '', PATH: '', TEMP: cacheDir(), TMP: cacheDir(), NODE_OPTIONS: '' };
-    const child = spawn(process.execPath, args, { cwd: state.folder, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, args, { cwd: folder(), env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', done = false;
     const add = d => { out += d; if (out.length > OUT_CAP * 6) out = out.slice(0, OUT_CAP) + '\n…\n' + out.slice(-OUT_CAP * 2); };
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');   // a letter such as å may lie across two pieces
@@ -196,7 +206,7 @@ function runNode(args, { input, timeout, signal }) {
     child.stdin.end(input == null ? '' : input);
   });
 }
-const sandbox = (...readOnly) => ['--permission', ...readOnly.map(p => `--allow-fs-read=${p}`), `--allow-fs-read=${state.folder}`, `--allow-fs-write=${state.folder}`, ...NET_FLAG];
+const sandbox = (...readOnly) => ['--permission', ...readOnly.map(p => `--allow-fs-read=${p}`), `--allow-fs-read=${folder()}`, `--allow-fs-write=${folder()}`, ...NET_FLAG];
 
 // 2.72: what this workspace can never do (a terminal: git, npm, pip, programs). The Full workspace can, so the model
 // says so and the chat shows a card that sets it up. Costs nothing until it happens.
@@ -242,7 +252,7 @@ function snapshot() {
       else if (d.isFile() && newfiles.isMade(d.name)) { try { seen.set(relOf(full), fs.statSync(full).mtimeMs); } catch {} }
     }
   };
-  if (state.folder) walk(state.folder, 0);
+  if (folder()) walk(folder(), 0);
   return seen;
 }
 function madeFiles(before) {
@@ -267,7 +277,7 @@ async function runPython({ file, code, timeout_seconds } = {}, signal) {
   const before = snapshot();
   // 2.43: the Parts folder is mounted read-only at /parts (Node lets the runner read it, never write it).
   const parts = state.parts && fs.existsSync(state.parts) ? [`--allow-fs-read=${state.parts}`] : [];
-  const r = await runNode([...sandbox(pyDir(), RUNNER), ...parts, `--allow-fs-write=${cacheDir()}`, `--allow-fs-read=${cacheDir()}`, RUNNER, pyDir(), state.folder, cacheDir(), target, ...(parts.length ? [state.parts] : [])],
+  const r = await runNode([...sandbox(pyDir(), RUNNER), ...parts, `--allow-fs-write=${cacheDir()}`, `--allow-fs-read=${cacheDir()}`, RUNNER, pyDir(), folder(), cacheDir(), target, ...(parts.length ? [state.parts] : [])],
     { input, timeout: (t + 15) * 1000, signal });     // + time for Python to start and load packages
   return { ...result(r, started, t, parts.length > 0), files: madeFiles(before) };
 }
@@ -295,6 +305,7 @@ function writeFile({ path: p, content }) {
 }
 // 2.22: binary files the Core makes for the model (Word and Excel documents).
 function writeBytes(p, buf) {
+  fs.mkdirSync(folder(), { recursive: true });
   const full = wsPath(p);
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, buf);
@@ -336,7 +347,7 @@ function listFiles() {
       else rows.push(`${relOf(full)} (${fs.statSync(full).size} bytes)`);
     }
   };
-  try { walk(state.folder, 0); } catch (e) { return { ok: false, text: `Could not list the workspace: ${e.message}`, summary: 'failed' }; }
+  try { walk(folder(), 0); } catch (e) { return { ok: false, text: `Could not list the workspace: ${e.message}`, summary: 'failed' }; }
   return { ok: true, text: rows.length ? rows.join('\n') + (rows.length >= 300 ? '\n…' : '') : '(the workspace is empty)', summary: `${rows.length} entries`, sources: [] };
 }
 
@@ -366,8 +377,9 @@ function label(name, a) {
   if (name === 'look_at_page') return require('./preview').label(a);
   return null;
 }
-async function execute(name, args, signal) {
-  try { if (state.folder) fs.mkdirSync(state.folder, { recursive: true }); } catch {}   // the user may have deleted the folder; without it every path fails
+async function execute(name, args, signal) { return dirs.marked(await run(name, args, signal)); }
+async function run(name, args, signal) {
+  try { if (folder()) fs.mkdirSync(folder(), { recursive: true }); } catch {}   // the user may have deleted the folder; without it every path fails
   if (name === 'run_command') return needsFull('there is no run_command here.');
   if (name === 'run_python') return runPython(args, signal);
   if (name === 'run_javascript') return runJavascript(args, signal);
@@ -383,10 +395,10 @@ async function execute(name, args, signal) {
   return null;
 }
 function openFolder() {
-  if (process.platform === 'linux') return require('./platform').openPath(state.folder);   // 2.75: GNOME Files
+  if (process.platform === 'linux') return require('./platform').openPath(folder());   // 2.75: GNOME Files
   return new Promise(resolve => {
     if (process.platform !== 'win32') return resolve(false);
-    execFile('explorer.exe', [state.folder], () => resolve(true));   // not windowsHide: Explorer would open hidden
+    execFile('explorer.exe', [folder()], () => resolve(true));   // not windowsHide: Explorer would open hidden
   });
 }
 
@@ -394,9 +406,9 @@ function openFolder() {
 function listNames() {
   const out = [];
   try {
-    for (const e of fs.readdirSync(state.folder, { withFileTypes: true })) {
+    for (const e of fs.readdirSync(folder(), { withFileTypes: true })) {
       if (e.name === 'README.txt') continue;
-      if (e.isDirectory()) { for (const f of fs.readdirSync(path.join(state.folder, e.name)).slice(0, 20)) out.push(`${e.name}/${f}`); }
+      if (e.isDirectory()) { for (const f of fs.readdirSync(path.join(folder(), e.name)).slice(0, 20)) out.push(`${e.name}/${f}`); }
       else out.push(e.name);
     }
   } catch { return null; }

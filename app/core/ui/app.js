@@ -212,13 +212,13 @@ function makeTurn() {
     const made = ev.file || (ev.status === 'done' && (ev.files || []).find(f => !/\.(html?|svg|png|jpe?g|gif|webp)$/i.test(f)));
     if (made && !s.querySelector('.open-ws') && ev.name !== 'create_document') {   // documents get their own card
       // Right on the step line, so it is visible without unfolding the step.
-      const b = el('button', 'open-ws', 'Show in folder'); b.type = 'button'; b.title = `Show ${made} in ${whereOf(made)}`;
+      const b = el('button', 'open-ws', 'Show in folder'); b.type = 'button'; b.title = `Show ${nameOf(made)} in ${whereOf(made)}`;
       b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); b.blur(); openWorkspace(b, null, made); });
       if (made !== ev.file) s.querySelector('.res').textContent += ` · ${made.split('/').pop()}`;   // which file the buttons are for
       s.querySelector('summary').append(b);
       // A PDF can be opened directly (pages and pictures have their own card below).
       if (onPc(made) ? OPENABLE.test(made) : !VIEW_HERE.test(made) && OPENABLE.test(made) && (made !== ev.file || /\.pdf$/i.test(made))) {
-        const o = el('button', 'open-ws', 'Open'); o.type = 'button'; o.title = `Open ${made}`;
+        const o = el('button', 'open-ws', 'Open'); o.type = 'button'; o.title = `Open ${nameOf(made)}`;
         o.addEventListener('click', async e => {
           e.preventDefault(); e.stopPropagation(); o.blur();
           const r = await getJson(`/api/workspace/open?file=${encodeURIComponent(made)}`, { method: 'POST' }).catch(err => ({ opened: false, error: err.message }));
@@ -261,7 +261,7 @@ function makeTurn() {
       if (onPc(f) || !/\.(html?|svg|png|jpe?g|gif|webp)$/i.test(f)) continue;
       turn.previews = turn.previews || new Map();
       let card = turn.previews.get(f);
-      if (card) card.reload(); else { card = previewCard({ file: f }, f); turn.previews.set(f, card); }
+      if (card) card.reload(); else { card = previewCard({ file: f }, nameOf(f)); turn.previews.set(f, card); }
       root.insertBefore(card, status);
       turn.text = null; turn.textSrc = '';
     }
@@ -400,15 +400,15 @@ function docCard(file, summary) {
   icon.setAttribute('aria-hidden', 'true');
   const info = el('div', 'doc-info');
   info.append(el('div', 'doc-name', file.split('/').pop()), el('div', 'doc-sub', summary || what));
-  const open = el('button', 'doc-open', 'Open'); open.type = 'button'; open.title = `Open ${file} in ${program}`;
+  const open = el('button', 'doc-open', 'Open'); open.type = 'button'; open.title = `Open ${nameOf(file)} in ${program}`;
   open.addEventListener('click', async () => {
     open.disabled = true; open.textContent = 'Opening…';
     const r = await getJson(`/api/workspace/open?file=${encodeURIComponent(file)}`, { method: 'POST' }).catch(err => ({ opened: false, error: err.message }));
     open.disabled = false; open.textContent = r.opened ? 'Opened' : 'Open';
     if (r.opened) setTimeout(() => { open.textContent = 'Open'; }, 1500);
-    else flashHint(r.error || `Could not open ${file}.`);
+    else flashHint(r.error || `Could not open ${nameOf(file)}.`);
   });
-  const folder = el('button', 'doc-folder', 'Show in folder'); folder.type = 'button'; folder.title = `Show ${file} in ${whereOf(file)}`;
+  const folder = el('button', 'doc-folder', 'Show in folder'); folder.type = 'button'; folder.title = `Show ${nameOf(file)} in ${whereOf(file)}`;
   folder.addEventListener('click', () => openWorkspace(folder, null, file));
   card.append(icon, info, el('div', 'doc-actions'));
   card.querySelector('.doc-actions').append(open, folder);
@@ -519,12 +519,12 @@ function previewCard(spec, title, opts = {}) {
   };
   if (page) btn('Reload', 'Start the page again', () => load());
   btn('Bigger', 'Show it in a panel next to the chat', () => openPanel(spec, title));
-  if (spec.file) btn(page ? 'Open in browser' : 'Open', `Open ${spec.file}`, async b => {
+  if (spec.file) btn(page ? 'Open in browser' : 'Open', `Open ${nameOf(spec.file)}`, async b => {
     const r = await getJson(`/api/workspace/open?file=${encodeURIComponent(spec.file)}`, { method: 'POST' }).catch(err => ({ opened: false, error: err.message }));
     flashButton(b, r.opened ? 'Opened' : 'Could not open');
     if (!r.opened && r.error) flashHint(r.error);
   });
-  if (spec.file) btn('Show in folder', `Show ${spec.file} in the workspace folder`, b => openWorkspace(b, null, spec.file));
+  if (spec.file) btn('Show in folder', `Show ${nameOf(spec.file)} in ${whereOf(spec.file)}`, b => openWorkspace(b, null, spec.file));
   if (opts.extra) btns.append(opts.extra);
   card.reload = load;
   load();
@@ -662,7 +662,9 @@ function syncFilesButton() {
 const OPENABLE = /\.(html?|svg|png|jpe?g|gif|webp|bmp|pdf|txt|md|csv|json|docx|xlsx|pptx|mp3|wav|ogg|flac|m4a|mp4|webm|mkv|mov|avi)$/i;
 // 2.178: a file made on the computer itself has its whole path; it opens in its own program, not in the chat.
 const onPc = f => /^(\/|[A-Za-z]:\/)/.test(String(f || ''));
-const whereOf = f => (onPc(f) ? 'its folder' : 'the workspace folder');
+const inProject = f => /^\.\.\/Projects\//.test(String(f || ''));          // 2.195 (lib/projectdirs.js)
+const nameOf = f => String(f || '').replace(/^\.\.\/Projects\/[^/]+\//, '');   // as the model calls it
+const whereOf = f => (onPc(f) ? 'its folder' : inProject(f) ? "the project's folder" : 'the workspace folder');
 const VIEW_HERE = /\.(html?|svg|png|jpe?g|gif|webp|bmp)$/i;
 function fileIcon(f) {
   const ext = (f.match(/\.([a-z0-9]+)$/i) || ['', ''])[1].toLowerCase();
@@ -681,26 +683,26 @@ function showFiles() {
     const row = el('div', 'chat-file');
     const info = el('div', 'doc-info');
     const slash = f.lastIndexOf('/');
-    info.append(el('div', 'doc-name', f.slice(slash + 1)), el('div', 'doc-sub', slash > 0 ? f.slice(0, slash) : 'Workspace'));
-    info.title = f;
+    info.append(el('div', 'doc-name', f.slice(slash + 1)), el('div', 'doc-sub', slash > 0 ? f.slice(0, slash).replace(/^\.\.\//, '') : 'Workspace'));
+    info.title = f.replace(/^\.\.\//, '');
     const acts = el('div', 'doc-actions');
     if (VIEW_HERE.test(f) && !onPc(f)) {
-      const v = el('button', 'doc-folder', 'View'); v.type = 'button'; v.title = `Show ${f} here`;
+      const v = el('button', 'doc-folder', 'View'); v.type = 'button'; v.title = `Show ${nameOf(f)} here`;
       v.addEventListener('click', () => { openPanel({ file: f }, f.split('/').pop()); $('panel-back').hidden = false; });
       acts.append(v);
     }
     if (OPENABLE.test(f)) {
       const o = el('button', 'doc-folder', 'Open'); o.type = 'button';
-      o.title = `Open ${f}${officeKind(f) ? ` in ${officeKind(f)[2]}` : ''}`;
+      o.title = `Open ${nameOf(f)}${officeKind(f) ? ` in ${officeKind(f)[2]}` : ''}`;
       o.addEventListener('click', async () => {
         o.disabled = true; o.textContent = 'Opening…';
         const r = await getJson(`/api/workspace/open?file=${encodeURIComponent(f)}`, { method: 'POST' }).catch(err => ({ opened: false, error: err.message }));
         o.disabled = false; o.textContent = r.opened ? 'Opened' : 'Open';
-        if (r.opened) setTimeout(() => { o.textContent = 'Open'; }, 1500); else flashHint(r.error || `Could not open ${f}.`);
+        if (r.opened) setTimeout(() => { o.textContent = 'Open'; }, 1500); else flashHint(r.error || `Could not open ${nameOf(f)}.`);
       });
       acts.append(o);
     }
-    const d = el('button', 'doc-folder', 'Show in folder'); d.type = 'button'; d.title = `Show ${f} in ${whereOf(f)}`;
+    const d = el('button', 'doc-folder', 'Show in folder'); d.type = 'button'; d.title = `Show ${nameOf(f)} in ${whereOf(f)}`;
     d.addEventListener('click', () => openWorkspace(d, null, f));
     acts.append(d);
     row.append(fileIcon(f), info, acts);
@@ -1585,13 +1587,14 @@ function showProjectLabel() {
   if (pr) { lab.textContent = `\u{1F4C1} ${pr.name} \u203A`; lab.onclick = () => openProject(pr.id); }
 }
 let projectOpen = null;
+$('pd-folder').addEventListener('click', () => { if (projectOpen) getJson(`/api/projects/${projectOpen.id}/open`, { method: 'POST' }).catch(e => flashHint(e.message)); });
 async function openProject(id) {
   const pr = await getJson(`/api/projects/${id}`).catch(e => { flashHint(e.message); return null; });
   if (pr) { projectDraft = null; showProject(pr); }
 }
 function showProject(pr) {
   const isNew = !!projectDraft;
-  projectOpen = pr; $('pd-delete').hidden = isNew;
+  projectOpen = pr; $('pd-delete').hidden = isNew; $('pd-folder').hidden = !pr.folder; $('pd-folder').title = pr.folder ? `Files made in this project: ${pr.folder}` : '';
   $('pd-title').textContent = isNew ? 'New project' : 'Project';
   $('pd-name').value = pr.name; $('pd-instr').value = pr.instructions || '';
   drawProjectFiles(pr);

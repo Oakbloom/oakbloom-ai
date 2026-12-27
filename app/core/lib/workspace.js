@@ -12,6 +12,7 @@ const { execFile, spawn } = require('node:child_process');
 const platform = require('./platform');
 const newfiles = require('./newfiles');
 const podman = require('./podman');
+const dirs = require('./projectdirs');
 
 const DISTRO = 'Oakbloom';
 const USER = 'oakbloom';
@@ -228,9 +229,24 @@ const DEFS = [
     }, required: ['path'] } } },
 ];
 
-// Keeps paths inside ~/Workspace.
+// 2.195: in a project's chat the folder is ~/Projects/<its folder>. The model is told ~/Workspace in every chat (so no chat reads
+// different instructions), and that means this folder in its paths and commands too.
+const place = () => { const f = dirs.here(); return f ? `${HOME}/Projects/${f}` : WS; };
+const sh = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
+// The command's own ~/Workspace. A folder name with a space would fall apart in it, so then a link without one stands for it.
+function inPlace(cmd) {
+  const dir = place(); if (dir === WS) return { cmd, before: '' };
+  const plain = /^[\w\p{L}/.-]+$/u.test(dir), link = `${HOME}/.oak-projects/${crypto.createHash('sha256').update(dir).digest('hex').slice(0, 10)}`;
+  const out = cmd.replace(/(?:~|\$HOME|\$\{HOME\}|\/home\/oakbloom)\/Workspace(?![\w-]|\.\w)/g, () => (plain ? dir : `${link}/.`));
+  return { cmd: out, before: `mkdir -p ${sh(dir)} && cd ${sh(dir)} || exit 1\n` + (plain || out === cmd ? '' : `mkdir -p ~/.oak-projects && ln -sfn ${sh(dir)} ${link}\n`) };
+}
+// Keeps paths inside the chat's folder.
 function wsPath(p) {
-  const rel = String(p || '').replace(/\\/g, '/').replace(/^~\/Workspace\/?/, '').replace(/^\/home\/oakbloom\/Workspace\/?/, '');
+  const its = dirs.split(p), at = dirs.here();              // a name from the chat's list of files (lib/projectdirs.js)
+  if (its && (!at || at === its.folder)) p = its.rel;
+  const WS = its && !at ? `${HOME}/Projects/${its.folder}` : place();
+  let rel = String(p || '').replace(/\\/g, '/').replace(/^(~|\/home\/oakbloom)\/Workspace(\/|$)/, '');
+  for (const d of at ? [WS, WS.replace(HOME, '~')] : []) if (rel === d || rel.startsWith(d + '/')) rel = rel.slice(d.length + 1);
   if (!rel || rel.includes('\0')) throw new Error('A file path is needed.');
   const full = path.posix.normalize(path.posix.join(WS, rel));
   if (full !== WS && !full.startsWith(WS + '/')) throw new Error('Files must stay inside ~/Workspace.');
@@ -293,10 +309,10 @@ async function runCommand({ command, timeout_seconds }, signal) {
   const t = Math.min(MAX_TIMEOUT, Math.max(1, parseInt(timeout_seconds, 10) || DEFAULT_TIMEOUT));
   const tag = crypto.randomBytes(6).toString('hex');
   // `timeout` stops the command inside Linux too, and the tag lets Stop find leftovers.
-  const quoted = `'${cmd.replace(/'/g, `'\\''`)}'`;
+  const at = inPlace(cmd), quoted = sh(at.cmd);
   // Files the command made (a chart saved by matplotlib, a PDF) are listed after it, marked, so the
   // chat can show them; a marker file taken before the run tells which ones are new or changed.
-  const script = `export OAKBLOOM_JOB=${tag}\n${PY_ENV}\nM=$(mktemp); ` +
+  const script = `export OAKBLOOM_JOB=${tag}\n${at.before}${PY_ENV}\nM=$(mktemp); ` +
     `timeout -k 5 ${t} bash -c ${quoted} </dev/null 2>&1; rc=$?; ` +
     `${newfiles.findNew('$M')} | head -200 | sed 's|^\\./|@@OAKFILE@@ |'; rm -f "$M"; exit $rc`;
   const started = Date.now();
@@ -326,7 +342,7 @@ async function writeFile({ path: p, content }, signal) {
   const r = await run(['-d', DISTRO, '-u', USER, '--exec', 'bash', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'write', full], { input: text, timeout: 60000, signal });
   if (r.code !== 0) return { ok: false, text: `Could not write ${p}: ${(r.err || r.out).trim().slice(0, 300)}`, summary: 'write failed' };
   const lines = text ? text.split('\n').length : 0;
-  const rel = full.slice(WS.length + 1);
+  const rel = full.slice(place().length + 1);
   return { ok: true, text: `Wrote ~/Workspace/${rel} (${lines} lines, ${text.length} characters).`, summary: `${lines} lines`, file: rel, sources: [] };
 }
 
@@ -335,7 +351,7 @@ async function writeBytes(p, buf, signal) {
   const full = wsPath(p);
   const r = await run(['-d', DISTRO, '-u', USER, '--exec', 'bash', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'write', full], { input: buf, timeout: 60000, signal });
   if (r.code !== 0) throw new Error((r.err || r.out).trim().slice(0, 300) || 'write failed');
-  return full.slice(WS.length + 1);
+  return full.slice(place().length + 1);
 }
 async function editFile({ path: p, old_text, new_text }, signal) {
   const edit = require('./edit');
@@ -346,7 +362,7 @@ async function editFile({ path: p, old_text, new_text }, signal) {
   // 2.180.1: a file over 64,000 characters came back with its middle cut out, and was then saved like that.
   if (r0.cut) return { ok: false, text: `Error: ${p} is too large for edit_file (max ${EDIT_CAP / 1e6} MB). Change it with a command instead.`, summary: 'too large' };
   if (r0.out.includes('\ufffd')) return { ok: false, text: `Error: ${p} is not saved as UTF-8, so edit_file would spoil its letters. Change it with a command instead (for example with sed or Python).`, summary: 'not UTF-8' };
-  const rel = full.slice(WS.length + 1);
+  const rel = full.slice(place().length + 1);
   const r = edit.apply(r0.out, old_text, new_text, rel);
   if (r.error) return { ok: false, text: `Error: ${r.error}`, summary: 'not changed' };
   const w = await run(['-d', DISTRO, '-u', USER, '--exec', 'bash', '-c', 'cat > "$1"', 'write', full], { input: r.text, timeout: 60000, signal });
@@ -374,7 +390,8 @@ function label(name, a) {
   if (name === 'look_at_page') return require('./preview').label(a);
   return null;
 }
-async function execute(name, args, signal) {
+async function execute(name, args, signal) { return dirs.marked(await runTool(name, args, signal)); }
+async function runTool(name, args, signal) {
   if (name === 'run_command') return runCommand(args, signal);
   if (name === 'write_file') return writeFile(args, signal);
   if (name === 'read_file') return readFile(args, signal);
@@ -406,7 +423,7 @@ function windowsPathOf(p) {
 }
 
 async function listNames() {
-  const r = await run(['-d', DISTRO, '-u', USER, '--cd', WS, '--exec', 'find', '.', '-maxdepth', '2', '-not', '-path', '*/.*', '-type', 'f'], { timeout: 20000 });
+  const r = await run(['-d', DISTRO, '-u', USER, '--cd', WS, '--exec', 'bash', '-c', '[ ! -d "$1" ] || { cd "$1" && find . -maxdepth 2 -not -path "*/.*" -type f; }', 'list', place()], { timeout: 20000 });
   if (r.code !== 0) return null;
   return r.out.split('\n').map(l => l.trim().replace(/^\.\//, '')).filter(Boolean).sort().slice(0, 200);
 }

@@ -166,7 +166,7 @@ function open(dataDir) {
     // The messages of every chat but these, one by one, data as text (2.184: is a file used in another chat too?).
     *otherMessages(ids) {
       const skip = new Set(ids);
-      for (const r of db.prepare(`SELECT chat_id, role, CASE WHEN role = 'user' THEN content ELSE '' END AS content, data FROM ${ALL_ROWS} WHERE role = 'user' OR data IS NOT NULL`).iterate()) if (!skip.has(r.chat_id)) yield r;
+      for (const r of db.prepare(`SELECT chat_id, (SELECT project FROM chats WHERE id = chat_id) AS project, role, CASE WHEN role = 'user' THEN content ELSE '' END AS content, data FROM ${ALL_ROWS} WHERE role = 'user' OR data IS NOT NULL`).iterate()) if (!skip.has(r.chat_id)) yield r;
     },
     // ---------- earlier versions (2.129) ----------
     // Sets everything after message `after` aside as an earlier version. A tail with no answer in it (only an error) is

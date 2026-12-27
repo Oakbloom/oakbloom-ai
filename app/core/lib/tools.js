@@ -296,6 +296,7 @@ function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } c
 
 // 2.22: Word and Excel files (2.33: PowerPoint, 2.178: PDF too), written into a workspace folder (the light one also when no code can run).
 const office = require('./office');
+const dirs = require('./projectdirs');
 async function createDocument(args, folder, signal) {
   const b = office.build(args || {});
   if (b.error) return { ok: false, text: `Error: ${b.error}.`, summary: b.error, sources: [] };
@@ -303,8 +304,8 @@ async function createDocument(args, folder, signal) {
   let rel;
   try { rel = await folder.writeBytes(String(args.path).trim(), b.buffer, signal, args); } catch (e) { return { ok: false, text: `Error: ${e.message}`, summary: e.message, sources: [] }; }
   const size = `${b.summary}, ${Math.max(1, Math.round(b.buffer.length / 1024))} KB`;
-  return { ok: true, text: (folder.question ? `Saved ${rel} (${size}).` : `Created ${rel} (${size}). It is shown in the chat with an Open button, so the user can open it${{ word: ' in Word', excel: ' in Excel', powerpoint: ' in PowerPoint' }[b.kind] || ''}.`) + `${b.note ? '\n' + b.note : ''}`,
-    summary: b.summary, file: rel, sources: [] };
+  return dirs.marked({ ok: true, text: (folder.question ? `Saved ${rel} (${size}).` : `Created ${rel} (${size}). It is shown in the chat with an Open button, so the user can open it${{ word: ' in Word', excel: ' in Excel', powerpoint: ' in PowerPoint' }[b.kind] || ''}.`) + `${b.note ? '\n' + b.note : ''}`,
+    summary: b.summary, file: rel, sources: [] });
 }
 
 // (run_python and the file-writing tools too: on a test PC the model spent 7 of 15 minutes measuring a scan again in Python

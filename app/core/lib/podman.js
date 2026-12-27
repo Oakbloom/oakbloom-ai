@@ -1,7 +1,7 @@
 // Oakbloom Core - the Full workspace on Linux (2.75): a sealed Podman container instead of WSL.
 // Podman comes with Fedora Workstation and runs without root ("rootless"): the container is the user's own,
-// started on demand, and sees only two folders of the computer: the workspace folder (as ~/Workspace, the same
-// folder the light workspace uses, so the user finds the files in Files) and the Parts folder (read-only, as /parts).
+// started on demand, and sees only these folders of the computer: the workspace folder (as ~/Workspace, the same
+// folder the light workspace uses, so the user finds the files in Files), the projects' folders (~/Projects, 2.195) and the Parts folder (read-only, as /parts).
 // Inside it is the same Ubuntu 24.04 as the WSL workspace on Windows, user "oakbloom", no sudo, no capabilities,
 // so the model's tools and their texts stay the same on both systems.
 'use strict';
@@ -53,8 +53,9 @@ function tool(args, { input, timeout = 60000, signal, cap = 64000 } = {}) {
   });
 }
 
-let folders = { workspace: null, parts: null };
-function configure({ workspace, parts }) { folders = { workspace: workspace || folders.workspace, parts: parts || folders.parts }; }
+let folders = { workspace: null, projects: null, parts: null };
+function configure({ workspace, projects, parts }) { folders = { workspace: workspace || folders.workspace, projects: projects || folders.projects, parts: parts || folders.parts }; }
+const haveFolders = () => { for (const d of [folders.workspace, folders.projects]) if (d) fs.mkdirSync(d, { recursive: true }); };
 
 async function installed() { return (await tool(['--version'], { timeout: 20000 })).code === 0; }
 async function exists() { return (await tool(['container', 'exists', NAME], { timeout: 20000 })).code === 0; }
@@ -67,6 +68,7 @@ let starting = null;
 function ensureRunning() {
   if (!starting) starting = (async () => {
     if (await running()) return true;
+    try { haveFolders(); } catch { /* start says what is wrong */ }   // one that the user deleted: without it the container cannot start
     const r = await tool(['start', NAME], { timeout: 60000 });
     return r.code === 0;
   })().finally(() => { starting = null; });
@@ -91,11 +93,12 @@ async function run(wslArgs, opts = {}) {
   return tool(execArgs(wslArgs, opts.input != null), opts);
 }
 
-// The run options that make the seal: only the two folders, no capabilities, no new privileges, the person's own
+// The run options that make the seal: only those folders, no capabilities, no new privileges, the person's own
 // account number as "oakbloom" (so files in the workspace folder stay theirs), a limit on processes.
 function runArgs() {
   const rootless = typeof process.getuid === 'function' && process.getuid() !== 0;
   const mounts = [`${folders.workspace}:${WS}:z`];
+  if (folders.projects) mounts.push(`${folders.projects}:${HOME}/Projects:z`);   // 2.195
   if (folders.parts && fs.existsSync(folders.parts)) mounts.push(`${folders.parts}:/parts:ro,z`);
   return ['run', '-d', '--name', NAME, '--hostname', 'oakbloom', '--label', 'org.oakbloom.workspace=1',
     ...(rootless ? ['--userns=keep-id:uid=1000,gid=1000'] : []), '--user', USER,
@@ -104,8 +107,8 @@ function runArgs() {
 }
 
 const SEAL_CHECK = `echo "user=$(whoami)"
-# Every folder of the computer the container sees, besides its own system: only the workspace and /parts may be there.
-extra=$(awk '$5 !~ /^\\/(proc|sys|dev|run|etc\\/(hosts|hostname|resolv\\.conf))/ && $5 != "/" && $5 != "${WS}" && $5 != "/parts" && $4 != "/" {print $5}' /proc/self/mountinfo | sort -u | tr '\\n' ' ')
+# Every folder of the computer the container sees, besides its own system: only the workspace, the projects and /parts may be there.
+extra=$(awk '$5 !~ /^\\/(proc|sys|dev|run|etc\\/(hosts|hostname|resolv\\.conf))/ && $5 != "/" && $5 != "${WS}" && $5 != "${HOME}/Projects" && $5 != "/parts" && $4 != "/" {print $5}' /proc/self/mountinfo | sort -u | tr '\\n' ' ')
 if [ -z "$extra" ]; then echo drives=sealed; else echo "drives=open ($extra)"; fi
 echo programs=sealed
 if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then echo admin=open; elif [ "$(id -u)" = 0 ]; then echo admin=open; else echo admin=sealed; fi
@@ -133,7 +136,7 @@ async function status(bash) {
 // older image, or one made with other folders, is replaced; the files are in the workspace folder, so none are lost.
 async function create(onStatus, { ensureNode }) {
   if (!(await installed())) throw new Error('Podman is not installed. On Fedora it comes with the system; otherwise: sudo dnf install podman');
-  fs.mkdirSync(folders.workspace, { recursive: true });
+  haveFolders();
   if ((await tool(['image', 'exists', IMAGE], { timeout: 20000 })).code !== 0) {
     onStatus('Downloading and building the Linux system for the workspace (about 150 MB, once)…');
     const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'oakbloom-ws-'));
@@ -167,9 +170,11 @@ const hash = s => require('node:crypto').createHash('sha256').update(s).digest('
 // The computer's path of a workspace file (for opening it with the person's programs). Links that lead out of the
 // workspace folder are refused, since a program in the container could have made them.
 function hostPathOf(full) {
-  const rel = full.slice(WS.length + 1);
-  const p = path.join(folders.workspace, ...rel.split('/'));
-  const real = fs.existsSync(p) ? fs.realpathSync(p) : p, root = fs.realpathSync(folders.workspace);
+  const its = full.startsWith(`${HOME}/Projects/`) ? full.slice(HOME.length + 10).split('/') : null;      // 2.195: [the project's folder, ...]
+  const top = its ? path.join(folders.projects, its[0]) : folders.workspace;
+  const p = path.join(top, ...(its ? its.slice(1) : full.slice(WS.length + 1).split('/')));
+  if (!fs.existsSync(top)) throw new Error('That file is not there any more.');
+  const real = fs.existsSync(p) ? fs.realpathSync(p) : p, root = fs.realpathSync(top);
   if (real !== root && !real.startsWith(root + path.sep)) throw new Error('That file leads outside the workspace.');
   return p;
 }

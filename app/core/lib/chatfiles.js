@@ -3,11 +3,14 @@
 //  - a chat's own step says that it made the file (a picture; a file in Workspace; a part), and the file was not there before;
 //  - nobody changed it since: a picture is still the same as the chat's own copy, any other file was last written during that step;
 //  - no other chat uses it.
-//  - 2.194: made in "This computer", it counts when it lies in the Oakbloom folder's Workspace and was new then.
+//  - 2.194: made in "This computer", it counts when it lies in the Oakbloom folder's Workspace or Projects and was new then.
+//  - 2.195: a file in a project's folder is used by another chat when that chat names it in full, or is in that project too:
+//    every project may have an index.html of its own.
 // Anything else stays: files the user attached or put there, and what "This computer" made elsewhere.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const dirs = require('./projectdirs');
 
 const WRITES = new Set(['write_file', 'create_document']);          // refused on a file from outside the chat (lib/agent.js)
 const WS_TOOLS = new Set([...WRITES, 'edit_file', 'read_file', 'list_files', 'run_python', 'run_javascript', 'run_command', 'look_at_page']);
@@ -27,9 +30,9 @@ function fileIn(root, full) {
 const sameBytes = (a, b) => { try { return fs.statSync(a).size === fs.statSync(b).size && fs.readFileSync(a).equals(fs.readFileSync(b)); } catch { return false; } };
 
 // chats: each chat's messages, earlier versions too, oldest first. others(): the messages of all other chats, { role, content, data }
-// with data as text. made: lib/made.js; copyOf(id): the chat's own copy of a picture, video or sound file.
+// with data as text, and folder: its project's folder's name. made: lib/made.js; copyOf(id): the chat's own copy of a picture, video or sound file.
 // Returns full paths.
-function filesOf({ chats, others, workspace, parts, made, copyOf }) {
+function filesOf({ chats, others, workspace, projects = null, parts, made, copyOf }) {
   const found = new Map();                       // full path -> what another chat would call it
   const attached = new Set();                    // the user's own 3D files
   const during = (ms, spans) => spans.some(([a, b]) => ms >= a && ms <= b);
@@ -50,14 +53,14 @@ function filesOf({ chats, others, workspace, parts, made, copyOf }) {
         for (const f of [d.file, ...(d.files || [])]) {
           if (typeof f !== 'string' || !f || /^~/.test(f)) continue;
           if (path.isAbsolute(f)) {                 // made in "This computer", where a file that was there before can be written over: only a new one
-            const full = path.resolve(f), name = path.relative(path.resolve(workspace), full).replace(/\\/g, '/');
-            if (d.ok && !d.notWritten && full.startsWith(path.resolve(workspace) + path.sep)) note(workspace, full, name, span, false);
+            const full = path.resolve(f), root = [workspace, projects].find(r => r && full.startsWith(path.resolve(r) + path.sep));
+            if (root && d.ok && !d.notWritten) note(root, full, path.relative(path.resolve(root), full).replace(/\\/g, '/'), span, false);
             continue;
           }
           if (/^[a-z]:/i.test(f)) continue;
-          const name = norm(f);
-          note(workspace, path.resolve(workspace, name), name, span, WRITES.has(d.name) && !!d.ok && !d.notWritten && !seen.has(name));
-          seen.add(name);
+          const its = projects && dirs.split(f), name = its ? its.rel : norm(f);
+          note(its ? projects : workspace, its ? path.resolve(projects, its.folder, name) : path.resolve(workspace, name), its ? `${its.folder}/${name}` : name, span, WRITES.has(d.name) && !!d.ok && !d.notWritten && !seen.has(its ? its.rel : name));
+          seen.add(its ? its.rel : name);
         }
         if (named && !d.notWritten) seen.add(named);
       } else if (r.role === 'tool' && d.ok) {     // a program (CadQuery…) that was told to save a part
@@ -76,7 +79,8 @@ function filesOf({ chats, others, workspace, parts, made, copyOf }) {
     const raw = slashes(`${r.role === 'user' ? r.content : ''} ${r.data || ''}`).toLowerCase();
     let text = null;
     for (const [full, name] of found) {
-      const want = name.toLowerCase();
+      const inProject = projects && full.startsWith(path.resolve(projects) + path.sep), at = name.indexOf('/');
+      const want = (inProject && r.folder === name.slice(0, at) ? name.slice(at + 1) : name).toLowerCase();
       if (!raw.includes(want)) continue;
       if (text === null) { let d = null; try { d = JSON.parse(r.data); } catch { /* none */ } text = slashes(`${r.role === 'user' ? r.content : ''}\n${strings(d).join('\n')}`).toLowerCase(); }
       for (let i = text.indexOf(want); i >= 0; i = text.indexOf(want, i + 1)) {

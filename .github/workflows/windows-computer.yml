@@ -21,6 +21,7 @@ jobs:
       - run: node test-setup/t178_documents_unit.js
       - name: Files made in deleted chats go to the Recycle Bin
         run: node test-setup/t184_chat_files_unit.js
+      - run: node test-setup/t195_projects_unit.js
       - run: node test-setup/t188_pages_windows_unit.js
       - run: node test-setup/t182_programs_unit.js
         env:

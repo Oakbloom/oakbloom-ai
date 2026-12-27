@@ -232,8 +232,8 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
   }
 
   // One chat's view. terminal: { cwd, run } when the answer was asked for in a terminal (its commands run there).
-  // base: the folder for what the chat makes (2.194: Workspace in the Oakbloom folder).
-  function forChat(chatId, { terminal = null, title = () => '', said = '', used = false, looked = false, base = null } = {}) {
+  // base: the folder for what the chat makes (2.194: Workspace in the Oakbloom folder; 2.195: or the project's own); whole: it is all this chat's project.
+  function forChat(chatId, { terminal = null, title = () => '', said = '', used = false, looked = false, base = null, whole = false } = {}) {
     if (terminal && terminal.cwd) places.set(chatId, terminal.cwd);
     if (terminal) termed.add(chatId);
     if (termed.has(chatId)) base = null;                       // the folder the terminal was opened in is the place
@@ -250,7 +250,7 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
     const freeFolder = f => {
       const home = real(os.homedir()), to = real(f); let d = real(cwd());
       const own = base && real(base);
-      if (d === home || d === own) d = path.dirname(to);   // 2.188: working in the home folder: the file's own folder in it (2.194: in Workspace too, where every chat has its things)
+      if (d === home || (d === own && !(whole && under(to, own)))) d = path.dirname(to);   // 2.188: working in the home folder: the file's own folder in it (2.194: in Workspace too, where every chat has its things)
       const mine = own && (d === own || under(d, own));
       return (mine || under(d, home)) && !/(^|[\\/])(\.|appdata([\\/]|$))/i.test(path.relative(mine ? own : home, d)) && under(to, d) && !/(^|[\\/])\./.test(path.relative(d, to)) && writable(f) && !warningsFor(f).length ? d : null;
     };

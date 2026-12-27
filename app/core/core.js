@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.194.0';
+const VERSION = '2.195.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -200,6 +200,8 @@ async function fullStatus(fresh) {
 // Two kinds of coding workspace: "light" (Python in WebAssembly + sandboxed Node.js in a normal folder; no
 // virtual machine, set up by itself) and "full" (the sealed WSL Linux computer, for advanced coding).
 const lightws = require('./lib/lightws');
+const { make: projectFolders, inside: inFolder, split: splitName, mark: markName } = require('./lib/projectdirs');
+const projectDirs = projectFolders({ file: path.join(DATA, 'project-folders.json'), home: () => HOME.home });
 lightws.setParts(PARTS_DIR);   // 2.43: programs may read (never write) the Parts folder
 // 2.44: view_part and compare_to_scan (Oakbloom draws and compares meshes itself). They read files in the Parts folder
 // (full path, /parts/..., or a path inside it) or in the light workspace.
@@ -228,7 +230,7 @@ memory.configure(DATA);
 docs.configure(DATA);
 folders.configure(docs);      // PDF, Word, Excel and PowerPoint files in the user's folders (2.32.6: was never connected)
 ctx.configure(DATA);
-lightws.configure({ root: path.join(ROOT, 'light'), folder: HOME.workspace });
+lightws.configure({ root: path.join(ROOT, 'light'), folder: HOME.workspace, projects: projectDirs.root() });
 let lightSetup = null;
 function setupLight(onStatus = () => {}) {
   if (!lightSetup) lightSetup = lightws.setup(onStatus).then(r => { getPackages(); return r; }).finally(() => { lightSetup = null; });
@@ -705,7 +707,7 @@ function checkFiles(list) {
 }
 
 // 2.184: the user's files that were made in these chats and nowhere else (lib/chatfiles.js).
-const chatFilesOf = ids => require('./lib/chatfiles').filesOf({ chats: ids.map(id => store.allMessages(id).sort((a, b) => a.id - b.id)), others: () => store.otherMessages(ids), workspace: HOME.workspace, parts: PARTS_DIR, made, copyOf: images.source });
+const chatFilesOf = ids => require('./lib/chatfiles').filesOf({ chats: ids.map(id => store.allMessages(id).sort((a, b) => a.id - b.id)), others: function* () { for (const r of store.otherMessages(ids)) yield { ...r, folder: r.project && projectDirs.name(r.project) }; }, workspace: HOME.workspace, projects: projectDirs.root(), parts: PARTS_DIR, made, copyOf: images.source });
 // Deletes chats, and their project (pid) when one is given. withFiles: the files made in them go to the trash.
 // Returns { deleted, trashed, left }: left are the files that could not be moved there.
 async function deleteChats(ids, { withFiles = false, pid = null } = {}) {
@@ -716,10 +718,10 @@ async function deleteChats(ids, { withFiles = false, pid = null } = {}) {
   let files = [];
   if (withFiles) try { files = chatFilesOf(ids); } catch (e) { console.log(`[files] not looked up: ${e.message}`); }
   const gone = files.length ? await platform.trash(files) : [], left = files.filter(f => !gone.includes(f));
-  if (files.length) { require('./lib/chatfiles').tidyFolders(gone, HOME.workspace); console.log(`[files] ${gone.length} moved to the trash${left.length ? `, ${left.length} could not be` : ''}`); }
+  if (files.length) { for (const d of [HOME.workspace, projectDirs.root()]) require('./lib/chatfiles').tidyFolders(gone, d); console.log(`[files] ${gone.length} moved to the trash${left.length ? `, ${left.length} could not be` : ''}`); }
   const rows = ids.flatMap(id => store.allMessages(id));
   for (const id of ids) store.deleteChat(id);
-  if (pid) store.deleteProject(pid, false);
+  if (pid) { store.deleteProject(pid, false); projectDirs.forget(pid); }
   removeImagesOf(rows); sweepSoon();
   return { deleted: ids.length, trashed: gone.length, left };
 }
@@ -822,7 +824,9 @@ function lostCard(msg, model) {
 }
 
 // Validates, then calls prepare(emit) to change the stored chat, then runs the model and streams events.
-async function answer(res, chatId, model, webSearch, prepare, useWorkspace, research = false, talk = false) {
+// 2.195: the whole answer works in the chat's own folder: its project's, else Workspace (lib/projectdirs.js).
+const answer = (res, chatId, ...rest) => { const f = folderOf(chatId); return inFolder(f, () => answerIn(f, res, chatId, ...rest)); };
+async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorkspace, research = false, talk = false) {
   const abort = new AbortController();
   running.set(chatId, abort);
   openStream(res);
@@ -894,17 +898,20 @@ async function answer(res, chatId, model, webSearch, prepare, useWorkspace, rese
     const saidHere = () => store.messages(chatId).filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || '')).join('\n');
     const here = computerLib.supported() && !research && !talk && (store.getChat(chatId) || {}).place === 'computer'
       ? computer.forChat(chatId, { terminal: term, title: () => (store.getChat(chatId) || {}).title || '', said: saidHere(),
-        base: HOME.workspace,
+        base: folder ? projectDirs.full(folder) : HOME.workspace, whole: !!folder,
         used: store.messages(chatId).some(m => m.role === 'tool' && m.data && m.data.name === 'create_document'),
         looked: store.messages(chatId).some(m => m.role === 'tool' && m.data && m.data.name === 'look_at_page') }) : null;
     const wantWs = !here && useWorkspace !== false;      // 2.194: always there; no switch, and one saved as off no longer counts
+    // 2.195: a container from before the projects' folders cannot reach them. It is made again when Oakbloom starts; until then the light
+    // workspace, which has the same files, does a project's work.
+    const wsNow = async () => { const st = await workspaceStatus(), old = folder && st.kind === 'full' && st.full.stale; return st.kind === 'full' && !old ? workspace : st.kind === 'light' || (old && st.light.ready) ? lightws : null; };
     let ws = null;
-    if (wantWs) { const st = await workspaceStatus(); ws = st.kind === 'full' ? workspace : st.kind === 'light' ? lightws : null; }
+    if (wantWs) ws = await wsNow();
     // 2.22: Word and Excel files can be made in every chat: without a workspace to run code in they go into the
     // workspace folder too (the model gets create_document only, not running code).
     let files = null;
     if (here) ws = here;
-    else if (!ws) { const st = await workspaceStatus(); files = st.kind === 'full' ? workspace : st.kind === 'light' ? lightws : null; }
+    else if (!ws) files = await wsNow();
     // The chat's Thinking choice, turned into what this model understands (nothing for its default).
     const think = thinking.requestFields((store.getChat(chatId) || {}).thinking, model);
     let thought = false;
@@ -1046,6 +1053,7 @@ function projectOf(chatId) {
   const c = store.getChat(chatId);
   return c && c.project ? store.getProject(c.project) : null;
 }
+const folderOf = chatId => projectDirs.ofChat(store.messages(chatId), projectOf(chatId), HOME.workspace);
 function projectDocIds(chatId) {
   const p = projectOf(chatId);
   return p ? p.files.filter(f => f.doc).map(f => f.doc) : [];
@@ -1822,7 +1830,7 @@ async function api(req, res, url) {
       if (!VIEWABLE.test(file)) return sendJson(res, 400, { error: 'Only pages, pictures, documents, sound and video can be opened from here.' });
       let full;
       try { full = kind === 'full' ? workspace.windowsPathOf(file) : lightws.wsPath(file); } catch (e) { return sendJson(res, 400, { error: e.message }); }
-      if (kind !== 'full' && !fs.existsSync(full)) return sendJson(res, 404, { error: 'That file is not in the workspace any more.' });
+      if ((kind !== 'full' || platform.LINUX) && !fs.existsSync(full)) return sendJson(res, 404, { error: 'That file is not in the workspace any more.' });
       return sendJson(res, 200, { opened: await platform.openPath(full) });
     }
     return sendJson(res, 200, { opened: kind === 'full' ? await workspace.openFolder() : await lightws.openFolder() });
@@ -1839,7 +1847,7 @@ async function api(req, res, url) {
   if (M === 'GET' && p === '/api/parts/view') {
     const chat = String(url.searchParams.get('chat') || ''), scan = url.searchParams.get('scan');
     let what;
-    try { what = partview.pick(chat ? store.messages(chat) : [], url.searchParams.get('file'), partFile); if (scan) what.scan = partFile(scan); }
+    try { inFolder(chat && store.getChat(chat) ? folderOf(chat) : null, () => { what = partview.pick(chat ? store.messages(chat) : [], url.searchParams.get('file'), partFile); if (scan) what.scan = partFile(scan); }); }
     catch (e) { return sendJson(res, 404, { error: e.message }); }
     const abort = new AbortController(); res.on('close', () => abort.abort());
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -2197,13 +2205,15 @@ async function api(req, res, url) {
       return sendJson(res, 201, store.createProject(name));
     }
   }
+  const po = /^\/api\/projects\/([0-9a-f-]{36})\/open$/.exec(p);        // 2.195: the project's own folder
+  if (po && M === 'POST') { const d = store.getProject(po[1]) && projectDirs.there(po[1]); return d ? sendJson(res, 200, { opened: await platform.openPath(d) }) : sendJson(res, 404, { error: 'That folder is not there any more.' }); }
   const pj = /^\/api\/projects\/([0-9a-f-]{36})(\/files(?:\/(\d+))?)?$/.exec(p);
   if (pj) {
     const [, pid, filesPart, fileIdx] = pj;
     const proj = store.getProject(pid);
     if (!proj) return sendJson(res, 404, { error: 'no such project' });
     if (!filesPart) {
-      if (M === 'GET') return sendJson(res, 200, { ...proj, files: proj.files.map(f => ({ name: f.name, chars: f.chars, doc: f.doc || null })) });
+      if (M === 'GET') return sendJson(res, 200, { ...proj, folder: projectDirs.there(pid), files: proj.files.map(f => ({ name: f.name, chars: f.chars, doc: f.doc || null })) });
       if (M === 'PATCH') {
         let b = {}; try { b = await readJson(req); } catch { return sendJson(res, 400, { error: 'bad request' }); }
         const patch = {};
@@ -2403,8 +2413,10 @@ async function servePreview(req, res, url) {
       body = Buffer.from(entry.html, 'utf8');
     } else {
       // A page may load files next to it (a picture, a sound): only inside the same workspace.
-      const rel = path.posix.normalize(path.posix.join(path.posix.dirname(entry.file), name));
+      const its = splitName(entry.file);                      // 2.195: inside the same project's folder
+      let rel = path.posix.normalize(path.posix.join(path.posix.dirname(its ? its.rel : entry.file), name));
       if (rel.startsWith('..') || path.posix.isAbsolute(rel)) throw new Error('outside');
+      if (its) rel = markName(its.folder, rel);
       const full = entry.kind === 'full' ? workspace.windowsPathOf(rel) : lightws.wsPath(rel);
       if (fs.statSync(full).size > 50 * 1024 * 1024) throw new Error('too large');
       body = fs.readFileSync(full);
@@ -2573,7 +2585,7 @@ async function fullOnLinux() {
   // 2.75: on Linux the Full workspace (a sealed Podman container, see lib/podman.js) is the standard one. It uses the
   // same folder, and is set up by itself once, in the background, when Podman is there (it comes with Fedora).
   if (platform.LINUX) {
-    workspace.configure({ workspace: HOME.workspace, parts: PARTS_DIR });
+    workspace.configure({ workspace: HOME.workspace, projects: projectDirs.root(), parts: PARTS_DIR });
     const st = await fullStatus(true).catch(() => null);
     const fresh = st && st.wsl && !st.distro && !readSettings().fullAutoTried && readSettings().workspaceKind !== 'light';
     if ((fresh || (st && st.distro && st.stale)) && !process.env.OAK_NO_AUTO_FULL) {
@@ -2602,8 +2614,8 @@ async function moveHome(to, chosen) {
     PARTS_DIR = r.parts; cadfiles = require('./lib/cadfiles').make(PARTS_DIR);
     connectors.setPartsDir(PARTS_DIR); connectors.sync();
     fs.mkdirSync(HOME.workspace, { recursive: true });
-    lightws.configure({ root: path.join(ROOT, 'light'), folder: HOME.workspace }); lightws.setParts(PARTS_DIR);
-    if (platform.LINUX) workspace.configure({ workspace: HOME.workspace, parts: PARTS_DIR });
+    lightws.configure({ root: path.join(ROOT, 'light'), folder: HOME.workspace, projects: projectDirs.root() }); lightws.setParts(PARTS_DIR);
+    if (platform.LINUX) workspace.configure({ workspace: HOME.workspace, projects: projectDirs.root(), parts: PARTS_DIR });
     wsCache = { at: 0, st: null };
     await r.finish().catch(e => { homeNote = { text: `Files are saved in the new folder now. Some of the old copies could not be removed from ${old.home}: ${e.message}` }; });
     console.log(`[folders] the Oakbloom folder is now ${HOME.home}`);
