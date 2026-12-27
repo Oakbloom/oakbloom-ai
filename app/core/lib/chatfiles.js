@@ -14,6 +14,7 @@ const WS_TOOLS = new Set([...WRITES, 'edit_file', 'read_file', 'list_files', 'ru
 const MEDIA = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpg|webp|gif|mp4|wav)/g;
 const time = at => Date.parse(String(at).replace(' ', 'T') + 'Z');     // SQLite's datetime('now'): UTC, whole seconds
 const norm = p => String(p || '').trim().replace(/\\/g, '/').replace(/^~\/Workspace\/|^\/?workspace\//i, '').replace(/^(\.\/)+/, '');
+const slashes = s => s.replace(/\\+/g, '/');                              // Windows writes game\index.html (twice the \ in JSON), our names have /
 const strings = (v, out = []) => { if (typeof v === 'string') out.push(v); else if (v && typeof v === 'object') for (const x of Object.values(v)) strings(x, out); return out; };
 
 // A plain file that really lies in the folder (no link, and no link on the way there), else null.
@@ -72,12 +73,12 @@ function filesOf({ chats, others, workspace, parts, made, copyOf }) {
   }
   for (const f of attached) found.delete(f);
   if (found.size) for (const r of others()) {
-    const raw = `${r.role === 'user' ? r.content : ''} ${r.data || ''}`.toLowerCase();
+    const raw = slashes(`${r.role === 'user' ? r.content : ''} ${r.data || ''}`).toLowerCase();
     let text = null;
     for (const [full, name] of found) {
       const want = name.toLowerCase();
       if (!raw.includes(want)) continue;
-      if (text === null) { let d = null; try { d = JSON.parse(r.data); } catch { /* none */ } text = `${r.role === 'user' ? r.content : ''}\n${strings(d).join('\n')}`.toLowerCase(); }
+      if (text === null) { let d = null; try { d = JSON.parse(r.data); } catch { /* none */ } text = slashes(`${r.role === 'user' ? r.content : ''}\n${strings(d).join('\n')}`).toLowerCase(); }
       for (let i = text.indexOf(want); i >= 0; i = text.indexOf(want, i + 1)) {
         if (/[\p{L}\p{N}_-]/u.test(text[i - 1] || ' ') || /[\p{L}\p{N}_-]/u.test(text[i + want.length] || ' ')) continue;   // part of a longer name
         found.delete(full); break;

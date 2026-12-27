@@ -46,6 +46,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // a branch shows the same files: they stay until it goes too
   const u = store.allMessages(A).find(m => m.role === 'user'), br = store.branch(A, u.id);
   a.deepEqual(list([A]), []); a.deepEqual(list([A, br.id]), all); store.deleteChat(br.id);
+  // another chat that names a file the Windows way uses it too
+  const W = store.createChat('W').id; ask(W, 'open Workspace\\game\\index.html'); a.deepEqual(list([A]), all.filter(f => !/game/.test(f))); store.deleteChat(W);
   // changed by the user afterwards
   await wait(1700); ws('report.docx', 'my own words'); a.deepEqual(list([A]), all.filter(f => !/report/.test(f)));
 
