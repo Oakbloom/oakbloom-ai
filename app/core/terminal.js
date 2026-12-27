@@ -422,14 +422,16 @@ async function update() {
   if (!g.newer) return line(next ? `Oakbloom ${mine} is the newest version.` : g.message || 'GitHub has no Oakbloom release yet.');
   status(`Downloading Oakbloom ${next}…`); await json('POST', '/api/update/github/download');
   status(`Updating to Oakbloom ${next}…`);
-  const result = path.join(ROOT, 'update', 'result.json'), began = Date.now();
+  const result = path.join(ROOT, 'update', 'result.json'), progress = path.join(ROOT, 'update', 'progress.txt'), began = Date.now();
   await json('POST', '/api/update/apply');
   for (;;) {
     await new Promise(ok => setTimeout(ok, 1000));
     let r = null; try { if (fs.statSync(result).mtimeMs >= began - 1000) r = JSON.parse(fs.readFileSync(result, 'utf8')); } catch { /* not finished, or the new Core has read it */ }
     if (r && !r.ok) throw new Error(r.message || 'The update did not work. Oakbloom is as it was.');
-    if ((r && r.ok) || (VERSION() === next && await up())) { clearStatus(); return line(`Updated to Oakbloom ${next}.`); }
-    if (Date.now() - began > 240000) throw new Error(`The update takes too long. See ${path.join(ROOT, 'update', 'progress.txt')}`);
+    // The new Core may answer before the updater has seen it, and an update started then makes the updater put the old version back: wait for its "Done".
+    let done = false; try { done = fs.statSync(progress).mtimeMs >= began - 1000 && /\bDone\s*$/.test(fs.readFileSync(progress, 'utf8')); } catch { /* not started yet */ }
+    if (done && ((r && r.ok) || (VERSION() === next && await up()))) { clearStatus(); return line(`Updated to Oakbloom ${next}.`); }
+    if (Date.now() - began > 240000) throw new Error(`The update takes too long. See ${progress}`);
   }
 }
 // 2.180: a picture of Oakbloom's own window, for whoever helps from this terminal. Made by the window itself (window.js), on
