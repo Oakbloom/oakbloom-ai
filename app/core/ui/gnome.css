@@ -51,7 +51,7 @@ nav { padding: 0 6px; }
 .chat .name { font-size: 14px; padding: 9px 10px; }
 .foot { border-top: 0; }
 .setup-link { color: var(--accent); }
-.setup-link:hover, .chat .icon:hover, .theme-btn:hover { background: var(--fill); }
+.setup-link:hover, .chat .icon:hover, .chat .icon[aria-expanded="true"], .theme-btn:hover { background: var(--fill); }
 
 /* The chat's header and Setup's header: flat with a shade line, like a GNOME header bar */
 header, .setup-head { border-bottom: 0; box-shadow: 0 1px var(--shade); position: relative; z-index: 2; }
