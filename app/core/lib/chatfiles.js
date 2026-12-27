@@ -3,7 +3,8 @@
 //  - a chat's own step says that it made the file (a picture; a file in Workspace; a part), and the file was not there before;
 //  - nobody changed it since: a picture is still the same as the chat's own copy, any other file was last written during that step;
 //  - no other chat uses it.
-// Anything else stays: files the user attached or put there, and everything made in "This computer".
+//  - 2.194: made in "This computer", it counts when it lies in the Oakbloom folder's Workspace and was new then.
+// Anything else stays: files the user attached or put there, and what "This computer" made elsewhere.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -46,7 +47,13 @@ function filesOf({ chats, others, workspace, parts, made, copyOf }) {
       if (r.role === 'tool' && WS_TOOLS.has(d.name)) {
         const named = norm(d.args && (d.args.path || d.args.file));
         for (const f of [d.file, ...(d.files || [])]) {
-          if (typeof f !== 'string' || !f || path.isAbsolute(f) || /^~|^[a-z]:/i.test(f)) continue;   // a full path: made in "This computer"
+          if (typeof f !== 'string' || !f || /^~/.test(f)) continue;
+          if (path.isAbsolute(f)) {                 // made in "This computer", where a file that was there before can be written over: only a new one
+            const full = path.resolve(f), name = path.relative(path.resolve(workspace), full).replace(/\\/g, '/');
+            if (d.ok && !d.notWritten && full.startsWith(path.resolve(workspace) + path.sep)) note(workspace, full, name, span, false);
+            continue;
+          }
+          if (/^[a-z]:/i.test(f)) continue;
           const name = norm(f);
           note(workspace, path.resolve(workspace, name), name, span, WRITES.has(d.name) && !!d.ok && !d.notWritten && !seen.has(name));
           seen.add(name);

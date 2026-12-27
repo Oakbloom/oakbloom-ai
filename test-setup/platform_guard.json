@@ -1,6 +1,7 @@
 {
  "core.js": 15,
  "lib/appcontrol.js": 1,
+ "lib/appnames.js": 1,
  "lib/computer.js": 2,
  "lib/computerwin.js": 11,
  "lib/engine.js": 18,

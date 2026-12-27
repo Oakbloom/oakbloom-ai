@@ -129,6 +129,7 @@ const WANTS_TUNNEL = /tunnel|tunna|cloudflare|ngrok|zrok|serveo|tailscale|pageki
 
 function make({ dataDir, log = () => {}, hint = async () => '' }) {
   const dir = path.join(dataDir, 'computer'), LOG = path.join(dir, 'changes.log'), COPIES = path.join(dir, 'copies'), BIN = path.join(dir, 'bin');
+  const termed = new Set();                                  // chats that were in a terminal
   const places = new Map();                                  // chat -> the folder its commands are in
   const trusted = new Map();                                 // chat -> the folders where the user said yes to every file change
   const expected = new Map();                                // chat -> the install command the user already said yes to on its card (2.182)
@@ -231,9 +232,12 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
   }
 
   // One chat's view. terminal: { cwd, run } when the answer was asked for in a terminal (its commands run there).
-  function forChat(chatId, { terminal = null, title = () => '', said = '', used = false, looked = false } = {}) {
+  // base: the folder for what the chat makes (2.194: Workspace in the Oakbloom folder).
+  function forChat(chatId, { terminal = null, title = () => '', said = '', used = false, looked = false, base = null } = {}) {
     if (terminal && terminal.cwd) places.set(chatId, terminal.cwd);
-    const cwd = () => places.get(chatId) || os.homedir();
+    if (terminal) termed.add(chatId);
+    if (termed.has(chatId)) base = null;                       // the folder the terminal was opened in is the place
+    const cwd = () => places.get(chatId) || base || os.homedir();
     const full = p => { const t = String(p || '').trim(); if (!t || t.includes('\0')) throw new Error('a file path is needed'); if (WIN && /^[\\/]{2}/.test(t)) throw new Error('a file on another computer is reached with run_command');   // looking there would already sign in
       return path.resolve(cwd(), t.replace(WIN ? /^(~|\$HOME|\$env:USERPROFILE)(?=[\\/]|$)/i : /^(~|\$HOME)(?=\/|$)/, () => os.homedir())); };
     const start = o => (terminal ? terminal.run(o) : runHere({ ...o, chat: chatId }));
@@ -245,8 +249,10 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
     // folder, and not for hidden files (.git, .env and the like run or hold things).
     const freeFolder = f => {
       const home = real(os.homedir()), to = real(f); let d = real(cwd());
-      if (d === home) d = path.dirname(to);                    // 2.188: working in the home folder: the file's own folder in it
-      return under(d, home) && !/(^|[\\/])(\.|appdata([\\/]|$))/i.test(path.relative(home, d)) && under(to, d) && !/(^|[\\/])\./.test(path.relative(d, to)) && writable(f) && !warningsFor(f).length ? d : null;
+      const own = base && real(base);
+      if (d === home || d === own) d = path.dirname(to);   // 2.188: working in the home folder: the file's own folder in it (2.194: in Workspace too, where every chat has its things)
+      const mine = own && (d === own || under(d, own));
+      return (mine || under(d, home)) && !/(^|[\\/])(\.|appdata([\\/]|$))/i.test(path.relative(mine ? own : home, d)) && under(to, d) && !/(^|[\\/])\./.test(path.relative(d, to)) && writable(f) && !warningsFor(f).length ? d : null;
     };
     const free = f => { const has = trusted.get(chatId); if (!has) return false; const to = real(f); return [...has].some(d => under(to, d)) && freeFolder(f) !== null; };
     // The folder's own instructions, from the folder itself or the project around it (as far as its .git).
@@ -377,7 +383,7 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       { type: 'function', function: { name: 'write_file', description: 'Write a whole file: text, or .docx, .xlsx, .pptx, .pdf. To change a text file that is there, use edit_file.', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' }, why: { type: 'string' } }, required: ['path', 'content', 'why'] } } },
       { type: 'function', function: { name: 'edit_file', description: 'Change part of a text file: old_text, copied exactly and found only once in it, becomes new_text.', parameters: { type: 'object', properties: { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' }, why: { type: 'string' } }, required: ['path', 'old_text', 'new_text', 'why'] } } },
     ];
-    const RULES = `You work on the user's own computer: ${system()}, ${WIN ? 'version' : 'kernel'} ${os.release()}, home folder ${os.homedir()}${cwd() === os.homedir() ? '' : `, working in ${cwd()}`}. ` +
+    const RULES = `You work on the user's own computer: ${system()}, ${WIN ? 'version' : 'kernel'} ${os.release()}, home folder ${os.homedir()}${cwd() === os.homedir() || cwd() === base ? '' : `, working in ${cwd()}`}. ${base ? `What you make goes in ${base}, unless the user names another place. ` : ''}` +
       'Find out before you change: read the state, the logs and the exact names first. Then make each change yourself with the tools, one at a time, and check that it worked. ' +
       'Oakbloom itself shows the user every command that changes something and waits for their yes, so do not ask for permission in your answer, and never ask for a password. ' +
       'Prefer the system\'s own packages ' + (WIN ? '(winget) ' : '') + 'and settings over scripts from the internet; look up what you are not sure of. ' +
@@ -434,6 +440,7 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       if (have && !p.run) return { ok: true, text: `${have} Nothing was done.`, summary: 'already installed', setup: true, sources: [] };
       const secs = Math.min(MAX_SECS, Math.max(1, parseInt(a.timeout_seconds, 10) || (looks ? LOOK_SECS : CHANGE_SECS)));
       let copies = { kept: [], not: [] };
+      if (base && cwd() === base) fs.mkdirSync(base, { recursive: true });
       const from = cwd(), began = Date.now() - 20, had = looks ? null : pagesIn([from]);   // file times can be a little behind the clock
       if (!looks) { copies = await keep(filesIn(p.shown, from), WIN ? WIN.keysIn(command) : []); note(`\n${stamp()}  ${title() || 'chat'}\n  in ${from}\n  ${admin ? '(administrator) ' : ''}$ ${p.shown.replace(/\n/g, '\n    ')}${p.inst ? '\n  (with the libraries it lacks)' : ''}${copies.kept.map(k => `\n  copy made first: ${k}`).join('')}${copies.not.map(k => `\n  no copy could be made of ${k}`).join('')}`); }
       let last = 0;

@@ -72,7 +72,7 @@ const KINDS = [
   // 2.120: and only where Chatterbox was downloaded.
   ['Light workspace + pictures, video, speech', { ...light, pictures: talks }, {}, 0],
   // 2.174: a chat that works on the computer itself (Linux; no other chat pays for it).
-  ['This computer', { web: true, memory, past: { DEFS: past.DEFS }, workspace: L('computer.js').make({ dataDir: require('os').tmpdir() }).forChat('x') }, {}, 0],
+  ['This computer', { web: true, memory, past: { DEFS: past.DEFS }, workspace: L('computer.js').make({ dataDir: require('os').tmpdir() }).forChat('x', { base: '/home/user/Documents/Oakbloom/Workspace' }) }, {}, 0],
   ['Research',                          light, { research: true }, 0],
   ['Talk',                              light, { talk: true }, 0],
   ['3D chat, own part (no connector)',  cad, {}, 0],

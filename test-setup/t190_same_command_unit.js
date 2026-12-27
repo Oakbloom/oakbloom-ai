@@ -51,10 +51,10 @@ const page = js => `<!doctype html><title>A small game</title>\n<body style="bac
   assert.strictEqual(preview.keyInfo('KeyX').key, 'x'); assert.strictEqual(preview.keyInfo('Digit3').key, '3'); assert.strictEqual(preview.keyInfo('KeyXY'), null);
 
   if (!preview.browserPath()) { console.log('no Chrome here: pages not tested'); fs.rmSync(T, { recursive: true, force: true }); return; }
-  // ---- the last change came with the last step: it is opened, and there are steps left to mend it; a look costs none
+  // ---- the job gets somewhere, so it goes on after 14 steps (2.194), and the last change is looked at before the answer; a look costs none
   const good = page('let a = 1;'), bad = page('missing();'), few = n => echo.slice(0, n);
   r = await chat(forChat('i'), [...few(12), write('~/game/index.html', page('let b;')), look('~/game/index.html'), write('~/game/index.html', bad), write('~/game/index.html', good), 'All fixed.', 'All fixed.']);
-  assert.deepStrictEqual(r.names.slice(12), ['write_file', 'look_at_page', 'write_file', 'look_at_page', 'write_file', 'look_at_page'], r.names.join()); assert(/missing is not defined/.test(r.steps[15].content)); assert.strictEqual(r.last, 'All fixed.');
+  assert.deepStrictEqual(r.names.slice(12), ['write_file', 'look_at_page', 'write_file', 'write_file', 'look_at_page'], r.names.join()); assert.strictEqual(r.last, 'All fixed.');
   // and not without end: what is still wrong is said, and so is the limit
   let n = 0; r = await chat(forChat('j'), [...Array(60)].map(() => write('~/game/index.html', page(`missing(${n++});`)))); assert(r.steps.length <= 21, String(r.steps.length)); assert(/found this:[^]*missing is not defined/.test(r.last) && /has used its 17 steps/.test(r.last), r.last);
 
@@ -67,7 +67,7 @@ const page = js => `<!doctype html><title>A small game</title>\n<body style="bac
   r = await chat(forChat('k'), [write('~/game/game_template.html', tpl('document.title = "new";')), 'Fixed.', go, 'Fixed.', 'Fixed.']);
   assert.deepStrictEqual(r.names, ['write_file', 'look_at_page', 'run_command', 'look_at_page']); assert(/game_template\.html was changed after index\.html was built/.test(r.steps[1].content) && !/was changed after/.test(r.steps[3].content), r.steps[1].content); assert.strictEqual(r.last, 'Fixed.'); assert.strictEqual(r.cards.filter(x => x.tool === 'run_command').length, 0);
   // the fault of the chat on the test PC: all steps used, the last one built the page
-  r = await chat(forChat('l'), [...few(12), write('~/game/game_template.html', tpl('let z = 1;')), go, 'Ready.']); assert(/index\.html$/.test(r.steps[14].data.args.file) && !/found this/.test(r.last) && /^Ready\./.test(r.last), r.last);
+  r = await chat(forChat('l'), [...few(12), write('~/game/game_template.html', tpl('let z = 1;')), go, 'Ready.', 'Ready.']); assert(/index\.html$/.test(r.steps[14].data.args.file) && !/found this/.test(r.last) && /^Ready\./.test(r.last), r.last);
   // another page made by a command does not take the place of the one being worked on
   r = await chat(forChat('m'), [write('~/game/index.html', good), run('echo "<p>other</p>" > ~/game/other.html'), 'Ready.', 'Ready.']); assert(/index\.html$/.test(r.steps[2].data.args.file), r.steps[2].data.args.file);
   fs.rmSync(T, { recursive: true, force: true });

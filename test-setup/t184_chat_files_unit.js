@@ -17,7 +17,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const picture = async (c, title) => { const id = crypto.randomUUID() + '.png'; fs.writeFileSync(path.join(data, 'images', id), title); await made.keep(id, title); tool(c, 'make_picture', { prompt: title }, { images: [{ id, type: 'image/png' }] }); return id; };
 
   // the user's own files, there before the chat
-  ws('mine.csv'); ws('mine.txt'); fs.writeFileSync(path.join(parts, 'scan.stl'), 'scan'); fs.writeFileSync(path.join(home, 'Pictures/holiday.png'), 'h');
+  ws('mine.csv'); ws('mine.txt'); ws('old.csv'); fs.writeFileSync(path.join(parts, 'scan.stl'), 'scan'); fs.writeFileSync(path.join(home, 'Pictures/holiday.png'), 'h');
   await wait(3100);
   const A = store.createChat('A').id, B = store.createChat('B').id;
   ask(A, `Look [3D/CAD file from the user, saved by Oakbloom at: ${path.join(parts, 'scan.stl')}]`);
@@ -32,12 +32,14 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ws('data.txt'); tool(A, 'write_file', { path: 'data.txt' }, { file: 'data.txt' }); tool(B, 'run_python', { code: "x = 1\nopen('data.txt')" });
   ws('a.txt'); tool(A, 'write_file', { path: 'a.txt' }, { file: 'a.txt' }); ask(B, 'see data.txt and extra.txt');      // "a.txt" is only part of longer names there
   fs.writeFileSync(path.join(dir, 'pc.txt'), 'x'); tool(A, 'write_file', { path: path.join(dir, 'pc.txt') }, { file: path.join(dir, 'pc.txt') });   // "This computer"
+  // 2.194: "This computer" in the Oakbloom folder: a new file counts, one that was there before does not
+  const inWs = path.join(workspace, 'tetris/index.html'); ws('tetris/index.html'); tool(A, 'write_file', { path: inWs }, { file: inWs }); ws('old.csv', 'written over'); tool(A, 'write_file', { path: path.join(workspace, 'old.csv') }, { file: path.join(workspace, 'old.csv') });
   tool(A, 'write_file', { path: '../../pc.txt' }, { file: '../../pc.txt' });
   fs.writeFileSync(path.join(parts, 'lid.step'), 's'); fs.writeFileSync(path.join(parts, 'lid.py'), 's'); fs.writeFileSync(path.join(parts, 'other.step'), 's');
   tool(A, 'file.export', { path: path.join(parts, 'lid.step'), scan: path.join(parts, 'scan.stl') });
   store.addMessage(A, 'assistant', 'done', { partFiles: ['lid.py', 'scan.stl'] });
   if (process.platform !== 'win32') { fs.writeFileSync(path.join(dir, 'far.txt'), 'x'); fs.symlinkSync(path.join(dir, 'far.txt'), path.join(workspace, 'link.txt')); fs.symlinkSync(dir, path.join(workspace, 'way')); for (const f of ['link.txt', 'way/far.txt']) tool(A, 'write_file', { path: f }, { file: f }); }
-  const all = ['Parts/lid.py', 'Parts/lid.step', 'Pictures/boat.png', 'Workspace/a.txt', 'Workspace/chart.png', 'Workspace/game/index.html', 'Workspace/report.docx'];
+  const all = ['Parts/lid.py', 'Parts/lid.step', 'Pictures/boat.png', 'Workspace/a.txt', 'Workspace/chart.png', 'Workspace/game/index.html', 'Workspace/report.docx', 'Workspace/tetris/index.html'];
   a.deepEqual(list([A]), all);
   a.deepEqual(list([B]), [], 'a chat that only used them has none');
   a.deepEqual(list([A, B]), [...all, 'Pictures/shared.png', 'Workspace/data.txt'].sort(), 'both chats go: what they share goes too');
