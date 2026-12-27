@@ -151,8 +151,8 @@ button.remove.confirm { background: #e01b24; border-color: #e01b24; border-radiu
 .web-dot { background: var(--accent-bg); }
 
 /* Text boxes, lists and rows added since 2.82: flat like the rest */
-.gh-token, .tool-search input, .pd-input, .mem-edit, .voice-pick, .conn-row .conn-ask { border: 0; border-radius: 6px; background: var(--fill); }
-.gh-token:focus, .tool-search input:focus, .pd-input:focus, .mem-edit:focus { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-bg) 50%, transparent); }
+.tool-search input, .pd-input, .mem-edit, .voice-pick, .conn-row .conn-ask { border: 0; border-radius: 6px; background: var(--fill); }
+.tool-search input:focus, .pd-input:focus, .mem-edit:focus { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-bg) 50%, transparent); }
 .files-btn, .doc-folder, .pic-btn, .live-foot button { border: 0; border-radius: 6px; background: var(--fill); }
 .files-btn:hover, .doc-folder:hover, .pic-btn:hover, .live-foot button:hover { background: var(--fill-hover); }
 .preview, .doc-card, .chat-file, .folder-row, .wl-plan, .wl-opt { border: 0; border-radius: 12px; box-shadow: 0 0 0 1px var(--shade); }

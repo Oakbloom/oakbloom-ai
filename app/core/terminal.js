@@ -13,8 +13,6 @@ const { spawn, spawnSync } = require('node:child_process');
 const platform = require('./lib/platform');
 const WIN = platform.WIN;
 const { WRAP, visible } = require('./lib/computer');
-const { ASSET } = require('./lib/ghupdate');
-const { newer } = require('./lib/update');
 
 const ROOT = process.env.OAK_ROOT || (WIN ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Oakbloom2') : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'oakbloom'));
 const PORT = Number(process.env.OAK_PORT) || 3090;
@@ -416,26 +414,13 @@ async function setUp({ yes = false, now = '' } = {}) {
   line(`${m.name} is ready. ${now ? '' : 'Type oakbloom, or oakbloom "a question".'}`.trim());
   return true;
 }
-// The newest release: through the Core, or, while the repository is private, through GitHub's own program (gh).
+// The newest release, found and downloaded by the Core.
 async function update() {
   const st = await json('GET', '/api/update'), mine = st.current || st.version || VERSION(); status('Looking for a newer Oakbloom…');
-  const g = (await json('POST', '/api/update/github/check')).last || {}; let next = g.version;
-  if (!g.error) {
-    if (!g.newer) return line(`Oakbloom ${mine} is the newest version.`);
-    status(`Downloading Oakbloom ${next}…`); await json('POST', '/api/update/github/download');
-  } else {
-    const gh = (...a) => spawnSync('gh', a, { maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000 });
-    if (gh('auth', 'token').status !== 0) throw new Error(`${g.error}\nOr sign in to GitHub once (${WIN ? 'winget install GitHub.cli' : 'sudo dnf install gh'}; gh auth login), then type oakbloom update again.`);
-    const repo = ((await json('GET', '/api/update')).github || {}).repo || 'oakbloom/oakbloom-ai', r = gh('api', `repos/${repo}/releases?per_page=10`);
-    if (r.status !== 0) throw new Error(`GitHub did not show the releases: ${safe(r.stderr).trim().split('\n')[0]}`);
-    const best = JSON.parse(r.stdout).filter(x => !x.draft && !x.prerelease).flatMap(x => x.assets || []).map(a => ({ a, v: (ASSET.exec(a.name) || [])[1] })).filter(x => x.v).sort((x, y) => (newer(x.v, y.v) ? -1 : 1))[0];
-    if (!best || !newer(best.v, mine)) return line(`Oakbloom ${mine} is the newest version.`);
-    next = best.v; status(`Downloading Oakbloom ${next}…`);
-    const f = gh('api', '-H', 'Accept: application/octet-stream', `repos/${repo}/releases/assets/${best.a.id}`);
-    if (f.status !== 0) throw new Error(`The download failed: ${safe(f.stderr).trim().split('\n')[0]}`);
-    if (`sha256:${crypto.createHash('sha256').update(f.stdout).digest('hex')}` !== String(best.a.digest).toLowerCase()) throw new Error('The downloaded file does not match its checksum on GitHub, so it was not used.');
-    await json('POST', '/api/update/stage', { name: best.a.name, data: f.stdout.toString('base64') });
-  }
+  const g = (await json('POST', '/api/update/github/check')).last || {}, next = g.version;
+  if (g.error) throw new Error(g.error);
+  if (!g.newer) return line(next ? `Oakbloom ${mine} is the newest version.` : g.message || 'GitHub has no Oakbloom release yet.');
+  status(`Downloading Oakbloom ${next}…`); await json('POST', '/api/update/github/download');
   status(`Updating to Oakbloom ${next}…`);
   const result = path.join(ROOT, 'update', 'result.json'), began = Date.now();
   await json('POST', '/api/update/apply');

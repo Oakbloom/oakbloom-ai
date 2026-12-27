@@ -1226,8 +1226,7 @@ async function refreshUpdate(note, ghNote) {
   }
   drawGithub(u.github, ghNote);
 }
-// 2.27/2.29: updates from GitHub. The repo is public, so no token is needed; a read-only token is optional (a private
-// repo or fork) and never comes back to the window.
+// 2.27: updates from Oakbloom's public GitHub repo.
 let installedVersion = '';
 const olderVersion = (a, b) => {   // is version a older than b?
   const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
@@ -1239,9 +1238,7 @@ function drawGithub(gh, note) {
   if (!gh) return;
   box.append(el('h4', null, 'Updates from GitHub'));
   const l = gh.last || {};
-  const tokenNote = note && note[0] === 'Not saved' && !gh.hasToken ? note : null;   // shown next to the token field
-  if (tokenNote) note = null;
-  const rows = [['Repository', gh.hasToken ? `${gh.repo} (token …${gh.tokenEnd})` : gh.repo]];
+  const rows = [['Repository', gh.repo]];
   if (!gh.auto) rows.push(['Automatic checks', 'Off. Oakbloom only looks when you press Check now.']);
   if (l.error) rows.push(['Last check', `${l.error} (${fmtWhen(l.at)})`, 'bad']);
   // 2.32.4: a check from before an update named an older version as "the newest"; say it needs a new look instead.
@@ -1268,39 +1265,7 @@ function drawGithub(gh, note) {
   au.title = 'Oakbloom asks GitHub for the newest version every few hours. Nothing else is sent.';
   au.addEventListener('click', async () => { au.disabled = true; au.textContent = gh.auto ? 'Turning off…' : 'Turning on…'; await api('/api/update/github/auto', { method: 'POST', body: JSON.stringify({ on: !gh.auto }) }).catch(() => {}); refreshUpdate(); });
   acts.append(chk, au);
-  if (gh.hasToken) {
-    const rm = el('button', 'btn-quiet', 'Remove token'); rm.type = 'button'; rm.title = 'Forget the GitHub token on this PC';
-    rm.addEventListener('click', async () => {
-      if (!rm.classList.contains('confirm')) { rm.classList.add('confirm'); rm.textContent = 'Remove?'; setTimeout(() => { rm.classList.remove('confirm'); rm.textContent = 'Remove token'; }, 3000); return; }
-      rm.disabled = true; rm.textContent = 'Removing…'; await api('/api/update/github/token', { method: 'DELETE' }); refreshUpdate();
-    });
-    acts.append(rm);
-  }
   box.append(acts);
-  if (gh.hasToken) return;
-  // Optional token, folded away: only needed for a private repository.
-  const d = el('details', 'gh-token-box');
-  if (tokenNote) d.open = true;
-  d.append(el('summary', null, 'Private repository? Add a token'));
-  const p = el('p', 'quiet small');
-  p.append('Only needed when ', el('b', null, gh.repo), ' is private. On GitHub open ');
-  const a = el('a', null, 'Fine-grained tokens → Generate new token'); a.href = 'https://github.com/settings/personal-access-tokens/new'; a.target = '_blank'; a.rel = 'noopener noreferrer';
-  p.append(a, ', choose "Only select repositories" → ', el('b', null, gh.repo.split('/')[1]), ', then Permissions → Contents: Read-only. Paste the token here. It stays on this PC.');
-  const row = el('div', 'gh-row');
-  const inp = el('input', 'gh-token'); inp.type = 'password'; inp.placeholder = 'github_pat_…'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('aria-label', 'GitHub token');
-  const save = el('button', 'btn-main', 'Save token'); save.type = 'button';
-  const go = async () => {
-    if (!inp.value.trim()) { inp.focus(); return; }
-    save.disabled = true; inp.disabled = true; save.textContent = 'Checking with GitHub…';
-    try { await getJson('/api/update/github/token', { method: 'POST', body: JSON.stringify({ token: inp.value.trim() }) }); refreshUpdate(); }
-    catch (e) { drawGithub(gh, ['Not saved', e.message, 'bad']); }
-  };
-  save.addEventListener('click', go);
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-  row.append(inp, save);
-  d.append(p, row);
-  if (tokenNote) { const k2 = el('div', 'kv'); kv(k2, [tokenNote]); d.append(k2); }
-  box.append(d);
 }
 $('update-file').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = '';

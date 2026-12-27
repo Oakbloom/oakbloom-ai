@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.193.0';
+const VERSION = '2.193.1';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -1765,12 +1765,7 @@ async function api(req, res, url) {
   }
   // 2.24: updating from a downloaded oakbloom-<version>.zip (Setup → Engine → Oakbloom version).
   if (p === '/api/update' && M === 'GET') return sendJson(res, 200, { ...updater.status(), github: ghUpdate.status() });
-  // 2.27/2.29: updates from the GitHub repo (public: no token needed; optional read-only token; see lib/ghupdate.js).
-  if (p === '/api/update/github/token' && M === 'POST') {
-    let b; try { b = await readJson(req, 10_000); } catch { return sendJson(res, 400, { error: 'bad request' }); }
-    try { return sendJson(res, 200, await ghUpdate.setToken(b.token, b.repo)); } catch (e) { return sendJson(res, 400, { error: e.message }); }
-  }
-  if (p === '/api/update/github/token' && M === 'DELETE') return sendJson(res, 200, ghUpdate.clearToken());
+  // 2.27: updates from the public GitHub repo (see lib/ghupdate.js).
   if (p === '/api/update/github/auto' && M === 'POST') {
     let b; try { b = await readJson(req, 1_000); } catch { return sendJson(res, 400, { error: 'bad request' }); }
     return sendJson(res, 200, ghUpdate.setAuto(!!b.on));
