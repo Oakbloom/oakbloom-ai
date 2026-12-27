@@ -1403,7 +1403,7 @@ async function loadChats() {
       ico.innerHTML = PROJECT_ICON;   // a fixed outline icon, no user content
       name.append(el('span', 'chev', '\u203A'), ico, el('span', 'p-name', pr.name), el('span', 'g-count', String(inside.length || '')));
       name.addEventListener('click', () => { folds[key] = open; try { localStorage.setItem('oak.folds', JSON.stringify(folds)); } catch {} loadChats(); });
-      const more = el('button', 'icon more', '\u22EF'); more.type = 'button'; more.title = 'New chat here, settings or delete';
+      const more = moreButton('New chat here, settings or delete');
       more.addEventListener('click', e => { e.stopPropagation(); projectMenu(more, pr); });
       row.append(name, more); nav.append(row);
       if (open) {
@@ -1454,7 +1454,7 @@ function appendChat(nav, c, q) {
   name.addEventListener('dblclick', () => { if (!selecting) rename(row, c); });
   row.append(name);
   if (!selecting) {
-    const more = el('button', 'icon more', '\u22EF'); more.type = 'button'; more.title = 'Rename, pin, move or delete';
+    const more = moreButton('Rename, pin, move or delete');
     more.addEventListener('click', e => { e.stopPropagation(); chatMenu(more, row, c); });
     row.append(more);
   }
@@ -1462,9 +1462,26 @@ function appendChat(nav, c, q) {
   if (q && c.snippet) { const sn = el('div', 'snippet', c.snippet); sn.addEventListener('click', () => { leaveSetup(); pickChat(c.id); }); nav.append(sn); }
 }
 
+// The ⋯ button of a chat or project. The dots are drawn: as a character, each font puts them at its own height.
+const MORE_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></svg>';
+function moreButton(title) {
+  const b = el('button', 'icon more'); b.type = 'button'; b.title = title; b.innerHTML = MORE_ICON;   // a fixed icon, no user content
+  b.setAttribute('aria-label', title); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+  return b;
+}
 // The ⋯ menu of a chat: Rename, Pin / Unpin, Delete (asks once more).
-let openMenu = null;
-function closeChatMenu() { if (openMenu) { openMenu.remove(); openMenu = null; } }
+let openMenu = null, menuButton = null;
+function closeChatMenu() { if (openMenu) { openMenu.remove(); openMenu = null; menuButton.setAttribute('aria-expanded', 'false'); menuButton = null; } }
+// Shows a menu a little below its button, or above it when there is no room below.
+const MENU_GAP = 8;
+function showMenu(m, anchor) {
+  document.body.append(m);
+  const r = anchor.getBoundingClientRect(), below = r.bottom + MENU_GAP;
+  m.style.left = `${Math.min(r.left, window.innerWidth - 200)}px`;
+  if (below + m.offsetHeight + 8 <= window.innerHeight) m.style.top = `${below}px`;
+  else m.style.bottom = `${window.innerHeight - r.top + MENU_GAP}px`;
+  openMenu = m; menuButton = anchor; anchor.setAttribute('aria-expanded', 'true');
+}
 document.addEventListener('click', e => { if (openMenu && !e.target.closest('.chat-menu')) closeChatMenu(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeChatMenu(); });
 function chatMenu(anchor, row, c) {
@@ -1486,6 +1503,7 @@ function chatMenu(anchor, row, c) {
   });
   item('Export as Markdown', () => { closeChatMenu(); exportMarkdown(c.id); });
   item('Print or save as PDF', async () => { closeChatMenu(); await printChat(c.id); });
+  const line = el('div', 'cm-line'); line.setAttribute('role', 'separator'); m.append(line);
   item('Delete', async b => {
     let files = '';
     if (!b.classList.contains('confirm')) {
@@ -1500,11 +1518,7 @@ function chatMenu(anchor, row, c) {
     if (state.current && state.current.id === c.id) newChat();
     loadChats();
   }, 'danger');
-  document.body.append(m);
-  const r = anchor.getBoundingClientRect();
-  m.style.left = `${Math.min(r.left, window.innerWidth - 200)}px`;
-  m.style.top = `${Math.min(r.bottom + 4, window.innerHeight - m.offsetHeight - 8)}px`;
-  openMenu = m;
+  showMenu(m, anchor);
 }
 
 // ---------- deleting, with the files that were made (2.184) ----------
@@ -1548,11 +1562,7 @@ function projectMenu(anchor, pr) {
   const item = (text, fn, cls) => { const b = el('button', 'cm-item' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); fn(b); }); m.append(b); return b; };
   item('New chat here', () => { closeChatMenu(); leaveSetup(); newChat(pr.id); });
   item('Settings and files', () => { closeChatMenu(); openProject(pr.id); });
-  document.body.append(m);
-  const r = anchor.getBoundingClientRect();
-  m.style.left = `${Math.min(r.left, window.innerWidth - 200)}px`;
-  m.style.top = `${Math.min(r.bottom + 4, window.innerHeight - m.offsetHeight - 8)}px`;
-  openMenu = m;
+  showMenu(m, anchor);
 }
 async function createProject(name) {
   const pr = await getJson('/api/projects', { method: 'POST', body: JSON.stringify({ name }) }).catch(e => { flashHint(e.message); return null; });

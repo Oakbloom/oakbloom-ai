@@ -51,7 +51,7 @@ nav { padding: 0 4px; }
 .chat .name { font-size: 14px; padding: 8px 12px; }
 .foot { border-top: 1px solid var(--card-line); }
 .setup-link { color: var(--ink); font-weight: 400; border-radius: 4px; }
-.setup-link:hover, .theme-btn:hover, .chat .icon:hover { background: var(--fill); }
+.setup-link:hover, .theme-btn:hover, .chat .icon:hover, .chat .icon[aria-expanded="true"] { background: var(--fill); }
 
 /* Headers */
 header, .setup-head { border-bottom: 1px solid var(--card-line); }

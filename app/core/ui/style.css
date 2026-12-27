@@ -28,8 +28,8 @@ nav { flex: 1; overflow-y: auto; padding: 0 8px; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat.running .name::before { content: "\25CF  "; color: var(--accent); }
 .chat .icon { visibility: hidden; background: none; border: 0; cursor: pointer; color: var(--quiet); padding: 4px 6px; font-size: 12px; border-radius: 6px; }
-.chat:hover .icon, .chat .icon.confirm { visibility: visible; }
-.chat .icon:hover { color: var(--ink); background: var(--panel); }
+.chat:hover .icon, .chat .icon.confirm, .chat .icon[aria-expanded="true"] { visibility: visible; }
+.chat .icon:hover, .chat .icon[aria-expanded="true"] { color: var(--ink); background: var(--panel); }
 .chat .icon.confirm { color: var(--bad); font-weight: 600; }
 .rename { flex: 1; font: inherit; font-size: 13.5px; padding: 6px 8px; border: 1px solid var(--accent); border-radius: 8px; background: var(--bg); color: var(--ink); }
 .foot { font-size: 12px; color: var(--quiet); padding: 10px 16px 14px; border-top: 1px solid var(--line); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -250,7 +250,6 @@ button.remove.icon.confirm { color: #fff; padding: 4px 9px; white-space: nowrap;
 .badge { font-size: 11px; border-radius: 8px; padding: 1px 7px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .badge.ok { background: var(--panel); color: var(--quiet); }
 .badge.no { background: none; border: 1px solid var(--line); color: var(--quiet); font-weight: 400; }
-.more { margin-top: 12px; font-size: 14px; } .more summary { cursor: pointer; color: var(--accent); }
 .btn-quiet.small { padding: 3px 9px; font-size: 12px; }
 .job { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
 .job.bad { border-color: var(--bad); } .job.bad .job-text { color: var(--bad); }
@@ -427,12 +426,13 @@ header .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; 
 #chats .group.folded .chev { transform: rotate(0deg); }
 #chats .group .g-count { margin-left: auto; font-weight: 500; opacity: .8; }
 #chats .group:first-child { padding-top: 4px; }
-.chat .more { font-size: 16px; line-height: 1; padding: 2px 7px; }
+.chat .more { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-right: 4px; padding: 0; }
 .chat .pick { accent-color: var(--accent); margin: 0 2px 0 8px; flex: none; }
 .chat.picked { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .chat-menu { position: fixed; z-index: 50; min-width: 170px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
   box-shadow: 0 8px 24px rgba(0,0,0,.28); display: flex; flex-direction: column; }
 .cm-item { text-align: left; background: none; border: 0; color: var(--ink); font: inherit; font-size: 13.5px; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
+.cm-line { height: 1px; margin: 4px 6px; background: color-mix(in srgb, var(--ink) 16%, transparent); }
 .cm-item:hover { background: var(--panel); }
 .cm-item.danger { color: var(--bad); }
 .cm-item.confirm { background: color-mix(in srgb, var(--bad) 14%, transparent); font-weight: 600; }
