@@ -1,0 +1,40 @@
+# The one-line installs from the README, run as a new user would: against the public repository, on a throwaway computer.
+# By hand (Actions tab), after a release, or when an install script or this file changes.
+name: Install check
+
+on:
+  pull_request:
+    paths: ['install/**', '.github/workflows/install-check.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install from the pasted line
+        shell: powershell
+        run: |
+          irm https://raw.githubusercontent.com/oakbloom/oakbloom-ai/main/install/install.ps1 | iex
+      - name: Oakbloom is there and answers
+        shell: powershell
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'Oakbloom2'
+          Get-Content (Join-Path $root 'app\core.js') | Select-String "^const VERSION"
+          Get-Process -Id ([int](Get-Content (Join-Path $root 'core.pid'))) | Format-Table Id, ProcessName
+          $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3090/
+          if ($r.StatusCode -ne 200) { throw "The Core answered $($r.StatusCode)." }
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install from the pasted line (terminal only)
+        run: curl -fsSL https://raw.githubusercontent.com/oakbloom/oakbloom-ai/main/install/install.sh | sh -s -- --terminal
+      - name: Oakbloom is there and answers
+        run: |
+          ~/.local/bin/oakbloom --version
+          curl -fsS -o /dev/null http://127.0.0.1:3090/
