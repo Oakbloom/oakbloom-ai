@@ -1,0 +1,88 @@
+# Publishes a release on its own whenever a new version lands on main, so nobody has to make releases by hand.
+# When VERSION in app/core/core.js changes on main and there is no tag v<version> yet, this:
+#   1. builds oakbloom-<version>.zip (one top folder oakbloom-<version>/ holding everything in app/),
+#   2. creates tag v<version> and a normal (not pre-release) GitHub release with that zip attached,
+#   3. builds the Windows setup program for it (windows-installer.yml) and attaches that too.
+# The in-app updater and install.ps1 pick the new release up from there. Can also be run by hand from the Actions tab.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      created: ${{ steps.publish.outputs.created }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read VERSION
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(sed -nE "s/^const VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';.*/\1/p" app/core/core.js | head -n1)
+          if [ -z "$ver" ]; then echo "::error::No VERSION = 'x.y.z' line in app/core/core.js"; exit 1; fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
+          if gh release view "v$ver" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/v$ver" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "v$ver is already released, nothing to do."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the release zip
+        if: steps.ver.outputs.exists == 'false'
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+        run: |
+          # git archive takes the files exactly as committed (the .cmd files keep their Windows line endings).
+          git archive --format=zip --prefix="oakbloom-$VER/" -o "oakbloom-$VER.zip" HEAD:app
+          unzip -l "oakbloom-$VER.zip" | grep -q "oakbloom-$VER/start.ps1" || { echo "::error::start.ps1 missing from the zip"; exit 1; }
+          unzip -l "oakbloom-$VER.zip" | grep -q "oakbloom-$VER/core/core.js" || { echo "::error::core/core.js missing from the zip"; exit 1; }
+          unzip -l "oakbloom-$VER.zip" | grep -q "oakbloom-$VER/linux/start.sh" || { echo "::error::linux/start.sh missing from the zip"; exit 1; }
+          sha256sum "oakbloom-$VER.zip"
+
+      - name: Publish the release
+        id: publish
+        if: steps.ver.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.ver.outputs.version }}
+        run: |
+          subject=$(git log -1 --format=%s -- app/core/core.js)
+          {
+            echo "${subject:-Oakbloom $VER}"
+            echo
+            echo "**Already using Oakbloom?** It updates itself: open Setup → Engine, download it there and choose Update and restart."
+            echo
+            echo "**New install:** run OakbloomSetup-$VER.exe (attached below once it is built, a few minutes after this release appears), or follow the README."
+          } > notes.md
+          gh release create "v$VER" "oakbloom-$VER.zip" \
+            --target "$GITHUB_SHA" --title "Oakbloom $VER" --notes-file notes.md --latest
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+  # A release made with the workflow's own token does not start other workflows, so the setup program is built here.
+  installer:
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    uses: ./.github/workflows/windows-installer.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    permissions:
+      contents: write

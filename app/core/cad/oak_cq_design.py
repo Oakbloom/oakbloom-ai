@@ -1,0 +1,602 @@
+# Oakbloom's CadQuery design (2.74): the steps Oakbloom and the model use with SolidCraft (sketch on XY/XZ/YZ at an
+# offset, lines, circles, curves, extrude new/join/cut, a cut repeated around an axis, rounds and chamfers picked by a
+# point, lofts), built with CadQuery on the OpenCascade kernel. Plain numbers are millimetres.
+# This file is also copied into every design script Oakbloom saves, so a saved script runs on its own with CadQuery.
+import math
+import os
+import sys
+
+import cadquery as cq
+
+PLANES = {  # sketch plane -> (sketch x axis, extrude direction); XZ: sketch y points down (y = -Z), like SolidCraft
+    'XY': ((1, 0, 0), (0, 0, 1)),
+    'XZ': ((1, 0, 0), (0, 1, 0)),
+    'YZ': ((0, 1, 0), (1, 0, 0)),
+}
+
+
+class CadError(Exception):
+    pass
+
+
+def _inside(poly, p):
+    """Point p inside the closed polygon poly (lists of [x, y])."""
+    x, y = p
+    n, c = len(poly), False
+    for i in range(n):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % n]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            c = not c
+    return c
+
+
+def _area(poly):
+    return 0.5 * sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1] for i in range(len(poly)))
+
+
+class Design:
+    def __init__(self):
+        self.sketches = {}   # name -> {plane, offset, items: [(kind, data)]}
+        self.bodies = []     # cq.Shape solids
+        self.features = {}   # name -> {tools: [shapes], op}
+
+    # ---- sketches -------------------------------------------------------------------------------------------------
+    def sketch(self, name, plane='XY', offset=0.0):
+        if plane not in PLANES:
+            raise CadError(f'plane must be XY, XZ or YZ, not {plane!r}')
+        self.sketches[name] = {'plane': plane, 'offset': float(offset), 'items': []}
+
+    def _sk(self, name):
+        if name not in self.sketches:
+            raise CadError(f'no sketch named {name!r} (make it first with sketch.create)')
+        return self.sketches[name]
+
+    def line(self, sketch, points, closed=False):
+        pts = [[float(p[0]), float(p[1])] for p in points]
+        if len(pts) < 2:
+            raise CadError('a line needs at least 2 points')
+        self._sk(sketch)['items'].append(('line', {'points': pts, 'closed': bool(closed)}))
+
+    def circle(self, sketch, center, diameter):
+        if diameter <= 0:
+            raise CadError('the diameter must be more than 0')
+        self._sk(sketch)['items'].append(('circle', {'center': [float(center[0]), float(center[1])], 'r': diameter / 2}))
+
+    def rectangle(self, sketch, center, corner):
+        cx, cy = center
+        dx, dy = abs(corner[0] - cx), abs(corner[1] - cy)
+        self.line(sketch, [[cx - dx, cy - dy], [cx + dx, cy - dy], [cx + dx, cy + dy], [cx - dx, cy + dy]], closed=True)
+
+    def spline(self, sketch, points, tolerance=0.05):
+        pts = [[float(p[0]), float(p[1])] for p in points]
+        if len(pts) < 2:
+            raise CadError('a curve needs at least 2 points')
+        self._sk(sketch)['items'].append(('spline', {'points': pts, 'tol': float(tolerance)}))
+
+    def plane_of(self, s, offset=None):
+        xd, nd = PLANES[s['plane']]
+        n = cq.Vector(*nd)
+        return cq.Plane(origin=n * (s['offset'] if offset is None else offset), xDir=cq.Vector(*xd), normal=n)
+
+    def _loops(self, s):
+        """The sketch's closed loops: [(polygon 2D for containment, wire)]."""
+        pl = self.plane_of(s)
+        to3 = lambda p: pl.toWorldCoords((p[0], p[1]))
+        loops, open_ = [], []
+        for kind, d in s['items']:
+            if kind == 'circle':
+                c, r = d['center'], d['r']
+                poly = [[c[0] + r * math.cos(2 * math.pi * i / 64), c[1] + r * math.sin(2 * math.pi * i / 64)] for i in range(64)]
+                loops.append((poly, cq.Wire.assembleEdges([cq.Edge.makeCircle(r, to3(c), pl.zDir)])))
+            elif kind == 'line' and d['closed']:
+                pts = d['points']
+                if math.dist(pts[0], pts[-1]) < 1e-6:
+                    pts = pts[:-1]
+                if len(pts) < 3:
+                    raise CadError('a closed line needs at least 3 points')
+                loops.append((pts, cq.Wire.makePolygon([to3(p) for p in pts], close=True)))
+            elif kind == 'line':
+                pts = d['points']
+                open_.append({'pts': pts, 'edges': [cq.Edge.makeLine(to3(a), to3(b)) for a, b in zip(pts, pts[1:]) if math.dist(a, b) > 1e-9]})
+            else:
+                pts = d['points']
+                open_.append({'pts': pts, 'edges': [cq.Edge.makeSplineApprox([to3(p) for p in pts], tol=max(1e-4, d['tol']))]})
+        # open pieces (straight runs and curves) join end to end into loops
+        tol = 1e-3
+        while open_:
+            chain = [open_.pop(0)]
+            pts = list(chain[0]['pts'])
+            grown = True
+            while grown and math.dist(pts[0], pts[-1]) > tol:
+                grown = False
+                for i, o in enumerate(open_):
+                    if math.dist(o['pts'][0], pts[-1]) <= tol:
+                        pts += o['pts'][1:]; chain.append(open_.pop(i)); grown = True; break
+                    if math.dist(o['pts'][-1], pts[-1]) <= tol:   # drawn the other way round
+                        pts += o['pts'][::-1][1:]
+                        chain.append({'pts': o['pts'][::-1], 'edges': [e.reversed() if hasattr(e, 'reversed') else e for e in o['edges'][::-1]]})
+                        open_.pop(i); grown = True; break
+            if math.dist(pts[0], pts[-1]) > tol:
+                raise CadError(f'the lines and curves of sketch do not close: a gap from {fmt(pts[-1])} to {fmt(pts[0])}')
+            edges = [e for o in chain for e in o['edges']]
+            try:
+                w = cq.Wire.assembleEdges(edges)
+            except Exception as e:
+                raise CadError(f'the outline could not be joined into one loop ({e})')
+            loops.append((pts[:-1], w))
+        if not loops:
+            raise CadError('the sketch is empty')
+        return loops
+
+    def faces(self, s):
+        """Faces of the sketch: each loop with the loops directly inside it as holes (a loop inside a hole is a face
+        again). Loops that cross each other are separate faces, joined when extruded."""
+        loops = self._loops(s)
+        n = len(loops)
+        area = [abs(_area(p)) for p, _ in loops]
+        parent = [None] * n
+        for i in range(n):
+            best = None
+            for j in range(n):
+                if i != j and area[j] > area[i] and all(_inside(loops[j][0], q) for q in loops[i][0][:: max(1, len(loops[i][0]) // 24)]):
+                    if best is None or area[j] < area[best]:
+                        best = j
+            parent[i] = best
+        depth = []
+        for i in range(n):
+            d, k = 0, parent[i]
+            while k is not None:
+                d, k = d + 1, parent[k]
+            depth.append(d)
+        out = []
+        for i in range(n):
+            if depth[i] % 2 == 0:
+                holes = [loops[j][1] for j in range(n) if parent[j] == i]
+                out.append(cq.Face.makeFromWires(loops[i][1], holes))
+        return out
+
+    # ---- solids ---------------------------------------------------------------------------------------------------
+    def _size(self):
+        if not self.bodies:
+            return 1000.0
+        bb = cq.Compound.makeCompound(self.bodies).BoundingBox()
+        return 4 * (bb.DiagonalLength + abs(bb.center.Length)) + 10
+
+    def extrude(self, sketch, distance=None, operation='new', direction='positive', through_all=False, name=None, within=None, ends=None):
+        s = self._sk(sketch)
+        n = self.plane_of(s).zDir
+        if through_all:
+            distance, direction = self._size(), direction if direction in ('negative', 'symmetric') else 'positive'
+        if distance is None:
+            raise CadError('give distance (or through_all: true)')
+        distance = float(distance)
+        if abs(distance) < 1e-6:
+            raise CadError('the distance must not be 0')
+        tools = []
+        for f in self.faces(s):
+            if direction == 'symmetric':
+                f = f.translate(n * (-distance / 2))
+            elif direction == 'negative':
+                f = f.translate(n * (-distance))
+            tools.append(cq.Solid.extrudeLinear(f, n * distance))
+        tool = tools[0] if len(tools) == 1 else tools[0].fuse(*tools[1:]).clean()
+        if ends:   # 2.77: the piece's start/end face edges rounded on the piece alone, before it is joined
+            o = self.plane_of(s).origin
+            if direction == 'symmetric':
+                o = o - n * (distance / 2)
+            elif direction == 'negative':
+                o = o - n * distance
+            planes = {'start': o.dot(n), 'end': (o + n * distance).dot(n)}
+            for key, rad in ends.items():
+                es = [e for e in tool.Edges() if abs(e.startPoint().dot(n) - planes[key]) < 1e-4 and abs(e.endPoint().dot(n) - planes[key]) < 1e-4 and abs(e.Center().dot(n) - planes[key]) < 1e-4]
+                for r in (rad, rad * 0.75, rad * 0.5):
+                    try:
+                        cp = tool.copy()
+                        t2 = cp.fillet(r, [x for x in cp.Edges() if any(x.Center().sub(y.Center()).Length < 1e-6 for y in es)])
+                        if t2.isValid():
+                            tool = _solid(t2)
+                            break
+                    except Exception:
+                        pass
+        if within:   # kept only inside the other sketch's extrusion (a ramp: plan within side view)
+            ws = self._sk(within[0])
+            wn = self.plane_of(ws).zDir
+            other = [cq.Solid.extrudeLinear(f, wn * float(within[1])) for f in self.faces(ws)]
+            other = other[0] if len(other) == 1 else other[0].fuse(*other[1:]).clean()
+            tool = _valid(lambda tol: tool.intersect(other, tol=tol), 'ramp')
+            if tool.Volume() <= 1e-6:
+                raise CadError(f'nothing of sketch {sketch!r} lies within sketch {within[0]!r}')
+        self.apply(tool, operation)
+        self.features[name or sketch] = {'tools': [tool], 'op': operation}
+
+    def apply(self, tool, operation):
+        if operation == 'new' or not self.bodies:
+            if operation == 'cut':
+                raise CadError('nothing to cut yet: make a body first (operation "new")')
+            self.bodies.append(tool)
+        elif operation == 'join':
+            k = min(range(len(self.bodies)), key=lambda i: self.bodies[i].distance(tool)) if len(self.bodies) > 1 else 0
+            r = _valid(lambda tol: self.bodies[k].fuse(tool, tol=tol), 'join')
+            # 2.81: a join can neither shrink the part nor grow it by more than the piece (the cast cover: a piece
+            # with many holes came out as a broken solid, and the "joined" part lost 70 % of its volume)
+            va, vb, vr = self.bodies[k].Volume(), tool.Volume(), r.Volume()
+            if vr < max(va, vb) - 1e-3 * max(1.0, va) or vr > va + vb + 1e-3 * max(1.0, va + vb):
+                raise CadError('the join did not give a valid solid, so it was left out')
+            self.bodies[k] = r
+        elif operation == 'cut':
+            out = []
+            for b in self.bodies:
+                r = _valid(lambda tol: b.cut(tool, tol=tol), 'cut')
+                if r.Volume() > 1e-6:
+                    out.append(r)
+            if not out:
+                raise CadError('the cut removed the whole part')
+            self.bodies = out
+        else:
+            raise CadError(f'operation must be new, join or cut, not {operation!r}')
+
+    def zone(self, plan, plan_distance, side, side_distance, box):
+        """2.77: what the part has inside the box is replaced by sketch plan's extrusion kept within sketch side's."""
+        ps, ss = self._sk(plan), self._sk(side)
+        def prism(s, dist):
+            n = self.plane_of(s).zDir
+            ts = [cq.Solid.extrudeLinear(f, n * float(dist)) for f in self.faces(s)]
+            return ts[0] if len(ts) == 1 else ts[0].fuse(*ts[1:]).clean()
+        a = prism(ps, plan_distance)
+        b = prism(ss, side_distance)
+        tool = _valid(lambda tol: a.intersect(b, tol=tol), 'zone')
+        lo, hi = cq.Vector(*box[0]), cq.Vector(*box[1])
+        cutter = cq.Solid.makeBox(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, lo)
+        tool = _valid(lambda tol: tool.intersect(cutter, tol=tol), 'zone')
+        if not self.bodies:
+            raise CadError('nothing to rebuild yet')
+        rest = []
+        for bd in self.bodies:
+            r = _valid(lambda tol: bd.cut(cutter, tol=tol), 'zone cut')
+            rest.extend(x for x in r.Solids() if x.Volume() > 1e-6)
+        allp = [tool] + rest
+        u = _valid(lambda tol: allp[0].fuse(*allp[1:], tol=tol) if len(allp) > 1 else allp[0], 'zone join')
+        self.bodies = [x for x in u.Solids() if x.Volume() > 1e-6] or [u]
+
+    def pattern(self, features, origin, direction, count):
+        count = int(round(count))
+        if count < 2:
+            raise CadError('count must be 2 or more (it includes the first)')
+        for f in features:
+            if f not in self.features:
+                raise CadError(f'no feature named {f!r} (give the cut a name, e.g. solid.extrude {{..., name: "{f}"}})')
+            ft = self.features[f]
+            tools = [t.rotate(cq.Vector(*origin), cq.Vector(*origin) + cq.Vector(*direction), 360.0 * i / count) for t in ft['tools'] for i in range(1, count)]
+            tool = tools[0] if len(tools) == 1 else cq.Compound.makeCompound(tools)
+            self.apply(tool, ft['op'])
+
+    def hole(self, position, diameter, depth=None):
+        p = cq.Vector(*position)
+        face, body = self._nearest(p, 'Faces')
+        nrm = face.normalAt(p)
+        d = float(depth) if depth else self._size()
+        tool = cq.Solid.makeCylinder(diameter / 2, d + 0.02, p + nrm * 0.01, -nrm)
+        self.apply(tool, 'cut')
+
+    def _nearest(self, p, kind, within=1.0):
+        best = None
+        v = cq.Vertex.makeVertex(p.x, p.y, p.z)
+        for bi, b in enumerate(self.bodies):
+            for e in getattr(b, kind)():
+                dd = e.distance(v)
+                if best is None or dd < best[0]:
+                    best = (dd, e, bi)
+        if best is None or best[0] > within:
+            what = 'edge' if kind == 'Edges' else 'face'
+            raise CadError(f'no {what} at {fmt([p.x, p.y, p.z])}' + (f' (the nearest is {best[0]:.2f} mm away)' if best else ''))
+        return best[1], best[2]
+
+    def _rounded_at(self, p, size):
+        """Is the sharp edge that was measured at p gone, with a round of about this size in its place?"""
+        from OCP.BRepAdaptor import BRepAdaptor_Surface
+        v = cq.Vertex.makeVertex(p.x, p.y, p.z)
+        for b in self.bodies:
+            if min((e.distance(v) for e in b.Edges()), default=9e9) <= 1.0:
+                return False                                  # an edge is still there
+            f = min(b.Faces(), key=lambda x: x.distance(v), default=None)
+            if f is None or f.distance(v) > 0.6 * size + 0.2 or b.isInside(p, 1e-4):
+                continue
+            kind = f.geomType()
+            a = BRepAdaptor_Surface(f.wrapped)
+            rad = a.Cylinder().Radius() if kind == 'CYLINDER' else a.Torus().MinorRadius() if kind == 'TORUS' else None
+            if (rad is not None and 0.4 * size <= rad <= 1.8 * size) or (rad is None and kind != 'PLANE' and f.distance(v) > 0.2 * size):
+                return True
+        return False
+
+    def _picked(self, edges=None, faces=None):
+        """{body index: [('Edges' | 'Faces', point)]} for the points given (each must be on an edge or face)."""
+        by = {}
+        for kind, pts in (('Edges', edges), ('Faces', faces)):
+            for q in pts or []:
+                _, bi = self._nearest(cq.Vector(*q), kind)
+                by.setdefault(bi, []).append((kind, cq.Vector(*q)))
+        if not by:
+            raise CadError('give edges or faces: points on them, e.g. edges: [[x, y, z]]')
+        return by
+
+    def fillet(self, radius, edges=None, faces=None):
+        self._edge_op('round', radius, edges, faces)
+
+    def chamfer(self, distance, edges=None, faces=None):
+        self._edge_op('chamfer', distance, edges, faces)
+
+    def _edge_op(self, kind, size, edges, faces):
+        if size <= 0:
+            raise CadError(f'the {"radius" if kind == "round" else "distance"} must be more than 0')
+        done = {}
+        if kind == 'round' and edges:   # 2.86: an edge that an earlier step has rounded already (a plate rounded on its own) is done
+            edges = [q for q in edges if not self._rounded_at(cq.Vector(*q), size)]
+            if not edges and not faces:
+                return
+        for bi, es in self._picked(edges, faces).items():
+            r = _edge_try(self.bodies[bi], kind, size, es)
+            if r is None and 'hand' not in os.environ.get('OAK_OFF', '').split(','):
+                r = _hand_edges(self.bodies[bi], kind, size, es)
+            if r is None:
+                # a smaller size that builds, named for the caller to try (it is not built here)
+                hand = 'hand' not in os.environ.get('OAK_OFF', '').split(',')
+                fits = next((x for x in (round(size * 0.85, 2), round(size * 0.75, 2), round(size * 0.5, 2))
+                             if x > 0 and (_edge_try(self.bodies[bi], kind, x, es) is not None or (hand and x == round(size * 0.85, 2) and _hand_edges(self.bodies[bi], kind, x, es) is not None))), None)
+                raise CadError(f'the {kind} of {size:g} mm could not be built; it is larger than the faces beside its edges allow'
+                               + (f'. It builds at a radius of {fits:g} mm' if fits and kind == 'round' else f'. It builds at {fits:g} mm' if fits else ''))
+            done[bi] = r
+        for bi, r in done.items():
+            self.bodies[bi] = r
+
+    def loft(self, sections, operation='join'):
+        wires = []
+        for name in sections:
+            loops = self._loops(self._sk(name))
+            if len(loops) != 1:
+                raise CadError(f'a loft section is one closed outline; sketch {name!r} has {len(loops)}')
+            wires.append(loops[0][1])
+        if len(wires) < 2:
+            raise CadError('a loft needs 2 or more sections')
+        try:
+            tool = cq.Solid.makeLoft(wires, True)
+            if not tool.isValid() or tool.Volume() <= 0:
+                raise ValueError('not a valid solid')
+        except Exception as e:
+            raise CadError(f'the loft could not be built ({str(e) or type(e).__name__})')
+        self.apply(tool, operation)
+
+    # ---- results --------------------------------------------------------------------------------------------------
+    def shape(self):
+        if not self.bodies:
+            raise CadError('the design has no body yet')
+        return self.bodies[0] if len(self.bodies) == 1 else cq.Compound.makeCompound(self.bodies)
+
+    def export(self, path):
+        sh = self.shape()
+        if path.lower().endswith('.stl'):
+            sh.exportStl(path, tolerance=0.01, angularTolerance=0.1)
+        elif path.lower().endswith(('.step', '.stp')):
+            cq.exporters.export(sh, path)
+        else:
+            raise CadError('export to a .step or .stl file')
+
+    def measure(self):
+        out = []
+        for i, b in enumerate(self.bodies):
+            bb = b.BoundingBox()
+            out.append({'name': f'Body{i + 1}', 'volume_mm3': round(b.Volume(), 3), 'area_mm2': round(b.Area(), 3), 'closed': bool(b.isValid()),
+                        'bbox_mm': [[round(bb.xmin, 3), round(bb.ymin, 3), round(bb.zmin, 3)], [round(bb.xmax, 3), round(bb.ymax, 3), round(bb.zmax, 3)]]})
+        return {'body_count': len(out), 'bodies': out, 'total': {'volume_mm3': round(sum(b['volume_mm3'] for b in out), 3)}}
+
+
+def _edge_try(body, kind, size, picks):
+    """The body with the round or chamfer, or None. Built on a copy: the kernel can change the tolerances of the shape
+    it works on even when it fails (seen: the part no longer valid after a refused round)."""
+    try:
+        b = body.copy()
+        es = []
+        for what, p in picks:
+            v = cq.Vertex.makeVertex(p.x, p.y, p.z)
+            near = min(getattr(b, what)(), key=lambda x: x.distance(v))
+            es.extend([near] if what == 'Edges' else near.Edges())
+        r = b.fillet(size, es) if kind == 'round' else b.chamfer(size, None, es)
+        return _solid(r) if r.isValid() else None
+    except Exception:
+        return None
+
+
+def _hand_edges(body, kind, size, picks):
+    """2.77: when the kernel refuses a round or chamfer, build it by hand, one edge at a time: the kernel's own
+    round on that edge alone, else the cross-section (a quarter circle, or a triangle for a chamfer) swept along the
+    edge, cut away on an outside edge and added on an inside one. None when an edge gets neither."""
+    es = []
+    for what, p in picks:
+        v = cq.Vertex.makeVertex(p.x, p.y, p.z)
+        near = min(getattr(body, what)(), key=lambda x: x.distance(v))
+        es.extend([(near.Center(), near)] if what == 'Edges' else [(x.Center(), x) for x in near.Edges()])
+    b = body
+    for mid, e0 in es:
+        v = cq.Vertex.makeVertex(mid.x, mid.y, mid.z)
+        e = min(b.Edges(), key=lambda x: x.distance(v))   # the same edge in the body as it is now
+        r = _edge_try(b, kind, size, [('Edges', mid)])
+        if r is None:
+            r = _swept(b, kind, size, e)
+        if r is None:
+            r = _block_round(b, kind, size, e)
+        if r is None:
+            return None
+        b = r
+    return b
+
+
+def _block_round(body, kind, size, e):
+    """2.86: the round or chamfer of an edge where a flat face meets a wall square to it, taken from a helper block.
+    The kernel refuses such an edge in the part when its curve was traced from a scan and the edges before and
+    after it are not rounded too, or when something stands on the flat face close to the edge, but it rounds the
+    same edge on a plain block that has it as one side. That block is built, rounded, and the difference is cut from
+    the part (an outside edge) or added to it (an inside edge, where a wall rises from the face). Material standing
+    on the flat face keeps what is under it. None when the block cannot be built or the round would not end on the
+    part's faces."""
+    try:
+        fs = [f for f in body.Faces() if any(e.isSame(x) for x in f.Edges())]
+        if len(fs) != 2:
+            return None
+        mid = e.positionAt(0.5)
+        P0, P1 = e.startPoint(), e.endPoint()
+        if (P1 - P0).Length < max(0.5, 0.2 * e.Length()):      # closed, or bent most of the way round
+            return None
+        for flat, wall in ((fs[0], fs[1]), (fs[1], fs[0])):
+            if flat.geomType() != 'PLANE':
+                continue
+            n, nw = flat.normalAt(mid), wall.normalAt(mid)   # both point out of the material
+            if abs(n.dot(nw)) > 0.06:
+                continue
+            t = (P1 - P0).normalized()
+            back = n.cross(t)                                # in the flat face, across the edge: behind the wall
+            if back.dot(nw) > 0:
+                back = back * -1
+            pts = [e.positionAt(u) for u in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)]
+            if any(abs((q - P0).dot(n)) > 1e-3 for q in pts):
+                continue                                     # the edge does not lie in the flat face's plane
+            sag = [(q - P0).dot(back) for q in pts]
+            D = size + 1.0
+            wb, wf = max(0.0, max(sag)) + D, max(0.0, -min(sag)) + D
+
+            def side(direction, width):                      # the flat region between the edge and a line `width` away
+                return cq.Face.makeFromWires(cq.Wire.assembleEdges([e, cq.Edge.makeLine(P1, P1 + direction * width), cq.Edge.makeLine(P1 + direction * width, P0 + direction * width), cq.Edge.makeLine(P0 + direction * width, P0)]))
+            inside = body.isInside(mid + n * 0.05 - nw * 0.05, 1e-4)   # above the face, behind the wall: material -> an inside edge
+            behind = side(back, wb)
+            if not inside:
+                block = cq.Solid.extrudeLinear(behind, n * -D)
+            else:
+                block = _solid(cq.Solid.extrudeLinear(behind, n * -D).fuse(cq.Solid.extrudeLinear(behind, n * D), cq.Solid.extrudeLinear(side(back * -1, wf), n * -D)).clean())
+            if not block.isValid() or block.Volume() <= 1e-6:
+                continue
+            done = _edge_try(block, kind, size, [('Edges', mid)])
+            if done is None:
+                continue
+            tool = block.cut(done) if not inside else done.cut(block)
+            if tool.Volume() <= 1e-6:
+                continue
+            # the round must end on the part's own faces: the wall all along the edge, the flat face along most of it
+            # (a plate's top may narrow to less than the round beside an opening: the round is cut there as far as it goes)
+            ok, wide, us = True, 0, (0.08, 0.22, 0.36, 0.5, 0.64, 0.78, 0.92)
+            for u in us:
+                q = e.positionAt(u)
+                nq = wall.normalAt(q)
+                if not inside:
+                    low = q - n * (0.95 * size)
+                    ok = ok and not body.isInside(low + nq * 0.03, 1e-4) and body.isInside(low - nq * 0.03, 1e-4) and body.isInside(q - n * (size + 0.02) - nq * 0.03, 1e-4)
+                    wide += body.isInside(q - nq * (size + 0.02) - n * 0.03, 1e-4)
+                else:
+                    ok = ok and body.isInside(q + n * (size + 0.02) - nq * 0.03, 1e-4)
+                    wide += body.isInside(q + nq * (size + 0.02) - n * 0.03, 1e-4)
+            ok = ok and wide >= 5
+            if not ok:
+                continue
+            if not inside:                                   # what stands on the flat face keeps the material under it
+                above = body.intersect(cq.Solid.extrudeLinear(behind, n * 0.05))
+                for f in above.Faces():
+                    c = f.Center()
+                    if f.geomType() == 'PLANE' and abs((c - mid).dot(n)) < 1e-6:
+                        tool = tool.cut(cq.Solid.extrudeLinear(f, n * -D))
+                if tool.Volume() <= 1e-6:
+                    continue
+            before = body.Volume()
+            r = _valid(lambda tol: body.cut(tool, tol=tol) if not inside else body.fuse(tool, tol=tol), 'hand-built round')
+            dv = abs(r.Volume() - before)
+            if len(r.Solids()) != 1 or dv > tool.Volume() * 1.02 + 1e-3 or dv < 1e-6:
+                if os.environ.get('OAK_ROUND_LOG'):
+                    sys.stderr.write(f'[block round] not kept: {len(r.Solids())} solids, volume change {dv:.3f} of {tool.Volume():.3f}\n')
+                continue
+            return r
+        return None
+    except Exception:
+        return None
+
+
+def _swept(body, kind, size, e):
+    try:
+        fs = [f for f in body.Faces() if any(e.isSame(x) for x in f.Edges())]
+        if len(fs) != 2:
+            return None
+        path = cq.Wire.assembleEdges([e])   # the cross-section is drawn where the path starts
+        P = path.startPoint()
+        T = path.tangentAt(0).normalized()
+        ds, ns = [], []
+        for f in fs:
+            n = f.normalAt(P)
+            n = (n - T * n.dot(T)).normalized()
+            d = T.cross(n).normalized()
+            # the side of the edge the face lies on
+            if f.distance(cq.Vertex.makeVertex(*(P + d * 0.05).toTuple())) > f.distance(cq.Vertex.makeVertex(*(P - d * 0.05).toTuple())):
+                d = d * -1
+            ns.append(n); ds.append(d)
+        c0 = ns[0].dot(ns[1])
+        if abs(c0) > 0.985:   # faces that meet (almost) flat: nothing to round
+            return None
+        q = P + (ds[0] + ds[1]) * 0.05
+        outside = body.isInside(q, 1e-4)   # material between the faces: an outside edge, cut away
+        sg = -1 if outside else 1
+        if kind == 'round':
+            c = P + (ns[0] + ns[1]) * (sg * size / (1 + c0))
+            t1, t2 = c - ns[0] * (sg * size), c - ns[1] * (sg * size)
+            bis = (ns[0] + ns[1]).normalized()
+            m = c - bis * (sg * size)
+            wire = cq.Wire.assembleEdges([cq.Edge.makeLine(P, t1), cq.Edge.makeThreePointArc(t1, m, t2), cq.Edge.makeLine(t2, P)])
+        else:
+            t1, t2 = P + ds[0] * size, P + ds[1] * size
+            wire = cq.Wire.makePolygon([P, t1, t2], close=True)
+        # the round must end on its two faces (one too big for them would cut a shape that is no round)
+        far = path.endPoint() - P if e.geomType() == 'LINE' else cq.Vector(0, 0, 0)
+        for f, t in ((fs[0], t1), (fs[1], t2)):
+            for at in (t, t + far):
+                if f.distance(cq.Vertex.makeVertex(at.x, at.y, at.z)) > 0.05:
+                    return None
+        if e.geomType() == 'LINE':
+            tool = cq.Solid.extrudeLinear(cq.Face.makeFromWires(wire), path.endPoint() - P)
+        else:
+            tool = cq.Solid.sweep(wire, [], path, True, True)
+        if not tool.isValid() or tool.Volume() <= 1e-6:
+            return None
+        before = body.Volume()
+        r = _valid(lambda tol: body.cut(tool, tol=tol) if outside else body.fuse(tool, tol=tol), 'hand-built round')
+        dv = abs(r.Volume() - before)
+        if len(r.Solids()) != 1 or dv > tool.Volume() * 1.5 + 1e-3 or dv < 1e-6:
+            return None
+        return r
+    except Exception:
+        return None
+
+
+def _valid(op, what):
+    """A join or cut that leaves a valid solid: as it is, then with the kernel's fuzzy tolerance of 0.001 and 0.01 mm
+    (touching faces of neighbouring lofts were not always taken as one), merged faces kept only while valid."""
+    for tol in (None, 1e-3, 1e-2):
+        try:
+            r = op(tol)
+        except Exception:
+            continue
+        for x in (r.clean(), r):
+            try:
+                if x.isValid():
+                    return _solid(x)
+            except Exception:
+                pass
+    raise CadError(f'the {what} did not give a valid solid, so it was left out')
+
+
+def _solid(shape):
+    """One solid when the result is one, so later steps (rounds, measuring) see a plain body."""
+    try:
+        sols = shape.Solids()
+        if len(sols) == 1:
+            return sols[0]
+    except Exception:
+        pass
+    return shape
+
+
+def fmt(p):
+    return '[' + ', '.join(f'{v:.2f}' for v in p) + ']'

@@ -1,0 +1,47 @@
+# Models and engine binaries
+*.gguf
+*.safetensors
+*.onnx
+*.pt
+*.ckpt
+models/
+engine/
+llama*/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Runtime data, logs, pids (the app keeps data in ~/.oakbloom2 by default)
+.oakbloom2/
+logs/
+*.log
+*.pid
+reqs.jsonl
+
+# Release builds and archives
+dist/
+*.zip
+*.7z
+*.msi
+
+# Tooling
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+test-results/
+playwright-report/
+screenshots/
+shots/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+test-setup/t110-data/
+test-setup/t143-data/

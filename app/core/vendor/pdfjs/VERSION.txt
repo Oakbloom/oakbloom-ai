@@ -1,0 +1,1 @@
+pdfjs-dist 6.5.438 (Mozilla, Apache-2.0), legacy build, from registry.npmjs.org, sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==

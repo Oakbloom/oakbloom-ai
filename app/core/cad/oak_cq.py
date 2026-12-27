@@ -1,0 +1,554 @@
+# Oakbloom's CadQuery connector (2.74): an MCP server (stdio, one JSON message per line) that takes the same commands
+# as SolidCraft's call_command and batch (sketch.create, sketch.line, solid.extrude, solid.fillet, ...), builds them with
+# CadQuery (OpenCascade), and saves the design as a CadQuery script with the named sizes at its top.
+#   python oak_cq.py --allow-path <folder> [--allow-path <folder> ...]
+# Only files inside the allowed folders are written. Nothing is read from or sent to the network.
+import json
+import math
+import os
+import re
+import sys
+import time
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from oak_cq_design import CadError, Design  # noqa: E402
+
+VERSION = '1.0.0'
+ALLOWED = []
+NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+SAFE = re.compile(r'^[\sA-Za-z0-9_.+\-*/()]*$')
+MATH = {k: getattr(math, k) for k in ('pi', 'sqrt', 'sin', 'cos', 'tan', 'atan2', 'radians', 'degrees')}
+
+
+def strip_units(expr):
+    s = str(expr).strip()
+    s = re.sub(r'(?<=[\d\s)])\s*(mm|deg)\b', '', s)
+    if not SAFE.match(s):
+        raise CadError(f'the expression {expr!r} has characters a size cannot have')
+    return s.strip()
+
+
+class Session:
+    def __init__(self):
+        self.new()
+
+    def new(self):
+        self.d = Design()
+        self.params = {}    # name -> expression (units taken off)
+        self.steps = []     # [(command, params)] that worked, to build again after a change and to write the script
+        self.asked_new = False
+        self.clean = None   # 2.93: the script of a part Oakbloom built itself (levels, sides, skin), when that is the part in work
+
+    def value(self, v, what='value'):
+        if isinstance(v, bool):
+            raise CadError(f'{what} must be a number')
+        if isinstance(v, (int, float)):
+            return float(v)
+        if isinstance(v, str):
+            env = dict(MATH)
+            for k in self.params:
+                env[k] = self.num_param(k)
+            try:
+                return float(eval(compile(strip_units(v), '<size>', 'eval'), {'__builtins__': {}}, env))
+            except CadError:
+                raise
+            except NameError as e:
+                raise CadError(f'{what}: {e} (add it with parameters.add first)')
+            except Exception as e:
+                raise CadError(f'{what}: {v!r} is not a size ({e})')
+        raise CadError(f'{what} must be a number or an expression')
+
+    def num_param(self, name, seen=()):
+        if name in seen:
+            raise CadError(f'the named value {name} refers to itself')
+        env = dict(MATH)
+        for k in self.params:
+            if k != name and re.search(rf'\b{k}\b', self.params[name]):
+                env[k] = self.num_param(k, seen + (name,))
+        return float(eval(compile(self.params[name], '<size>', 'eval'), {'__builtins__': {}}, env))
+
+    def within(self, p):
+        # 2.77 (Oakbloom's own ramps): keep the extrusion only inside another sketch's extrusion
+        w = p.get('within')
+        if w is None:
+            return None
+        if not isinstance(w, dict) or not w.get('sketch') or w.get('distance') is None:
+            raise CadError('within: {sketch, distance}')
+        return (w['sketch'], self.value(w['distance'], 'distance'))
+
+    def ends(self, p):
+        # 2.77 (Oakbloom's own build): round the piece's start and/or end face edges before it is joined
+        r = p.get('round')
+        if r is None:
+            return None
+        if not isinstance(r, dict):
+            raise CadError('round: {start?, end?}')
+        return {k: self.value(v, k) for k, v in r.items() if k in ('start', 'end') and v}
+
+    def pt(self, p, n, what):
+        if not isinstance(p, (list, tuple)) or len(p) != n:
+            raise CadError(f'{what} must be a point of {n} numbers, e.g. {[0] * n}')
+        return [self.value(v, what) for v in p]
+
+    def path(self, p):
+        if not isinstance(p, str) or not p:
+            raise CadError('give path: a full file path')
+        full = os.path.abspath(p)
+        if ALLOWED and not any(os.path.normcase(full).startswith(os.path.normcase(os.path.join(a, ''))) for a in ALLOWED):
+            raise CadError(f'{p} is outside the folders this program may write to ({", ".join(ALLOWED)})')
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        return full
+
+    # ---- one command ----------------------------------------------------------------------------------------------
+    def run(self, cmd, p, record=True):
+        p = p or {}
+        if not isinstance(p, dict):
+            raise CadError('params must be an object')
+        d = self.d
+        sk = lambda: p.get('sketch') or p.get('name')
+        if cmd == 'design.use':   # 2.93, Oakbloom only (not offered to the model): which design the size commands work on
+            path = p.get('design')
+            self.clean = self.path(path) if isinstance(path, str) and path.lower().endswith('.py') and os.path.isfile(path) else None
+            self.asked_new = False
+            return {'design': self.clean}
+        if self.clean and cmd == 'file.new' and not self.asked_new:   # said once: this part is changed by its sizes, not drawn again
+            self.asked_new = True
+            raise CadError(f"the part Oakbloom built from the scan ({os.path.basename(self.clean)}) is open. To change it, use id \"parameters.list\" and "
+                           'id "parameters.change" with params {changes: {name: "12 mm"}}; it is built again from its sizes. Only if the user asked for another, new part: call file.new again')
+        if self.clean and cmd != 'file.new' and not cmd.startswith('scan.'):
+            return self.run_clean(cmd, p)
+        if cmd in ('file.export_step', 'file.export_stl', 'file.save_as', 'file.save') and isinstance(p.get('path'), str):
+            own = os.path.splitext(os.path.abspath(p['path']))[0] + '.py'   # never over a part Oakbloom built itself
+            if os.path.isfile(own) and self.sizes_of(own, strict=False) is not None:
+                raise CadError(f"{os.path.basename(p['path'])} belongs to the part Oakbloom built itself ({os.path.basename(own)}); save under another name")
+        if cmd == 'file.new':
+            self.new(); return {'name': p.get('name') or 'Untitled'}
+        if cmd in ('file.export_step', 'file.export_stl'):
+            path = self.path(p.get('path'))
+            if cmd == 'file.export_step' and not path.lower().endswith(('.step', '.stp')):
+                raise CadError('a STEP file ends in .step')
+            if cmd == 'file.export_stl' and not path.lower().endswith('.stl'):
+                raise CadError('an STL file ends in .stl')
+            d.export(path); return {'path': path, 'bytes': os.path.getsize(path)}
+        if cmd in ('file.save_as', 'file.save'):
+            path = self.path(p.get('path'))
+            if not path.lower().endswith('.py'):
+                path = os.path.splitext(path)[0] + '.py'
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(self.script(os.path.basename(path)))
+            return {'path': path}
+        if cmd == 'inspect.measure':
+            return d.measure()
+        if cmd == 'scan.structure':   # 2.87: how a STEP file is made up (faces, share of flat/round faces), for Oakbloom's choice
+            import oak_levels
+            return oak_levels.structure_of(self.path(p.get('step')))
+        if cmd in ('scan.pick', 'scan.skin', 'scan.levels', 'scan.sides'):   # 2.84, Oakbloom's own build only (not offered to the model, not a design step)
+            scan = p.get('scan')
+            if not isinstance(scan, str) or not os.path.isfile(scan):
+                raise CadError('scan: the full path of an STL or OBJ file')
+            import oak_skin
+            if cmd == 'scan.pick':
+                return oak_skin.pick(scan, p.get('frame'))
+            step, stl = self.path(p.get('step')), self.path(p.get('stl'))
+            sc = p.get('solidcraft')       # 2.140: SolidCraft's own program, when connected: it builds the feature list first
+            if isinstance(sc, str) and os.path.isfile(sc):
+                os.environ['OAK_SOLIDCRAFT'] = sc
+            else:
+                os.environ.pop('OAK_SOLIDCRAFT', None)
+            if cmd == 'scan.levels':   # 2.87: the part from real faces (flat levels, upright walls, round holes, rounds)
+                import oak_levels
+                return self.as_built(self.apart(scan, oak_levels.build(scan, step, stl, p.get('frame'), design=self.path(p['design']) if p.get('design') else None)))
+            if cmd == 'scan.sides':    # 2.89: a part with faces in more than one direction, as what its three sides agree on
+                import oak_levels
+                return self.as_built(self.apart(scan, oak_levels.build_sides(scan, step, stl, p.get('frame'), design=self.path(p['design']) if p.get('design') else None)))
+            return self.as_built(self.apart(scan, oak_skin.build(scan, step, stl, p.get('frame'), p.get('cell'), design=self.path(p['design']) if p.get('design') else None)))
+        if cmd == 'parameters.add':
+            name = p.get('name')
+            if not isinstance(name, str) or not NAME.match(name) or name in self.params or name in MATH:
+                raise CadError(f'a new name of letters, digits and _ is needed (not {name!r})')
+            expr = strip_units(p.get('expression', p.get('value', '')))
+            old = dict(self.params); self.params[name] = expr
+            try:
+                self.num_param(name)
+            except Exception as e:
+                self.params = old; raise CadError(f'{name}: {e}')
+            if record:
+                self.steps.append((cmd, p))
+            return {'name': name, 'value': self.num_param(name)}
+        if cmd == 'parameters.list':
+            return {'parameters': [{'name': k, 'expression': v, 'value': self.num_param(k)} for k, v in self.params.items()]}
+        if cmd == 'parameters.change':
+            ch = p.get('changes')
+            if not isinstance(ch, dict) or not ch:
+                raise CadError('give changes: {name: "12 mm"}')
+            for k in ch:
+                if k not in self.params:
+                    raise CadError(f'no named value {k}')
+            return self.change(ch)
+        # modelling commands
+        if cmd == 'sketch.create':
+            name = p.get('name')
+            if not isinstance(name, str) or not name:
+                raise CadError('give the sketch a name')
+            d.sketch(name, p.get('plane', 'XY'), self.value(p.get('offset', 0), 'offset'))
+        elif cmd == 'sketch.line':
+            pts = p.get('points')
+            if not isinstance(pts, list):
+                raise CadError('points: [[x, y], ...]')
+            d.line(sk(), [self.pt(q, 2, 'a point') for q in pts], bool(p.get('closed')))
+        elif cmd == 'sketch.circle.center':
+            dia = p.get('diameter')
+            dia = self.value(dia, 'diameter') if dia is not None else 2 * self.value(p.get('radius'), 'radius')
+            d.circle(sk(), self.pt(p.get('center', [0, 0]), 2, 'center'), dia)
+        elif cmd == 'sketch.rectangle.center':
+            d.rectangle(sk(), self.pt(p.get('center', [0, 0]), 2, 'center'), self.pt(p.get('corner'), 2, 'corner'))
+        elif cmd in ('sketch.spline.fit_tolerance', 'sketch.spline.fit_point', 'sketch.spline'):
+            pts = p.get('points')
+            if not isinstance(pts, list):
+                raise CadError('points: [[x, y], ...]')
+            d.spline(sk(), [self.pt(q, 2, 'a point') for q in pts], self.value(p.get('tolerance', 0.01), 'tolerance'))
+        elif cmd == 'solid.extrude':
+            d.extrude(sk(), None if p.get('distance') is None else self.value(p['distance'], 'distance'), p.get('operation', 'new'),
+                      p.get('direction', 'positive'), bool(p.get('through_all')), p.get('name'), self.within(p), self.ends(p))
+        elif cmd == 'solid.pattern.circular':
+            ax = p.get('axis', 'Z')
+            if isinstance(ax, str):
+                if ax.upper() not in ('X', 'Y', 'Z'):
+                    raise CadError('axis: "X", "Y", "Z" or {origin: [x, y, z], dir: [x, y, z]}')
+                o, dr = [0, 0, 0], [1 if ax.upper() == 'X' else 0, 1 if ax.upper() == 'Y' else 0, 1 if ax.upper() == 'Z' else 0]
+            else:
+                o, dr = self.pt(ax.get('origin', [0, 0, 0]), 3, 'axis origin'), self.pt(ax.get('dir', [0, 0, 1]), 3, 'axis dir')
+            f = p.get('features')
+            d.pattern(f if isinstance(f, list) else [f], o, dr, self.value(p.get('count'), 'count'))
+        elif cmd == 'solid.hole':
+            d.hole(self.pt(p.get('position'), 3, 'position'), self.value(p.get('diameter'), 'diameter'),
+                   self.value(p['depth'], 'depth') if p.get('depth') is not None else None)
+        elif cmd in ('solid.fillet', 'solid.chamfer'):
+            e = [self.pt(q, 3, 'an edge point') for q in p.get('edges') or []]
+            fc = [self.pt(q, 3, 'a face point') for q in p.get('faces') or []]
+            if cmd == 'solid.fillet':
+                d.fillet(self.value(p.get('radius'), 'radius'), e, fc)
+            else:
+                d.chamfer(self.value(p.get('distance'), 'distance'), e, fc)
+        elif cmd == 'solid.zone':   # 2.77, Oakbloom's own build only (not offered to the model): a box rebuilt as a ramp
+            b = p.get('box')
+            if not (isinstance(b, list) and len(b) == 2):
+                raise CadError('box: [[x0, y0, z0], [x1, y1, z1]]')
+            d.zone(p.get('plan'), self.value(p.get('plan_distance'), 'plan_distance'), p.get('side'), self.value(p.get('side_distance'), 'side_distance'),
+                   [self.pt(b[0], 3, 'box'), self.pt(b[1], 3, 'box')])
+        elif cmd == 'solid.loft':
+            secs = p.get('sections') or []
+            d.loft([s.get('sketch') if isinstance(s, dict) else s for s in secs], p.get('operation', 'join'))
+        else:
+            raise CadError(f'unknown command {cmd!r}. Commands: ' + ', '.join(COMMANDS))
+        if record:
+            self.steps.append((cmd, p))
+        return {'ok': True, 'bodies': len(d.bodies)}
+
+    # ---- 2.93: a part Oakbloom built itself (a script with named sizes on top): its sizes through the same commands ----
+    MARK = '# ---- sizes ---'
+
+    def sizes_of(self, script, strict=True):
+        """(text, {name: (line number, value)}) of a design script of Oakbloom's own builds; None when it is not one."""
+        try:
+            with open(script, encoding='utf-8') as f:
+                text = f.read()
+        except OSError:
+            text = ''
+        if self.MARK not in text or 'the part Oakbloom built from the scan' not in text.split(self.MARK)[0]:
+            if strict:
+                raise CadError(f'{os.path.basename(script)} is not there any more or not a design of Oakbloom')
+            return None
+        lines, out, on = text.split('\n'), {}, False
+        for i, ln in enumerate(lines):
+            if ln.startswith(self.MARK):
+                on = True
+            elif on and ln.startswith('# ----'):
+                break
+            elif on:
+                m = re.match(r'^([A-Za-z_]\w*) = (-?\d+(?:\.\d+)?)\s*(#.*)?$', ln)
+                if m:
+                    out[m.group(1)] = (i, float(m.group(2)), (m.group(3) or '').lstrip('# ').strip())
+        return text, out
+
+    # 2.132.1: a size that is changed keeps what it was in the scan in its note, and the answer says how far it is from
+    # that: the model had guessed it (the test PC: "0.15 mm larger than the scan" for 0.5). Only in designs with this line,
+    # written when the part is built: an older design may have been changed already.
+    AS_BUILT = '# a changed size says what it was in the scan'
+
+    def apart(self, scan, info):
+        if isinstance(info, dict) and not info.get('err') and 'apart' not in os.environ.get('OAK_OFF', ''):
+            import oak_skin                                   # 2.151: a scan of several separate parts says that one is built
+            n = oak_skin.apart(scan)
+            if n > 1:
+                info['left_out'] = [f'the scan holds {n} separate parts: only the biggest is built'] + list(info.get('left_out') or [])
+            k = oak_skin.inner_left_out(scan)                 # 2.161: hollows sealed inside the part are not built
+            if k[1]:
+                info['left_out'] = list(info.get('left_out') or []) + [f'{k[1]} closed hollow{"s" if k[1] > 1 else ""} sealed inside the part ({k[2]:.0f} mm3)']
+        return info
+
+    def as_built(self, info):
+        f = info.get('design') if isinstance(info, dict) else None
+        got = self.sizes_of(f, strict=False) if isinstance(f, str) and f.lower().endswith('.py') and os.path.isfile(f) else None
+        if got and self.AS_BUILT not in got[0]:
+            head, rest = got[0].split(self.MARK, 1)
+            line, rest = rest.split('\n', 1)
+            with open(f, 'w', encoding='utf-8', newline='\n') as out:
+                out.write(f'{head}{self.MARK}{line}\n{self.AS_BUILT}\n{rest}')
+        return info
+
+    def build_clean(self, script):
+        import subprocess
+        r = subprocess.run([sys.executable, script], cwd=os.path.dirname(script), capture_output=True, text=True, timeout=900)
+        said = (r.stdout or '').strip().splitlines()[-1:] or ['']
+        ok = r.returncode == 0 and 'valid True' in said[0]
+        return ok, said[0] if r.returncode == 0 else (r.stderr or '').strip().splitlines()[-1:][0] if (r.stderr or '').strip() else 'it did not run'
+
+    def run_clean(self, cmd, p):
+        script, stem = self.clean, os.path.splitext(self.clean)[0]
+        text, sizes = self.sizes_of(script)
+        if cmd == 'parameters.list':
+            return {'design': os.path.basename(script), 'parameters': [{'name': k, 'expression': str(v[1]), 'value': v[1], **({'note': v[2]} if v[2] else {})} for k, v in sizes.items()]}
+        if cmd == 'parameters.change':
+            ch = p.get('changes')
+            if not isinstance(ch, dict) or not ch:
+                raise CadError('give changes: {name: "12 mm"}')
+            lines, said = text.split('\n'), []
+            for k, v in ch.items():
+                if k not in sizes:
+                    raise CadError(f'no named value {k}. Named values: ' + ', '.join(sizes))
+                new, was, note = round(float(self.value(v, k)), 4), sizes[k][1], sizes[k][2]
+                m = re.search(r'(-?\d+(?:\.\d+)?) in the scan$', note)
+                if m:
+                    was = float(m.group(1)); note = note[:m.start()].rstrip('; ')
+                scan = ''
+                if self.AS_BUILT in text:
+                    by = round(new - was, 4)
+                    scan = f' ({was:g} in the scan, now {abs(by):g} {"more" if by > 0 else "less"})' if by else ' (as in the scan)'
+                    note = '; '.join(x for x in (note, f'{was:g} in the scan' if by else '') if x)
+                lines[sizes[k][0]] = f'{k} = {new!r}' + (f'   # {note}' if note else '')
+                said.append(f'{k}: {sizes[k][1]} -> {new}{scan}')
+            keep = {x: open(stem + x, 'rb').read() for x in ('.step', '.stl') if os.path.isfile(stem + x)}
+            with open(script, 'w', encoding='utf-8', newline='\n') as f:
+                f.write('\n'.join(lines))
+            try:
+                ok, how = self.build_clean(script)
+            except Exception as e:
+                ok, how = False, str(e)[:120]
+            if not ok:                                       # as it was: the script and its files
+                with open(script, 'w', encoding='utf-8', newline='\n') as f:
+                    f.write(text)
+                for x, data in keep.items():
+                    with open(stem + x, 'wb') as f:
+                        f.write(data)
+                raise CadError('the part cannot be built with ' + ', '.join(said) + f' ({how[:160]}); nothing was changed')
+            return {'changed': said, 'rebuilt': how, 'step': stem + '.step', 'stl': stem + '.stl',
+                    'note': "the part's own files were built again in place (the earlier version is replaced); file.export_step {path} saves a copy under another name"}
+        if cmd in ('file.export_step', 'file.export_stl'):
+            ext = '.step' if cmd == 'file.export_step' else '.stl'
+            path = self.path(p.get('path'))
+            if not path.lower().endswith(ext) and not (ext == '.step' and path.lower().endswith('.stp')):
+                raise CadError(f'the file ends in {ext}')
+            if not os.path.isfile(stem + ext):
+                raise CadError(f'{os.path.basename(stem + ext)} is not there')
+            if os.path.normcase(path) != os.path.normcase(stem + ext):
+                import shutil
+                shutil.copyfile(stem + ext, path)
+                return {'path': path, 'bytes': os.path.getsize(path)}
+            return {'path': path, 'bytes': os.path.getsize(path), 'note': "this is the part's own file, already up to date; no copy was made"}
+        if cmd in ('file.save_as', 'file.save'):
+            return {'path': script}
+        if cmd not in COMMANDS:
+            raise CadError(f'{cmd!r} is not a command. This part\'s sizes: id "parameters.list" shows them, id "parameters.change" with params {{changes: {{name: "12 mm"}}}} changes them.')
+        raise CadError(f"this part is the one Oakbloom built from the scan ({os.path.basename(script)}): its sizes are named values. "
+                       'parameters.list shows them, parameters.change changes them and builds the part again. For other changes start a new design with file.new.')
+
+    def change(self, ch):
+        old = dict(self.params)
+        for k, v in ch.items():
+            self.params[k] = strip_units(v)
+        errors = []
+        try:
+            for k in self.params:
+                self.num_param(k)
+        except Exception as e:
+            self.params = old; raise CadError(str(e))
+        steps, params = self.steps, dict(self.params)
+        self.d, self.params, self.steps = Design(), {}, []
+        for c, p in steps:
+            if c == 'parameters.add':
+                self.params[p['name']] = params[p['name']]; self.steps.append((c, p)); continue
+            try:
+                self.run(c, p)
+            except Exception as e:
+                errors.append(f'{c}: {e}')
+        first = {p['name']: strip_units(p.get('expression', p.get('value', ''))) for c, p in steps if c == 'parameters.add'}
+        said = [f'{k}: {old[k]} -> {params[k]}' + (f' (first {first[k]})' if first.get(k) not in (None, old[k], params[k]) else '') for k in ch]
+        return {'changed': said, 'errors': errors, 'bodies': len(self.d.bodies),
+                'note': 'changed in the open design only: files saved before still have the old sizes (file.save_as {path} writes the design, file.export_step the part)'}
+
+    # ---- the design as a CadQuery script -------------------------------------------------------------------------
+    def script(self, fname):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, 'oak_cq_design.py'), encoding='utf-8') as f:
+            lib = f.read()
+        e = lambda v: (repr(float(v)) if isinstance(v, (int, float)) else f'({strip_units(v)})')
+        pt = lambda q: '[' + ', '.join(e(v) for v in q) + ']'
+        pts = lambda qs: '[' + ', '.join(pt(q) for q in qs) + ']'
+        L = []
+        for c, p in self.steps:
+            s = repr(p.get('sketch') or p.get('name'))
+            if c == 'parameters.add':
+                continue
+            if c == 'sketch.create':
+                L.append(f"d.sketch({repr(p['name'])}, {repr(p.get('plane', 'XY'))}, {e(p.get('offset', 0))})")
+            elif c == 'sketch.line':
+                L.append(f"d.line({s}, {pts(p['points'])}, closed={bool(p.get('closed'))})")
+            elif c == 'sketch.circle.center':
+                dia = e(p['diameter']) if p.get('diameter') is not None else f"2 * {e(p['radius'])}"
+                L.append(f"d.circle({s}, {pt(p.get('center', [0, 0]))}, {dia})")
+            elif c == 'sketch.rectangle.center':
+                L.append(f"d.rectangle({s}, {pt(p.get('center', [0, 0]))}, {pt(p['corner'])})")
+            elif c.startswith('sketch.spline'):
+                L.append(f"d.spline({s}, {pts(p['points'])}, {e(p.get('tolerance', 0.01))})")
+            elif c == 'solid.extrude':
+                dist = 'None' if p.get('distance') is None else e(p['distance'])
+                w = p.get('within')
+                rd = p.get('round')
+                L.append(f"d.extrude({s}, {dist}, {repr(p.get('operation', 'new'))}, {repr(p.get('direction', 'positive'))}, through_all={bool(p.get('through_all'))}, name={repr(p.get('name'))}"
+                         + (f", within=({repr(w.get('sketch'))}, {e(w.get('distance'))})" if isinstance(w, dict) else '')
+                         + (', ends={' + ', '.join(f'{repr(k)}: {e(v)}' for k, v in rd.items() if k in ('start', 'end') and v) + '}' if isinstance(rd, dict) else '') + ')')
+            elif c == 'solid.pattern.circular':
+                ax = p.get('axis', 'Z')
+                if isinstance(ax, str):
+                    o, dr = [0, 0, 0], [1 if ax.upper() == 'X' else 0, 1 if ax.upper() == 'Y' else 0, 1 if ax.upper() == 'Z' else 0]
+                else:
+                    o, dr = ax.get('origin', [0, 0, 0]), ax.get('dir', [0, 0, 1])
+                f = p.get('features')
+                L.append(f"d.pattern({repr(f if isinstance(f, list) else [f])}, {pt(o)}, {pt(dr)}, {e(p['count'])})")
+            elif c == 'solid.hole':
+                L.append(f"d.hole({pt(p['position'])}, {e(p['diameter'])}, {e(p['depth']) if p.get('depth') is not None else 'None'})")
+            elif c in ('solid.fillet', 'solid.chamfer'):
+                size = e(p['radius'] if c == 'solid.fillet' else p['distance'])
+                L.append(f"d.{'fillet' if c == 'solid.fillet' else 'chamfer'}({size}, edges={pts(p.get('edges') or [])}, faces={pts(p.get('faces') or [])})")
+            elif c == 'solid.zone':
+                L.append(f"d.zone({repr(p.get('plan'))}, {e(p.get('plan_distance'))}, {repr(p.get('side'))}, {e(p.get('side_distance'))}, [{pt(p['box'][0])}, {pt(p['box'][1])}])")
+            elif c == 'solid.loft':
+                L.append(f"d.loft({repr([q.get('sketch') if isinstance(q, dict) else q for q in p.get('sections') or []])}, {repr(p.get('operation', 'join'))})")
+        names = '\n'.join(f'{k} = {v}' for k, v in self.params.items())
+        base = os.path.splitext(fname)[0]
+        return (f'# {fname}: a CadQuery design saved by Oakbloom. Change a named size below and run this file again\n'
+                f'# (python {fname}, with CadQuery installed) to write {base}.step and {base}.stl next to it.\n\n'
+                f'# ---- named sizes (mm) ----\n{names or "# (none)"}\n\n\n'
+                '# ---- the part, step by step ----\ndef build():\n    d = Design()\n' + ''.join(f'    {x}\n' for x in L) + '    return d\n\n\n'
+                f'# ---- how each step is built (Oakbloom\'s oak_cq_design.py) ----\n{lib}\n\n'
+                "if __name__ == '__main__':\n"
+                "    import os\n    here = os.path.dirname(os.path.abspath(__file__))\n    d = build()\n"
+                f"    d.export(os.path.join(here, '{base}.step'))\n    d.export(os.path.join(here, '{base}.stl'))\n"
+                f"    print('wrote {base}.step and {base}.stl')\n")
+
+
+COMMANDS = {
+    'sketch.create': '{name, plane: "XY"|"XZ"|"YZ", offset?}',
+    'sketch.line': '{sketch, points: [[x,y],...], closed?: true}',
+    'sketch.circle.center': '{sketch, center: [x,y], diameter}',
+    'sketch.rectangle.center': '{sketch, center: [x,y], corner: [x,y]}',
+    'sketch.spline.fit_tolerance': '{sketch, points: [[x,y],...], tolerance?}',
+    'solid.extrude': '{sketch, distance, operation: "new"|"join"|"cut", direction?: "negative"|"symmetric", through_all?: true, name?}',
+    'solid.pattern.circular': '{features: [name], axis: "Z" | {origin: [x,y,z], dir: [x,y,z]}, count}',
+    'solid.hole': '{position: [x,y,z], diameter, depth?}',
+    'solid.fillet': '{edges: [[x,y,z]] | faces: [[x,y,z]], radius}',
+    'solid.chamfer': '{edges: [[x,y,z]] | faces: [[x,y,z]], distance}',
+    'solid.loft': '{sections: [{sketch}, {sketch}], operation?: "join"}',
+    'parameters.add': '{name, expression: "40 mm"}',
+    'parameters.change': '{changes: {name: "41 mm"}}',
+    'parameters.list': '{}',
+    'inspect.measure': '{}',
+    'file.new': '{}',
+    'file.export_step': '{path}',
+    'file.export_stl': '{path}',
+    'file.save_as': '{path} (a .py CadQuery script)',
+}
+
+TOOLS = [
+    {'name': 'call_command', 'description': 'Run one CAD command: {id: command, params}. find_commands lists the commands with their params.',
+     'inputSchema': {'type': 'object', 'properties': {'id': {'type': 'string'}, 'params': {'type': 'object'}}, 'required': ['id']}},
+    {'name': 'batch', 'description': 'Run several commands in order: {commands: [{command, params}]}. Stops at the first error.',
+     'inputSchema': {'type': 'object', 'properties': {'commands': {'type': 'array', 'items': {'type': 'object'}}}, 'required': ['commands']}},
+    {'name': 'find_commands', 'description': 'List the commands and their params, optionally only those containing query.',
+     'inputSchema': {'type': 'object', 'properties': {'query': {'type': 'string'}}}, 'annotations': {'readOnlyHint': True}},
+    {'name': 'inspect_design', 'description': 'The bodies (volume, size), sketches, features and named values of the open design.',
+     'inputSchema': {'type': 'object', 'properties': {}}, 'annotations': {'readOnlyHint': True}},
+]
+
+S = Session()
+
+
+def call_tool(name, a):
+    a = a or {}
+    if name == 'call_command':
+        cmd, prm = a.get('id') or a.get('command'), a.get('params') or {}
+        if cmd not in COMMANDS and isinstance(prm, dict) and prm.get('command') in COMMANDS:   # {id: anything, params: {command, params}}: meant as that command
+            cmd, prm = prm['command'], prm.get('params') or {k: v for k, v in prm.items() if k != 'command'}
+        return S.run(cmd, prm)
+    if name == 'batch':
+        out = []
+        for i, c in enumerate(a.get('commands') or []):
+            try:
+                out.append({'command': c.get('command'), 'result': S.run(c.get('command') or c.get('id'), c.get('params') or {})})
+            except CadError as e:
+                raise CadError(f'step {i + 1} ({c.get("command")}) failed: {e}. Steps before it were done.')
+        return {'done': len(out), 'results': out} if S.clean else {'done': len(out)}   # the built part's sizes can be read in a batch too
+    if name == 'find_commands':
+        q = str(a.get('query') or '').lower()
+        return {k: v for k, v in COMMANDS.items() if q in k.lower() or not q}
+    if name == 'inspect_design':
+        if S.clean:                                          # the part Oakbloom built from the scan is what is open: its file and sizes
+            stem = os.path.splitext(S.clean)[0]
+            return {'design': os.path.basename(S.clean), 'built_by': 'Oakbloom, from the scan', 'step': stem + '.step',
+                    'parameters': {k: v[1] for k, v in S.sizes_of(S.clean)[1].items()},
+                    'change': 'call_command {id: "parameters.change", params: {changes: {name: "12 mm"}}} changes sizes and builds the part again; '
+                              'file.export_step {path} saves a copy; parameters.list shows what each size is'}
+        return {**S.d.measure(), 'sketches': list(S.d.sketches), 'features': list(S.d.features), 'parameters': {k: S.num_param(k) for k in S.params}}
+    raise CadError(f'unknown tool {name}')
+
+
+def main():
+    args = sys.argv[1:]
+    for i, x in enumerate(args):
+        if x == '--allow-path' and i + 1 < len(args):
+            ALLOWED.append(os.path.abspath(args[i + 1]))
+    send = lambda m: (sys.stdout.write(json.dumps(m) + '\n'), sys.stdout.flush())
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            m = json.loads(line)
+        except Exception:
+            continue
+        mid, method = m.get('id'), m.get('method')
+        if method == 'initialize':
+            send({'jsonrpc': '2.0', 'id': mid, 'result': {'protocolVersion': (m.get('params') or {}).get('protocolVersion', '2025-06-18'), 'capabilities': {'tools': {}},
+                                                           'serverInfo': {'name': 'oakbloom-cadquery', 'version': VERSION}}})
+        elif method == 'tools/list':
+            send({'jsonrpc': '2.0', 'id': mid, 'result': {'tools': TOOLS}})
+        elif method == 'tools/call':
+            prm = m.get('params') or {}
+            t0 = time.time()
+            try:
+                r = call_tool(prm.get('name'), prm.get('arguments'))
+                send({'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': json.dumps(r)}]}})
+            except CadError as e:
+                send({'jsonrpc': '2.0', 'id': mid, 'result': {'isError': True, 'content': [{'type': 'text', 'text': f'Error: {e}'}]}})
+            except Exception as e:
+                traceback.print_exc(file=sys.stderr)
+                send({'jsonrpc': '2.0', 'id': mid, 'result': {'isError': True, 'content': [{'type': 'text', 'text': f'Error: {type(e).__name__}: {e}'}]}})
+            sys.stderr.write(f'[oak_cq] {(prm.get("arguments") or {}).get("id") or prm.get("name")} {time.time() - t0:.2f} s\n'); sys.stderr.flush()
+        elif mid is not None and method:
+            send({'jsonrpc': '2.0', 'id': mid, 'result': {}} if method == 'ping' else {'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': f'no method {method}'}})
+
+
+if __name__ == '__main__':
+    main()

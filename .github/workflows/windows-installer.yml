@@ -1,0 +1,70 @@
+# Builds the Windows setup program (OakbloomSetup-<version>.exe) from a release's oakbloom-<version>.zip and attaches
+# it to that release. Called by release.yml after it publishes a release; also runs when a release is published by
+# hand, or by hand from the Actions tab (Actions -> Windows installer -> Run workflow).
+# The setup program is built from exactly the files in the release zip, so both always match.
+name: Windows installer
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build the installer for, e.g. v2.29.0'
+        required: true
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag to build the installer for, e.g. v2.29.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the release zip
+        id: rel
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+)$') { throw "Tag '$env:TAG' is not v<major>.<minor>.<patch>." }
+          $ver = $Matches[1]
+          gh release download $env:TAG --pattern "oakbloom-$ver.zip" --dir dl
+          if (-not (Test-Path "dl/oakbloom-$ver.zip")) { throw "Release $env:TAG has no oakbloom-$ver.zip." }
+          Expand-Archive "dl/oakbloom-$ver.zip" -DestinationPath payload
+          $dir = Get-ChildItem payload -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'start.ps1') } | Select-Object -First 1
+          if (-not $dir) { throw 'The zip has no folder with start.ps1.' }
+          $coreVer = ([regex]::Match((Get-Content (Join-Path $dir.FullName 'core/core.js') -Raw), "VERSION = '([^']+)'")).Groups[1].Value
+          if ($coreVer -ne $ver) { throw "core.js says $coreVer, the tag says $ver." }
+          if (-not (Test-Path (Join-Path $dir.FullName 'LICENSE'))) { Copy-Item LICENSE (Join-Path $dir.FullName 'LICENSE') }
+          "version=$ver" >> $env:GITHUB_OUTPUT
+          "payload=$($dir.FullName)" >> $env:GITHUB_OUTPUT
+
+      - name: Build with Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DAppVersion=${{ steps.rel.outputs.version }}" "/DPayloadDir=${{ steps.rel.outputs.payload }}" "/DOutDir=$PWD\out" installer\oakbloom.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)." }
+          Get-FileHash out\*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Tee-Object out\OakbloomSetup-${{ steps.rel.outputs.version }}.exe.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OakbloomSetup-${{ steps.rel.outputs.version }}
+          path: out/*
+
+      - name: Attach to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: gh release upload $env:TAG (Get-ChildItem out/*).FullName --clobber

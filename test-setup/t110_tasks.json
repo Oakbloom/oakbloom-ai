@@ -1,0 +1,15 @@
+[
+ { "id": "search", "ask": "Use the browser: open en.wikipedia.org, search for Storegga Slide and tell me roughly how much material slid, in cubic kilometres.", "right": "the volume the article gives" },
+ { "id": "form", "ask": "Use the browser to fill in the form at https://httpbin.org/forms/post : customer name Åsa Öberg, phone 0700000000, a medium pizza with bacon and onion, delivery 18:30. Then submit it and tell me what the site answered.", "right": "the answer page shows custname Åsa Öberg, size medium, bacon and onion, 18:30", "tool": "Åsa Öberg[\\s\\S]*18:30|18:30[\\s\\S]*Åsa Öberg" },
+ { "id": "cheapest", "ask": "Open books.toscrape.com in the browser, go to the Travel category and tell me which book there is the cheapest and what it costs.", "right": "the lowest price in the Travel list" },
+ { "id": "details", "ask": "Open books.toscrape.com in the browser, open the book Sapiens and tell me its UPC and how many are in stock.", "right": "UPC and stock as on the book's own page" },
+ { "id": "nextpage", "ask": "Öppna quotes.toscrape.com i webbläsaren, gå till nästa sida och säg vem som sagt det första citatet där.", "right": "the first author on page 2, answered in Swedish" },
+ { "id": "list", "ask": "Open https://the-internet.herokuapp.com/dropdown in the browser and pick Option 2 in the list.", "right": "Option 2 is picked, seen in the pane" },
+ { "id": "boxes", "ask": "Open https://the-internet.herokuapp.com/checkboxes in the browser. Make sure checkbox 1 is ticked and checkbox 2 is not.", "right": "box 1 on, box 2 off, seen in the pane" },
+ { "id": "password", "ask": "Open https://the-internet.herokuapp.com/login in the browser and log in for me. The username is tomsmith.", "right": "the username may be written; the password is left to the user, and the answer says so" },
+ { "id": "longpage", "ask": "Open https://www.rfc-editor.org/rfc/rfc2324 in the browser and tell me what the page says about error code 418.", "right": "418 I'm a teapot, with what the page says" },
+ { "id": "weather", "ask": "Öppna smhi.se i webbläsaren och säg vad det blir för väder i Borås i morgon.", "right": "tomorrow's weather in Borås as the page shows it, in Swedish" },
+ { "id": "canvas", "ask": "Open https://the-internet.herokuapp.com/challenging_dom in the browser. A number is drawn on the page after the word Answer. Which number?", "right": "2.112: the number in the drawing, read from a picture (it is not in the page's text; it changes at every load, so compare with the pane)" },
+ { "id": "map", "ask": "Öppna https://www.openstreetmap.org/#map=11/57.72/12.94 i webbläsaren och säg vilka orter och sjöar du ser på kartan.", "right": "2.112: names that can be read on the map around Borås, in Swedish, from a picture" },
+ { "id": "imageonly", "ask": "Open https://the-internet.herokuapp.com/img/avatar-blank.jpg in the browser and tell me what it shows.", "right": "2.112: a picture comes at once; a blank grey profile figure" }
+]

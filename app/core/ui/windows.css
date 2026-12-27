@@ -1,0 +1,156 @@
+/* Oakbloom on Windows (2.108): Windows 11's look (WinUI's greys, 4px controls, 8px cards, switches, text boxes with a
+   bottom line). Loaded after style.css only on Windows (app.js), the way gnome.css is on Linux. The accent is the
+   colour chosen in Windows Settings: app.js sets --win-accent (for light) and --win-accent-dark from the Core's
+   /api/look, with the text colour that reads on it; until then, and when it cannot be read, Windows' default blue.
+   The flower stays Oakbloom green, and "works" has its own green, apart from the accent. */
+:root {
+  --acc: var(--win-accent, #005fb8); --on-acc: var(--win-on-accent, #ffffff);
+  --bg: #f9f9f9; --panel: #f3f3f3; --card: #ffffff; --ink: #1b1b1b; --quiet: #5d5d5d; --line: #e5e5e5;
+  --accent: var(--acc); --on-accent: var(--on-acc); --accent-soft: color-mix(in srgb, var(--acc) 10%, white);
+  --bad: #c42b1c; --warn: #9d5d00; --code: #f3f3f3;
+  --ctl: #fbfbfb; --ctl-hover: #f6f6f6; --ctl-line: rgb(0 0 0 / 9%); --ctl-line-b: rgb(0 0 0 / 16%); --strong-line: rgb(0 0 0 / 45%);
+  --fill: rgb(0 0 0 / 4%); --fill2: rgb(0 0 0 / 6%); --track: rgb(0 0 0 / 45%);
+  --card-line: rgb(0 0 0 / 7%); --pop-shadow: 0 8px 16px rgb(0 0 0 / 14%); --focus: #000;
+  font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+:root[data-theme="dark"] {
+  --acc: var(--win-accent-dark, #60cdff); --on-acc: var(--win-on-accent-dark, #000000);
+  --bg: #272727; --panel: #202020; --card: #2d2d2d; --ink: #ffffff; --quiet: #cfcfcf; --line: #3a3a3a;
+  --accent: var(--acc); --on-accent: var(--on-acc); --accent-soft: color-mix(in srgb, var(--acc) 22%, #272727);
+  --bad: #ff99a4; --warn: #fce100; --code: #1f1f1f;
+  --ctl: #373737; --ctl-hover: #3d3d3d; --ctl-line: rgb(255 255 255 / 9%); --ctl-line-b: rgb(255 255 255 / 7%); --strong-line: rgb(255 255 255 / 54%);
+  --fill: rgb(255 255 255 / 6%); --fill2: rgb(255 255 255 / 9%); --track: rgb(255 255 255 / 54%);
+  --card-line: rgb(0 0 0 / 25%); --pop-shadow: 0 8px 16px rgb(0 0 0 / 30%); --focus: #fff;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --acc: var(--win-accent-dark, #60cdff); --on-acc: var(--win-on-accent-dark, #000000);
+  --bg: #272727; --panel: #202020; --card: #2d2d2d; --ink: #ffffff; --quiet: #cfcfcf; --line: #3a3a3a;
+  --accent: var(--acc); --on-accent: var(--on-acc); --accent-soft: color-mix(in srgb, var(--acc) 22%, #272727);
+  --bad: #ff99a4; --warn: #fce100; --code: #1f1f1f;
+  --ctl: #373737; --ctl-hover: #3d3d3d; --ctl-line: rgb(255 255 255 / 9%); --ctl-line-b: rgb(255 255 255 / 7%); --strong-line: rgb(255 255 255 / 54%);
+  --fill: rgb(255 255 255 / 6%); --fill2: rgb(255 255 255 / 9%); --track: rgb(255 255 255 / 54%);
+  --card-line: rgb(0 0 0 / 25%); --pop-shadow: 0 8px 16px rgb(0 0 0 / 30%); --focus: #fff;
+} }
+body { font-size: 14px; }
+::placeholder { color: var(--quiet); opacity: 1; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* Sidebar = a NavigationView pane */
+aside { border-right: 0; }
+#main, .setup { border-left: 1px solid var(--card-line); }
+.brand { font-size: 14px; font-weight: 600; padding: 14px 16px 12px; }
+.new { margin: 0 12px 8px; padding: 6px 12px; border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); border-radius: 4px; background: var(--ctl); font-weight: 400; font-size: 14px; }
+.new:hover { background: var(--ctl-hover); border-color: var(--ctl-line); border-bottom-color: var(--ctl-line-b); }
+.search { margin: 0 12px 10px; padding: 6px 10px; border: 1px solid var(--ctl-line); border-bottom: 1px solid var(--strong-line); border-radius: 4px; background: var(--ctl); font-size: 14px; }
+.search:focus { outline: none; border-bottom: 2px solid var(--acc); padding-bottom: 5px; }
+nav { padding: 0 4px; }
+.chat { border-radius: 4px; margin: 2px 0; position: relative; min-height: 36px; }
+.chat:hover { background: var(--fill); }
+.chat.active { background: var(--fill2); }
+.chat.active::before { content: ""; position: absolute; left: 0; top: 10px; width: 3px; height: 16px; border-radius: 2px; background: var(--acc); }
+.chat .name { font-size: 14px; padding: 8px 12px; }
+.foot { border-top: 1px solid var(--card-line); }
+.setup-link { color: var(--ink); font-weight: 400; border-radius: 4px; }
+.setup-link:hover, .theme-btn:hover, .chat .icon:hover { background: var(--fill); }
+
+/* Headers */
+header, .setup-head { border-bottom: 1px solid var(--card-line); }
+header .title, .setup-head .title { font-weight: 600; }
+
+/* Buttons: 4px corners, light fill, a slightly darker bottom edge; the main action in the accent colour */
+.btn-quiet, .open-ws, select { border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); border-radius: 4px; background: var(--ctl); padding: 5px 12px; font-weight: 400; }
+.btn-quiet:hover, .open-ws:hover { background: var(--ctl-hover); border-color: var(--ctl-line); border-bottom-color: var(--ctl-line-b); }
+.btn-main, .start-llama { background: var(--acc); color: var(--on-acc); border: 1px solid transparent; border-radius: 4px; padding: 5px 12px; font-weight: 400; }
+.btn-main:hover { background: color-mix(in srgb, var(--acc) 90%, var(--bg)); }
+#send { background: var(--acc); color: var(--on-acc); border-radius: 4px; }
+#stop { border-radius: 4px; }
+.attach, .act, .tools-btn, .code-bar .copy { border-radius: 4px; }
+.attach:hover, .act:hover, .code-bar .copy:hover { background: var(--fill); }
+
+/* The message box = a text box: 8px corners, a stronger bottom line that turns into the accent when typing */
+.box { border: 1px solid var(--ctl-line); border-bottom: 1px solid var(--strong-line); border-radius: 8px; background: var(--card); box-shadow: none; }
+.box:focus-within { border-color: var(--ctl-line); border-bottom: 2px solid var(--acc); box-shadow: none; }
+.box textarea:focus-visible { outline: none; }
+.tools-btn { border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); background: var(--ctl); color: var(--ink); }
+.tools-btn:hover, .tools-btn.open { background: var(--ctl-hover); }
+.chip { border-radius: 4px; background: var(--accent-soft); }
+.msg.user .body { background: var(--card); border: 1px solid var(--card-line); border-radius: 8px; }
+
+/* Code and tables */
+.code { border: 1px solid var(--card-line); border-radius: 8px; background: var(--code); }
+.code-bar { border-bottom: 1px solid var(--card-line); }
+.md a { color: var(--acc); }
+.md th, .md td { border-color: var(--line); }
+.md th { background: var(--fill); font-weight: 600; }
+
+/* Tools menu = a flyout with toggle switches */
+.tools-menu { border: 1px solid var(--card-line); border-radius: 8px; background: var(--card); box-shadow: var(--pop-shadow); }
+.tool-item { border-radius: 4px; }
+.tool-item:hover { background: var(--fill); }
+.tool-item input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; width: 40px; height: 20px; border-radius: 10px; border: 1px solid var(--track); background: transparent; position: relative; cursor: pointer; margin: 0 0 0 auto; }
+.tool-item input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--track); transition: left .12s; }
+.tool-item input[type=checkbox]:checked { background: var(--acc); border-color: var(--acc); }
+.tool-item input[type=checkbox]:checked::after { left: 23px; background: var(--on-acc); }
+.think-sec { border-top: 1px solid var(--line); }
+.seg, .m-seg { border: 1px solid var(--ctl-line); border-radius: 4px; background: var(--fill); padding: 2px; gap: 2px; }
+.seg button, .m-seg button { border-radius: 3px; font-weight: 400; color: var(--ink); }
+.seg button.on, .m-seg button.on { background: var(--ctl); color: var(--ink); border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); font-weight: 600; box-shadow: none; }
+
+/* Setup: tabs with a short accent line under the chosen one; cards with 8px corners */
+.setup-tabbar { border-bottom: 1px solid var(--card-line); }
+.setup-tabs { border: 0; background: none; border-radius: 0; padding: 0; gap: 4px; }
+.setup-tabs button { border-radius: 4px; font-weight: 400; color: var(--ink); background: none; box-shadow: none; position: relative; padding: 8px 12px 10px; }
+.setup-tabs button:hover { background: var(--fill); }
+.setup-tabs button[aria-selected="true"] { background: none; font-weight: 600; box-shadow: none; }
+.setup-tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: calc(50% - 10px); bottom: 2px; width: 20px; height: 3px; border-radius: 2px; background: var(--acc); }
+.card, .hw-bar { border: 1px solid var(--card-line); border-radius: 8px; background: var(--card); box-shadow: none; }
+.card h3 { font-size: 14px; font-weight: 600; }
+.pick, .m-card { border: 1px solid var(--card-line); border-radius: 8px; background: var(--bg); }
+.pick.rec, .m-card.on { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
+.m-bar, .bar, .inline-job .ij-bar { background: var(--fill2); }
+.m-card.on .m-bar > div, .bar > div, .inline-job .ij-bar > div { background: var(--acc); }
+.badge { border-radius: 4px; }
+input[type=checkbox], input[type=radio] { accent-color: var(--acc); }
+input[type=text], input[type=password], input[type=number], input[type=url] { border: 1px solid var(--ctl-line); border-bottom: 1px solid var(--strong-line); border-radius: 4px; background: var(--ctl); }
+
+/* The flower stays Oakbloom green; "works/running" is Windows' success green, not the accent */
+:root { --leaf: #2f6b4f; --good: #0f7b0f; }
+:root[data-theme="dark"] { --leaf: #7cc4a0; --good: #6ccb5f; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --leaf: #7cc4a0; --good: #6ccb5f; } }
+.leaf { color: var(--leaf); }
+.kv .good, .good-text, .inline-job.ok { color: var(--good); }
+
+/* Small things seen on a real Windows 11 PC (2.108) */
+.list-head { padding-left: 12px; padding-right: 12px; }                       /* "Chats" in line with the buttons above it */
+.ex { border-radius: 4px; border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); background: var(--ctl); }
+.ex:hover { background: var(--ctl-hover); border-color: var(--ctl-line); border-bottom-color: var(--ctl-line-b); }
+.setup-body { scrollbar-gutter: stable both-edges; }                           /* cards stay put between a short and a long tab */
+.seg button:not(.on), .m-seg button:not(.on) { color: var(--quiet); }          /* the chosen one stands out, also in dark */
+:root[data-theme="dark"] .seg button.on, :root[data-theme="dark"] .m-seg button.on { background: #454545; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg button.on, :root:not([data-theme="light"]) .m-seg button.on { background: #454545; } }
+
+/* 2.109: in Oakbloom's own window (window.ps1). A 40px strip along the top is the title bar: the name at the left
+   (the sidebar's own top row), nothing to the right but room to drag and Windows' three buttons. The chat sits below
+   it as a sheet with a rounded corner, as in Windows 11's own apps. */
+.oak-window:root { background: var(--panel); }
+.oak-window body { padding-top: 40px; }
+.oak-window aside { margin-top: -40px; }
+.oak-window .brand { height: 40px; padding: 0 16px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 400; app-region: drag; user-select: none; }
+.oak-window body::before { content: ""; position: fixed; top: 0; left: 260px; right: 0; height: 40px; app-region: drag; }
+.oak-window #main { background: var(--bg); border-top: 1px solid var(--card-line); border-top-left-radius: 8px; overflow: hidden; }
+.oak-window .setup { top: 40px; border-top: 1px solid var(--card-line); border-left: 1px solid var(--card-line); border-top-left-radius: 8px; overflow: hidden; }
+.oak-window .panel, .oak-window .welcome { top: 40px; }
+.oak-window .panel { margin-top: 0; }   /* 2.110: it is an <aside> too, and lay over the title strip and Windows' buttons */
+:root.oak-window .panel { background: var(--bg); }   /* not see-through as the sidebar: in a narrow window it lies over the chat */
+.oak-window .welcome { border-top: 1px solid var(--card-line); }
+@media (max-width: 760px) { .oak-window body::before { left: 0; } .oak-window #main, .oak-window .setup { border-radius: 0; border-left: 0; } }
+/* Windows' backdrop (Mica or Acrylic) shows through the sidebar and the title strip, once the window says it works. */
+.oak-mica:root, .oak-mica body, .oak-mica aside { background: transparent; }
+.oak-mica .foot { border-top-color: transparent; }
+/* Windows' Acrylic has almost no tint of its own: without this, text over a bright window behind is hard to read.
+   Not in the title strip: the page cannot reach behind Windows' buttons there, so the strip stays one surface. */
+.oak-acrylic aside { background: linear-gradient(transparent 40px, color-mix(in srgb, var(--panel) 70%, transparent) 40px); }
+.oak-acrylic .brand { margin-bottom: 8px; }
+/* In a narrow window the sidebar is a drawer over the chat: solid there, and below nothing. */
+@media (max-width: 760px) { .oak-window body.side-open aside#side { margin-top: 0; background: var(--panel); } }
+.seg.seg-3 { grid-template-columns: repeat(3, 1fr); max-width: 360px; }

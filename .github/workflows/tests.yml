@@ -1,0 +1,196 @@
+# Runs on every pull request: the checks that keep Oakbloom light for small models.
+#   t47_budget_unit  the fixed text each kind of chat starts with (instructions + tool list) stays inside its budget
+#   t47_stable_unit  every request begins with the previous one, so the engine only reads what is new
+#   t48_ondemand_unit  connected programs start, show their tools and stop only with the chat that uses them
+#   t101_big_unit  a program with very many tools: every tool reachable, the tool list fixed, sized by the model's room
+#   t102_guide_unit  which tools Setup's Test may read as the program's own guidance
+#   platform_guard_unit  no new Windows-only code without a Linux branch (keeps the Fedora version in step)
+# and the unit tests of the tool loop. They need nothing but Node (no engine, no browser) and take a few seconds.
+name: Tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Ubuntu keeps browsers from making their own sandbox unless told otherwise; Fedora does not. t188 opens real pages.
+      - name: The browser's sandbox
+        run: |
+          ls -l /usr/bin/microsoft-edge /usr/bin/google-chrome /usr/bin/chromium* || true
+          LOOK="const p=require('./app/core/lib/preview.js'),t=Date.now();p.look({url:'about:blank',profileDir:process.env.RUNNER_TEMP+'/look'}).then(()=>console.log(p.browserPath(),'started',Date.now()-t,'ms'),e=>console.log(p.browserPath(),e.message)).then(()=>process.exit())"
+          node -e "$LOOK"
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+          node -e "$LOOK"
+      - name: Linux kept in step (no new Windows-only code)
+        run: node test-setup/platform_guard_unit.js app/core
+      - name: Installers and uninstallers
+        run: node test-setup/uninstall_unit.js
+      - name: Older fixes that must stay fixed
+        run: |
+          node test-setup/t122_cleanup_unit.js
+          node test-setup/folders_unit.js
+          node test-setup/t28_unit.js
+          node test-setup/t31_unit.js
+          node test-setup/t311_join_unit.js
+          node test-setup/t127_user_unit.js
+          node test-setup/t129_versions_unit.js
+          node test-setup/t43_parts_unit.js
+          node test-setup/download_unit.js
+          node test-setup/t72_full_unit.js
+          node test-setup/yt_unit.js
+          node test-setup/update_launch_unit.js
+      - name: Fixed text budget
+        run: node test-setup/t47_budget_unit.js
+      - name: Stable start of every request
+        run: node test-setup/t47_stable_unit.js
+      - name: Tool loop
+        run: |
+          node test-setup/t46_pi_unit.js
+          node test-setup/t46_notes_unit.js
+          node test-setup/claim_unit.js
+          node test-setup/t55_reread_unit.js
+      - name: Programs only while a chat uses them
+        run: node test-setup/t48_ondemand_unit.js
+      - name: Programs written for big models (many tools, own guidance)
+        run: node test-setup/t101_big_unit.js
+      - name: Setup's Test reads a program's own guidance
+        run: node test-setup/t102_guide_unit.js
+      - name: Rules said by the tools when they apply
+        run: node test-setup/t49_hints_unit.js
+      - name: Browser pane only in chats that use it
+        run: |
+          node test-setup/t110_browser_unit.js
+          node test-setup/t110_appcontrol_unit.js
+      - name: Attached presentations and recordings
+        run: |
+          node test-setup/t113_deck_unit.js
+          node test-setup/t113_sound_unit.js
+      - name: Pictures and video
+        run: |
+          node test-setup/pictures_unit.js app/core
+          node test-setup/t115_video_unit.js
+          node test-setup/t162_made_unit.js
+          node test-setup/t162_home_unit.js
+          node test-setup/t162_relocate_unit.js
+          node test-setup/t163_modelhome_unit.js
+          node test-setup/t162_newfiles_unit.js
+          node test-setup/t184_chat_files_unit.js
+      - name: Workspace on demand
+        run: |
+          node test-setup/t49_workspace_unit.js
+          node test-setup/t166_python_unit.js
+      - name: 3D part tools
+        run: |
+          node test-setup/t44_parts3d_unit.js
+          node test-setup/t45_features_unit.js
+          node test-setup/t50_sketches_unit.js
+          node test-setup/t52_rounding_unit.js
+          node test-setup/t54_asclose_unit.js
+          node test-setup/t56_open_unit.js
+          node test-setup/t56_stuck_unit.js
+          node test-setup/t57_shift_unit.js
+          node test-setup/t58_bestpart_unit.js
+          node test-setup/t60_mtp_unit.js
+          node test-setup/t107_room_unit.js
+          node test-setup/t158_linux_intel_unit.js
+          node test-setup/t170_arcangel_unit.js
+          node test-setup/t171_arcangel_versions_unit.js
+          node test-setup/t172_arcangel_long_unit.js 15
+          node test-setup/t173_arcangel_full_card_unit.js
+          node test-setup/t62_fill_unit.js
+          node test-setup/t40_arcrules_unit.js
+          node test-setup/t66_key_unit.js
+          node test-setup/t69_guide_unit.js
+          node test-setup/t70_awake_unit.js
+          node test-setup/upgrade_unit.js
+          node test-setup/t71_pin_unit.js
+          node test-setup/t84_skin_unit.js
+          node test-setup/t86_skin_unit.js
+          node test-setup/t87_levels_unit.js
+          node test-setup/t89_sides_unit.js
+          node test-setup/t90_layers_unit.js
+          node test-setup/t92_intent_unit.js
+          node test-setup/t93_resize_unit.js
+          node test-setup/t94_sheet_unit.js
+          node test-setup/t98_rounds_unit.js
+          node test-setup/t99_side_openings_unit.js
+          node test-setup/t106_script_unit.js
+          node test-setup/t110_tidy_unit.js
+          node test-setup/t112_one_round_unit.js
+          node test-setup/t114_cast_unit.js
+          node test-setup/t116_new_parts_unit.js
+          node test-setup/t126_hollow_files_unit.js
+          node test-setup/t125_features_unit.js
+          node test-setup/t128_slots_chamfers_unit.js
+          node test-setup/t128_seat_holes_unit.js
+          node test-setup/t131_side_profile_unit.js
+          node test-setup/t136_rounded_body_unit.js
+          node test-setup/t137_hull_planes_unit.js
+          node test-setup/t138_mended_unit.js
+          node test-setup/t139_tidy_build_unit.js
+          node test-setup/t140_solidcraft_check_unit.js
+          node test-setup/t141_facets_unit.js
+          node test-setup/t142_side_corners_unit.js
+          node test-setup/t144_turned_unit.js
+          node test-setup/t145_slope_cuts_unit.js
+          node test-setup/t146_feature_edges_unit.js
+          node test-setup/t147_lead_side_unit.js
+          node test-setup/t148_facet_list_unit.js
+          node test-setup/t149_list_corners_unit.js
+          node test-setup/t150_openings_unit.js
+          node test-setup/t151_cuts_alone_unit.js
+          node test-setup/t153_second_try_limit_unit.js
+          node test-setup/t154_nut_seats_unit.js
+          node test-setup/t155_hidden_gap_unit.js
+          node test-setup/t156_lettering_unit.js
+          node test-setup/t157_ramp_list_unit.js
+          node test-setup/t159_replay_retry_unit.js
+          node test-setup/t160_replay_crumb_unit.js
+          node test-setup/t161_inner_shells_unit.js
+          node test-setup/t164_hole_rows_unit.js
+          node test-setup/t165_side_cuts_unit.js
+          node test-setup/t167_lying_seat_unit.js
+          node test-setup/t168_slanted_seat_unit.js
+          node test-setup/t172_cone_and_channel_unit.js
+          node test-setup/t174_computer_unit.js
+          python3 -B test-setup/t174_terminal_test.py
+          python3 -B test-setup/t178_terminal_test.py
+          node test-setup/t178_documents_unit.js
+          node test-setup/t182_programs_unit.js
+          python3 -B test-setup/t175_code_test.py
+          node test-setup/t176_windows_unit.js
+          node test-setup/t179_review_unit.js
+          node test-setup/t185_syslibs_unit.js
+          node test-setup/t188_ask_less_unit.js
+          node test-setup/t190_same_command_unit.js
+          node test-setup/t186_mic_unit.js
+          node test-setup/t179_markdown_unit.js
+          node test-setup/t41_addons_unit.js
+          node test-setup/t173_leaning_rounds_unit.js
+          node test-setup/t183_side_direction_unit.js
+          node test-setup/t187_hollowed_wall_unit.js
+          node test-setup/t193_arc_flats_unit.js
+          node test-setup/t169_side_walls_unit.js
+          node test-setup/t100_cadquery_offer_unit.js
+          node test-setup/t100_sizes_unit.js
+          node test-setup/t103_alt_unit.js
+          node test-setup/t117_thinking_unit.js
+          node test-setup/t120_speech_unit.js
+          node test-setup/t130_tokens_unit.js
+          node test-setup/t135_fixes_unit.js
+          node test-setup/t143_viewer_unit.js
+          node test-setup/t130_reopen_unit.js
+          node test-setup/t105_drafter_unit.js
+          node test-setup/t74_cadquery_unit.js
+          node test-setup/t81_listen_unit.js
+          node test-setup/t162_pyenv_unit.js

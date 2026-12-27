@@ -1,0 +1,20 @@
+{
+  "Everything off": 1000,
+  "Web only": 900,
+  "Default, no workspace": 2300,
+  "Default, light workspace": 3520,
+  "Light workspace on demand (the default)": 2500,
+  "Light workspace, 2 programs not in use": 3670,
+  "Default, full workspace": 3500,
+  "Light workspace + picture model": 4020,
+  "Light workspace + picture and video": 4300,
+  "Light workspace + pictures, video, speech": 4520,
+  "This computer": 2160,
+  "Research": 3850,
+  "Talk": 3660,
+  "3D chat, own part (no connector)": 3900,
+  "3D chat, SolidCraft": 5650,
+  "Light workspace, a program with 120 tools": 4550,
+  "On demand workspace + browser pane": 2950,
+  "one tool, chars": 1300
+}

@@ -1,0 +1,53 @@
+# On pull requests that touch the Windows setup program: builds it, runs it on a throwaway Windows and checks that the
+# Oakbloom it starts is not held back by the setup program's own RedirectionGuard (2.161.1, "os error 448").
+name: Installer check
+
+on:
+  pull_request:
+    paths: ['installer/**', 'app/start.ps1', 'app/stop.ps1', 'app/uninstall.ps1', 'app/core/lib/modelhome.js', 'test-setup/uninstall_windows_test.ps1', 'test-setup/t163_modelhome_unit.js', 'app/core/lib/pyenv.js', 'app/core/lib/listen.js', 'test-setup/installer_guard_test.ps1', 'test-setup/guarded_python*', '.github/workflows/installer-check.yml', '.github/workflows/windows-installer.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup-program:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with Inno Setup
+        shell: pwsh
+        run: |
+          $ver = [regex]::Match((Get-Content app/core/core.js -Raw), "VERSION = '([^']+)'").Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$ver" "/DPayloadDir=$PWD\app" "/DOutDir=$PWD\out" installer\oakbloom.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)." }
+      - name: The Core it starts has no guard
+        shell: powershell
+        run: .\test-setup\installer_guard_test.ps1 -Setup (Get-Item out\*.exe).FullName
+
+  # 2.163: the real uninstaller on a made-up Oakbloom in a temporary folder, and moving the models on Windows' own disks.
+  uninstaller-and-model-folder:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Models moved to another folder
+        run: node test-setup/t163_modelhome_unit.js
+      - name: Uninstaller and stop script
+        shell: powershell
+        run: .\test-setup\uninstall_windows_test.ps1
+
+  guarded-python:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python is set up although the guard is on
+        shell: powershell
+        run: .\test-setup\guarded_python_test.ps1

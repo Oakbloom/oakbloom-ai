@@ -1,0 +1,570 @@
+// Oakbloom Core - "This computer" (2.174 Linux, 2.176 Windows): in a chat where the user switched it on, the model's commands run on the
+// computer itself instead of in the sealed workspace: installing a driver, changing a setting, finding out why something
+// does not work. The tools have the workspace's names, so a chat has one kind or the other, never both.
+//   - What only looks runs at once (lib/readonly.js decides, from a list of what is known). Everything else waits for the
+//     user's yes, each time, with the whole command or the changed lines on the card.
+//   - Administrator rights: "sudo" in a command asks through the system's own password window (pkexec), or on the
+//     terminal by sudo itself. The password never passes through Oakbloom or the model.
+//   - Every change is written down in data/computer/changes.log, and settings files are copied before they are changed.
+//   - Windows: PowerShell instead of bash, and Windows' own question for administrator rights (lib/computerwin.js).
+//   - Documents (Word, Excel, PowerPoint, PDF) are made in the folder where the user works, after the same yes (2.178), and
+//     read_file reads them and pictures too. "Yes to all" covers changes of plain files in that one folder, in that chat only.
+//   - A folder's own AGENTS.md (or CLAUDE.md, OAKBLOOM.md) is told to the model, as Claude Code does.
+//   - A plain install is one step with one yes and one password, the libraries it lacks included (lib/installs.js, 2.188).
+//   - Pages made here are opened and tried out in the hidden browser, behind a fence (lib/ownpages.js, 2.188).
+//   - From the "oakbloom" command (terminal.js) the commands run in that terminal, not here: the Core sends them there.
+'use strict';
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
+const platform = require('./platform');
+const edit = require('./edit');
+const docs = require('./docs');
+const { build } = require('./office');
+const { searchFiles } = require('./searchfiles');
+const { onlyLooks, mayRead } = require(platform.WIN ? './readonlywin' : './readonly');
+const installs = require('./installs');
+const ownpages = require('./ownpages');
+const preview = require('./preview');
+const WIN = platform.WIN ? require('./computerwin') : null;
+
+const OUT_CAP = 16000, LOOK_SECS = 120, CHANGE_SECS = 1800, MAX_SECS = 7200, COPY_MAX = 5 * 1024 * 1024, READ_CHARS = 16000, NOTES_CHARS = 8000, PICTURE_MAX = 8 * 1024 * 1024;
+const DOCUMENT = /\.(docx|xlsx|pptx|pdf)$/i, READS = /\.(pdf|docx|docm|xlsx|xlsm|pptx|pptm|doc|xls|ppt)$/i, PICTURE = /\.(png|jpe?g|gif|webp)$/i, TEXTS = /\.(html?|svg|css|js|mjs|py|txt|md|json|csv)$/i;
+
+// "sudo" for commands started from Oakbloom's window, which have no terminal to type a password in: the system's own window.
+const SUDO = `#!/bin/bash
+# Written by Oakbloom: "sudo" asks through the system's password window (polkit).
+user=root; shell=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -u|--user) user="$2"; shift 2 ;;
+    --user=*) user="\${1#*=}"; shift ;;
+    -E|-H|-n|-S|-A|-k|-b|--preserve-env*|--set-home|--non-interactive|--stdin|--askpass) shift ;;
+    -s|-i|--shell|--login) shell=1; shift ;;
+    -v|-K|--validate) exit 0 ;;
+    --) shift; break ;;
+    -*) echo "sudo: the option $1 does not work here; leave it out" >&2; exit 1 ;;
+    *) break ;;
+  esac
+done
+[ $# -gt 0 ] || { echo "sudo: give the command to run" >&2; exit 1; }
+command -v pkexec >/dev/null || { echo "sudo: pkexec is missing (sudo dnf install polkit); use the oakbloom command in a terminal instead" >&2; exit 1; }
+case "$1" in [A-Za-z_]*=*) set -- env "$@" ;; esac
+[ "$shell" = 1 ] && set -- /bin/bash -c "$*"
+pkexec --user "$user" --keep-cwd "$@"; rc=$?
+[ $rc = 126 ] && echo "sudo: the user closed the password window, so this was not done" >&2
+[ $rc = 127 ] && echo "sudo: the password was not given, or there is no password window here (then: the oakbloom command in a terminal)" >&2
+exit $rc
+`;
+// umask: Oakbloom itself runs with 077, and a settings file made that way could not be read by the programs it is for.
+// The folder a command ends in is where the next one starts.
+const WRAP = 'umask 022; cd -- "$OAK_CWD" 2>/dev/null || cd; __oak=$OAK_PWD; unset OAK_CWD OAK_PWD; trap \'pwd -P > "$__oak" 2>/dev/null\' EXIT; eval "$1"';
+
+// ---------- what a change can break, said on the card ----------
+const RISKS = [
+  [/\b(mkfs(\.\w+)?|wipefs|fdisk|sfdisk|gdisk|sgdisk|parted|shred|cryptsetup|blkdiscard|lvremove|vgremove|pvremove)\b|\bdd\b[^|;]*\bof=/, 'This can erase a whole disk. Check the disk name.'],
+  [/\brm\s+(?:\S+\s+)*?-[a-zA-Z]*[rR]|\brm\s+.*--recursive|\bfind\b.*-delete|\brsync\b.*--delete/, 'This deletes files for good. They do not go to the trash.'],
+  [/\b(curl|wget)\b.*\|\s*(sudo\s+)?(\w+=\S+\s+)*(ba|z|da)?sh\b|\b(ba)?sh\s+(-c\s+)?["']?[<$]\(\s*(curl|wget)/, 'This runs a program straight from the internet, unchecked.'],
+  [/\b(dnf5?|rpm|flatpak)\b.*\s(remove|erase|autoremove|swap|uninstall|distro-sync|downgrade|-e|--erase|--allowerasing|--nodeps)\b/, 'This removes or replaces programs. Others may need them.'],
+  [/\/boot\b|\bgrub2?-|\bgrubby\b|\bdracut\b|\befibootmgr\b|\bmokutil\b|\bakmods\b|\bkernel-install\b|\/etc\/(fstab|crypttab|default\/grub)|\bdnf5?\b.*\s(install|remove|upgrade|update)\b.*\b(kernel|akmod|kmod)/, 'This changes how the computer starts.'],
+  [/\bch(mod|own)\s+(?:\S+\s+)*-[a-zA-Z]*R/, 'This changes the rights of many files at once.'],
+  [/\b(setenforce|semanage|firewall-cmd|ufw|iptables|nft|visudo|sshd|passwd|usermod|userdel|useradd|gpasswd)\b|\/etc\/(sudoers|ssh|pam\.d|selinux)/, 'This changes the computer\'s security.'],
+  [/\b0\.0\.0\.0\b/, 'Other computers in your network may be able to open this.'],
+  [/\b(reboot|poweroff|shutdown|halt)\b|\bsystemctl\s+(reboot|poweroff|suspend|hibernate|isolate|rescue|emergency)\b|\bloginctl\s+terminate|\bsystemctl\s+(?:\S+\s+)*(stop|restart|disable|mask)\s+(?:\S+\s+)*(gdm|display-manager)/, 'This closes your programs. Save your work first.'],
+];
+const warningsFor = cmd => WIN ? WIN.warningsFor(cmd) : RISKS.filter(([re]) => re.test(cmd)).map(r => r[1]);
+// Never right, whatever the user is asked: everything on the disk, or the whole home folder.
+function hopeless(cmd, home = os.homedir()) {
+  if (WIN) return WIN.hopeless(cmd, home);
+  const h = home.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\brm\\s+(?:-\\S+\\s+)*-(?:[a-zA-Z]*[rR][a-zA-Z]*|-recursive)\\s+(?:-\\S+\\s+)*["']?(?:/|/\\*|~/?|~/\\*|\\$\\{?HOME\\}?/?|\\$\\{?HOME\\}?["']?/\\*|${h}/?|${h}/\\*|/(?:etc|usr|boot|home|var|bin|lib|lib64)/?\\*?)["']?\\s*(?:$|[;&|\\n])`).test(cmd);
+}
+// Shown exactly as it is: characters that hide or reorder text are written out, so the card cannot show another command.
+const visible = s => String(s == null ? '' : s).replace(/\r\n/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, c => `\\u{${c.codePointAt(0).toString(16)}}`);
+
+// The lines that differ, for the card: what goes (-) and what comes (+), with a line around them.
+function changed(before, after) {
+  const a = before.split('\n'), b = after.split('\n');
+  let s = 0; while (s < a.length && s < b.length && a[s] === b[s]) s++;
+  let e = 0; while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
+  return [...(s ? ['  ' + a[s - 1]] : []), ...a.slice(s, a.length - e).map(l => '- ' + l), ...b.slice(s, b.length - e).map(l => '+ ' + l), ...(e ? ['  ' + a[a.length - e]] : [])].join('\n');
+}
+
+function clip(s) {
+  s = String(s || '');
+  return s.length <= OUT_CAP ? s : s.slice(0, OUT_CAP / 4) + `\n… (${s.length - OUT_CAP} characters left out) …\n` + s.slice(-OUT_CAP * 3 / 4);
+}
+
+function system() {
+  if (WIN) return WIN.system();
+  let name = 'Linux';
+  try { name = (/^PRETTY_NAME="?([^"\n]+)/m.exec(fs.readFileSync('/etc/os-release', 'utf8')) || [])[1] || name; } catch { /* as it is */ }
+  return name;
+}
+
+// The part of a long text from line `from`, in whole lines, and where to read on.
+function part(text, from) {
+  const lines = String(text).split('\n'), at = Math.max(1, parseInt(from, 10) || 1), out = []; let n = 0, i = at - 1;
+  for (; i < lines.length && (n + lines[i].length < READ_CHARS || !out.length); i++) { out.push(lines[i].slice(0, READ_CHARS)); n += lines[i].length + 1; }
+  return { text: out.join('\n') + (i < lines.length ? `\n[Lines ${at}-${i} of ${lines.length}. Read on with from_line ${i + 1}.]` : ''), lines: lines.length };
+}
+// What a document holds, for the card: its text, or the rows of its sheets.
+function inside(a) {
+  if (!/\.xlsx$/i.test(String(a.path || '').trim())) return [a.title && `# ${a.title}`, a.markdown || a.content || (a.slides ? JSON.stringify(a.slides, null, 1) : '')].filter(Boolean).join('\n\n');
+  let sheets = a.sheets; if (typeof sheets === 'string') { try { sheets = JSON.parse(sheets); } catch { return a.sheets; } }
+  const cell = c => (c && typeof c === 'object' ? JSON.stringify(c) : String(c == null ? '' : c));
+  return (Array.isArray(sheets) ? sheets : [{ rows: a.rows || [] }]).map(x => `${x.name ? `## ${x.name}\n` : ''}${(x.rows || []).map(r => (Array.isArray(r) ? r : [r]).map(cell).join('  |  ')).join('\n')}`).join('\n\n');
+}
+// The user wrote about a document, so the tool that makes them is offered from the start (its text costs about 330 tokens).
+const ABOUT_DOCUMENTS = /(?<!\p{L})(word|excel|power ?point|docx|xlsx|pptx|pdf|documents?|dokument\p{L}*|doc|spread ?sheets?|kalkyl\p{L}*|kalkulation\p{L}*|tabelle\p{L}*|workbook|arbetsbok\p{L}*|slides?|slide ?show|presentation\p{L}*|präsentation\p{L}*|bildspel\p{L}*|\p{L}*rapport\p{L}*|reports?|\p{L}*bericht\p{L}*|letters?|brev\p{L}*|brief|cv|resume|résumé|budget\p{L}*|invoices?|faktur\p{L}*|rechnung\p{L}*|informe|carta|lettre)(?!\p{L})/iu;
+
+// The user wrote about a page or a game, so the tool that looks at one is there from the start (about 180 tokens).
+const ABOUT_PAGES = /(?<!\p{L})(games?|\p{L}*spel(et|en)?|web ?(pages?|sites?|apps?)|html|svg|webb?(sid|plats)\p{L}*|hemsid\p{L}*|canvas|webgl|three\.?js|webseite\p{L}*|spiel)(?!\p{L})/iu;
+// Making something on this computer reachable from the whole internet: only when the user wrote about that.
+const TUNNEL = /\b(cloudflared|ngrok|localtunnel|zrok|localhost\.run|serveo(\.net)?|tailscale\s+funnel|pagekite|loca\.lt)\b|\bssh\b[^|;&]*\s-[a-zA-Z]*R/i;
+const WANTS_TUNNEL = /tunnel|tunna|cloudflare|ngrok|zrok|serveo|tailscale|pagekite|\bssh\b|public|publik|offentlig|share|dela\b|online|internet|öffentlich|teilen/i;
+
+function make({ dataDir, log = () => {}, hint = async () => '' }) {
+  const dir = path.join(dataDir, 'computer'), LOG = path.join(dir, 'changes.log'), COPIES = path.join(dir, 'copies'), BIN = path.join(dir, 'bin');
+  const places = new Map();                                  // chat -> the folder its commands are in
+  const trusted = new Map();                                 // chat -> the folders where the user said yes to every file change
+  const expected = new Map();                                // chat -> the install command the user already said yes to on its card (2.182)
+  // 2.190: chat -> the commands the user said yes to, the scripts changed since then without a card of their own (count: in
+  // which order), and the pages that a command builds from another file.
+  const chats = new Map(), of = id => { if (!chats.has(id)) chats.set(id, { yes: new Map(), quiet: new Map(), built: new Map(), count: 0 }); return chats.get(id); };
+  const MADE = path.join(dir, 'made.json');                  // the files made in this mode, so the chat's buttons can open these and no others
+  let ready = false;
+  function prepare() {
+    if (ready) return;
+    fs.mkdirSync(COPIES, { recursive: true, mode: 0o700 }); fs.mkdirSync(BIN, { recursive: true });
+    if (!WIN) { fs.writeFileSync(path.join(BIN, 'sudo'), SUDO, { mode: 0o755 }); fs.chmodSync(path.join(BIN, 'sudo'), 0o755); }
+    ready = true;
+  }
+  const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+  const slashes = f => f.replace(/\\/g, '/');
+  const madeList = () => { try { return JSON.parse(fs.readFileSync(MADE, 'utf8')); } catch { return []; } };
+  const madeOne = f => { prepare(); const n = slashes(f); fs.writeFileSync(MADE, JSON.stringify([...madeList().filter(x => x !== n), n].slice(-2000)), { mode: 0o600 }); return n; };
+  // A file named by the chat's own buttons: its path, or null when it was not made here.
+  const mine = f => (path.isAbsolute(String(f || '')) && madeList().includes(slashes(path.resolve(f))) ? path.resolve(f) : null);
+  const note = text => { prepare(); fs.appendFileSync(LOG, text + '\n', { mode: 0o600 }); };
+
+  // Copies of the files a change is about, made before it. Returns lines for the log and the result.
+  async function keep(files, keys = []) {
+    const kept = [], not = [];
+    const to = path.join(COPIES, stamp().replace(/[: ]/g, '-') + '-' + crypto.randomBytes(2).toString('hex'));
+    for (const f of files) {
+      try {
+        const st = await fsp.stat(f);
+        if (!st.isFile()) continue;
+        if (st.size > COPY_MAX) { not.push(f); continue; }
+        const at = path.join(to, WIN ? WIN.below(f) : f); await fsp.mkdir(path.dirname(at), { recursive: true, mode: 0o700 }); await fsp.copyFile(f, at); kept.push(at);
+      } catch (e) { if (e.code !== 'ENOENT') not.push(f); }
+    }
+    for (const k of keys) {                                   // Windows: a registry key as a .reg file that puts it back
+      const at = path.join(to, 'registry', `${k.replace(/[^\w.-]+/g, '-').slice(-120)}.reg`); await fsp.mkdir(path.dirname(at), { recursive: true });
+      if (await WIN.exportKey(k, at)) kept.push(at);
+    }
+    return { kept, not };
+  }
+  // The files a command names: the ones in /etc, /boot and the home folder that are there.
+  function filesIn(cmd, cwd) {
+    if (WIN) return WIN.filesIn(cmd, cwd);
+    const out = new Set();
+    for (const m of String(cmd).matchAll(/(?:^|[\s"'=>])((?:~|\$HOME|\.{0,2})?\/[^\s"'`;|&<>()*?]+|[\w@.-]+\.(?:conf|cfg|ini|json|ya?ml|toml|repo|rules|service|desktop|sh|list|xml))/g)) {
+      const p = path.resolve(cwd, m[1].replace(/^(~|\$HOME)(?=\/)/, os.homedir()));
+      if (!/^\/(etc|boot|usr\/local|usr\/lib|usr\/share)\//.test(p) && !p.startsWith(os.homedir() + '/')) continue;
+      try { if (fs.statSync(p).isFile()) out.add(p); } catch (e) { if (e.code === 'EACCES') out.add(p); }
+    }
+    return [...out].slice(0, 20);
+  }
+
+  // Runs a command here, in the background, with everything it started in one group.
+  function runHere({ command, cwd, secs, signal, onLine, admin, chat }) {
+    prepare();
+    if (WIN) return runWindows({ command, cwd, secs, signal, onLine, admin });
+    return new Promise(resolve => {
+      const at = path.join(dir, `.pwd-${crypto.randomBytes(6).toString('hex')}`);
+      const env = {}; for (const [k, v] of Object.entries(process.env)) if (!/^OAK_|^LLAMA_API_KEY$|^NODE_/.test(k)) env[k] = v;   // the window's key is not for the model
+      Object.assign(env, { [ownpages.MARK]: chat || '', OAK_CWD: cwd, OAK_PWD: at, PATH: `${BIN}:${env.PATH || '/usr/local/bin:/usr/bin:/bin:/usr/sbin'}`, LC_ALL: 'C.UTF-8', TERM: 'dumb', NO_COLOR: '1', PAGER: 'cat', SYSTEMD_PAGER: 'cat', GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' });
+      const started = Date.now();
+      const c = spawn('bash', ['-c', WRAP, 'oakbloom', command], platform.bgOptions({ cwd: fs.existsSync(cwd) ? cwd : os.homedir(), env, stdio: ['ignore', 'pipe', 'pipe'] }));
+      let out = '', why = '', done = false, tail = '';
+      const take = d => {
+        out += d; if (out.length > OUT_CAP * 8) out = out.slice(0, OUT_CAP) + '\n…\n' + out.slice(-OUT_CAP * 4);
+        tail = (tail + d).slice(-400); const l = tail.split(/[\r\n]/).map(x => x.trim()).filter(Boolean).pop(); if (l && onLine) onLine(l.slice(0, 120));
+      };
+      c.stdout.setEncoding('utf8').on('data', take); c.stderr.setEncoding('utf8').on('data', take);
+      const finish = async code => {
+        if (done) return; done = true; clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort);
+        let end = cwd; try { end = (await fsp.readFile(at, 'utf8')).trim() || cwd; await fsp.rm(at, { force: true }); } catch { /* it was stopped */ }
+        resolve({ code, out, why, cwd: end, secs: (Date.now() - started) / 1000 });
+      };
+      // What runs with administrator rights cannot be ended by Oakbloom: said, instead of pretending that it stopped.
+      const end = async reason => {
+        why = reason; const all = platform.children(c.pid);
+        await platform.killTree(c.pid); await new Promise(r => setTimeout(r, 400));
+        if (all.some(platform.alive)) why += ', but the part with administrator rights goes on until it is finished';
+        finish(reason === 'stopped' ? 130 : 124);
+      };
+      const timer = setTimeout(() => end('stopped at the time limit'), secs * 1000);
+      const onAbort = () => end('stopped');
+      if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true }); }
+      c.on('error', e => { out += e.message; finish(-1); });
+      // "exit", not "close": a program left running in the background may hold the output open.
+      c.on('exit', (code, sig) => setTimeout(() => { if (!why) finish(code === null ? 128 + (os.constants.signals[sig] || 0) : code); }, 150));
+    });
+  }
+
+  function runWindows({ command, cwd, secs, signal, onLine, admin }) {
+    const started = Date.now(); let out = '', tail = '', timer;
+    const job = WIN.run({ command, cwd, admin, onAsk: t => t && onLine && onLine(t), onText: d => {
+      out += d; if (out.length > OUT_CAP * 8) out = out.slice(0, OUT_CAP) + '\n…\n' + out.slice(-OUT_CAP * 4);
+      tail = (tail + d).slice(-400); const l = tail.split(/[\r\n]/).map(x => x.trim()).filter(Boolean).pop(); if (l && onLine) onLine(l.slice(0, 120));
+    } });
+    const onAbort = () => job.end('stopped');
+    timer = setTimeout(() => job.end('stopped at the time limit'), secs * 1000);
+    if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true }); }
+    return job.done.then(r => { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); return { ...r, out, secs: (Date.now() - started) / 1000 }; });
+  }
+
+  // One chat's view. terminal: { cwd, run } when the answer was asked for in a terminal (its commands run there).
+  function forChat(chatId, { terminal = null, title = () => '', said = '', used = false, looked = false } = {}) {
+    if (terminal && terminal.cwd) places.set(chatId, terminal.cwd);
+    const cwd = () => places.get(chatId) || os.homedir();
+    const full = p => { const t = String(p || '').trim(); if (!t || t.includes('\0')) throw new Error('a file path is needed'); if (WIN && /^[\\/]{2}/.test(t)) throw new Error('a file on another computer is reached with run_command');   // looking there would already sign in
+      return path.resolve(cwd(), t.replace(WIN ? /^(~|\$HOME|\$env:USERPROFILE)(?=[\\/]|$)/i : /^(~|\$HOME)(?=\/|$)/, () => os.homedir())); };
+    const start = o => (terminal ? terminal.run(o) : runHere({ ...o, chat: chatId }));
+    const writable = f => { if (WIN) return WIN.writable(f); try { fs.accessSync(fs.existsSync(f) ? f : nearest(path.dirname(f)), fs.constants.W_OK); return true; } catch { return false; } };
+    const nearest = d => { while (!fs.existsSync(d) && d !== path.dirname(d)) d = path.dirname(d); return d; };
+    const real = f => { const d = nearest(f); try { return path.join(fs.realpathSync.native(d), path.relative(d, f)); } catch { return f; } };
+    const under = (f, d) => { const r = path.relative(d, f); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
+    // The folder whose files may be changed without asking again: where the user works, never the home folder itself or a system
+    // folder, and not for hidden files (.git, .env and the like run or hold things).
+    const freeFolder = f => {
+      const home = real(os.homedir()), to = real(f); let d = real(cwd());
+      if (d === home) d = path.dirname(to);                    // 2.188: working in the home folder: the file's own folder in it
+      return under(d, home) && !/(^|[\\/])(\.|appdata([\\/]|$))/i.test(path.relative(home, d)) && under(to, d) && !/(^|[\\/])\./.test(path.relative(d, to)) && writable(f) && !warningsFor(f).length ? d : null;
+    };
+    const free = f => { const has = trusted.get(chatId); if (!has) return false; const to = real(f); return [...has].some(d => under(to, d)) && freeFolder(f) !== null; };
+    // The folder's own instructions, from the folder itself or the project around it (as far as its .git).
+    const folderNotes = () => {
+      const home = os.homedir(); let d = cwd();
+      for (let i = 0; i < 8 && d !== home && d !== path.dirname(d); i++) {
+        for (const n of ['OAKBLOOM.md', 'AGENTS.md', 'CLAUDE.md']) {
+          const f = path.join(d, n); let t;
+          try { if (fs.statSync(f).size > 1024 * 1024 || !mayRead(f, cwd())) continue; t = fs.readFileSync(f, 'utf8').trim(); } catch { continue; }
+          if (t) return `\nThe user's project has these instructions in ${f}; follow them where they fit what the user asks:\n${t.slice(0, NOTES_CHARS)}${t.length > NOTES_CHARS ? '\n[The rest is left out here. Read the file for it.]' : ''}`;
+        }
+        if (fs.existsSync(path.join(d, '.git'))) break;
+        d = path.dirname(d);
+      }
+      return '';
+    };
+    let documents = used || ABOUT_DOCUMENTS.test(said), version = 0;
+    // 2.188: the page this answer made or changed, whether it was looked at since, and what was wrong the last time.
+    let pages = (looked || ABOUT_PAGES.test(said)) && !!preview.browserPath(), page = null, dirty = false, faults = [], stale = null;
+    const wantPages = () => { if (!pages) { pages = true; version++; } };
+    function changedPage(f) {
+      const out = of(chatId).built.get(f);                      // 2.190: a template: the page is what gets built from it
+      if (out && fs.existsSync(out)) { if (!page || !/^http/.test(page)) page = out; stale = f; }
+      else if (/\.(html?|svg)$/i.test(f)) { if (!page || !/^http/.test(page)) page = f; }
+      else if (!/\.(m?js|css|json)$/i.test(f)) return '';
+      else if (!page) { const i = path.join(path.dirname(f), 'index.html'); if (!fs.existsSync(i)) return ''; page = i; }
+      if (!preview.browserPath()) { page = null; return ''; }
+      dirty = true; wantPages(); return /\.(html?|svg)$/i.test(f) ? ' Check it with look_at_page before you answer.' : '';
+    }
+    // 2.190: a command made or changed pages (seen: a script that puts the bricks into game_template.html and saves index.html).
+    // The page to look at is then the built one, not the file it is built from.
+    const pagesIn = dirs => {
+      const found = new Map();
+      for (const d of new Set([...dirs, ...(page && !/^http/.test(page) ? [path.dirname(page)] : [])])) {
+        let names = []; try { names = fs.readdirSync(d).filter(n => /\.(html?|svg)$/i.test(n)); } catch { /* gone */ }
+        for (const n of names) { const f = path.join(d, n); try { const st = fs.statSync(f); if (st.isFile()) found.set(f, st.mtimeMs); } catch { /* gone */ } }
+      }
+      return found;
+    };
+    // before: the pages that were there when the command started, at that time (since).
+    function builtPages(before, since, dirs) {
+      if (!preview.browserPath() || !(pages || page)) return;
+      if (page && /^http/.test(page)) { if (stale) { stale = null; dirty = true; } return; }
+      let outs = [...pagesIn(dirs)].filter(([f, at]) => at >= since && before.get(f) !== at).sort((a, b) => b[1] - a[1]).map(([f]) => f);
+      if (!outs.length) return;
+      if (!(page && outs.includes(page))) {
+        if (page) { outs = outs.filter(o => ownpages.madeFrom(page, o)); if (!outs.length) return; }
+        const out = outs.find(o => /^index\.html?$/i.test(path.basename(o))) || outs[0];
+        if (page) of(chatId).built.set(page, out);
+        page = out;
+      }
+      stale = null; dirty = true; wantPages();
+    }
+    // Said with the saved file: code that cannot start, found without opening it.
+    const wrong = (f, text) => { const b = ownpages.broken(f, text); return b ? `\nIts code does not start yet. ${b}. Fix that with edit_file.` : ''; };
+    async function lookAt(a, signal) {
+      let raw = String(a.file || '').trim(), url = null, f = null, note = '';
+      if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(raw)) raw = 'http://' + raw;
+      if (/^https?:/i.test(raw)) {
+        let u; try { u = new URL(raw); } catch { return { ok: false, text: 'Error: that is not an address.', summary: 'not an address', sources: [] }; }
+        if (!ownpages.isLocal(u.hostname)) return { ok: false, text: 'look_at_page is for pages you made on this computer. For a page on the web use read_web_page.', summary: 'not a page made here', sources: [] };
+        const port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
+        if (ownpages.portsOf(chatId).has(port)) url = u.href;
+        else {
+          let p = ''; try { p = decodeURIComponent(u.pathname); } catch { /* as if none */ }
+          const at = path.join(cwd(), p.endsWith('/') ? p + 'index.html' : p);
+          if (!/\.(html?|svg)$/i.test(at) || !fs.existsSync(at)) return { ok: false, text: `Nothing that was started in this chat answers on port ${port}, and other programs' ports are not opened. ${WIN ? 'Give the path of the page\'s file instead.' : 'Start the page\'s server with run_command, in the background and on 127.0.0.1, or give the path of its file.'}`, summary: 'no server of this chat', sources: [] };
+          f = at; note = `No server of this chat answers on port ${port}, so the file itself was opened. `;
+        }
+      } else { try { f = /^file:/i.test(raw) ? require('node:url').fileURLToPath(raw) : full(raw); } catch (e) { return { ok: false, text: `Error: ${e.message}`, summary: 'not a file', sources: [] }; } }
+      if (f && !fs.existsSync(f)) return { ok: false, text: `There is no file ${f}.`, summary: 'not found', sources: [] };
+      if (f && !mayRead(f, cwd())) return { ok: false, text: `${f} is a private file, so it is not opened.`, summary: 'a private file', sources: [] };
+      const fence = await ownpages.fence({ ports: () => ownpages.portsOf(chatId) });
+      try {
+        if (f && page && f !== page && !/^http/.test(page) && ownpages.madeFrom(page, f)) of(chatId).built.set(page, f);
+        if (f && stale && f === page) note += `${path.basename(stale)} was changed after ${path.basename(f)} was built from it, so this is still the old page: build it again. `;
+        const r = await preview.lookTool({ ...a, file: url || f }, f, signal, { url, fence: { port: fence.port, mayRead: x => mayRead(x, cwd()) } });
+        page = url || f; if (r.ok) { dirty = false; faults = r.faults || []; }
+        return note ? { ...r, text: note + r.text } : r;
+      } finally { fence.close(); }
+    }
+    // 2.190: a yes covers the same command in the same folder for the rest of the chat. Not with administrator rights, an install or
+    // a risk; and not when a script was changed in between without a card (a folder with a yes to all): what runs then is
+    // something the user has not seen, so they are asked once more and can say yes to that too.
+    const NOT_RUN = /\.(html?|css|svg|txt|md|csv|docx|xlsx|pptx|pdf)$/i, WEB_CODE = /\.([mc]?[jt]sx?|json)$/i;
+    function before_(command, p, admin) {
+      if (admin || p.inst || /\b(sudo|pkexec|su|doas|runas)\b/i.test(p.run) || warningsFor(p.shown).length) return null;
+      // "cd folder && command" is the command in that folder, wherever the chat is by then.
+      const cd = /^\s*cd\s+("[^"$`]+"|'[^']+'|[^\s"'$`;&|<>()*?\\]+)\s*&&\s*/.exec(command); let into = cwd(); if (cd) try { into = full(cd[1].replace(/^(["'])(.*)\1$/, '$2')); } catch { /* as typed */ }
+      const key = `${into}\n${cd ? command.slice(cd[0].length) : command}`, at = of(chatId).yes.get(key);
+      if (at === undefined) return { key };
+      const python = /^\s*(cd\s+[^;&|]+&&\s*)?(python3?|py|blender)\s/i.test(command);          // these do not run a page's JavaScript
+      const since = [...of(chatId).quiet].filter(([f, n]) => n > at && !(python && WEB_CODE.test(f))).map(([f]) => path.basename(f));
+      return since.length ? { key, since } : { key, ok: true };
+    }
+    const quietly = f => { if (!NOT_RUN.test(f)) of(chatId).quiet.set(f, ++of(chatId).count); };
+    // What is done with a command: as it stands, or the plain form of an install, a look without "sudo", a server for this
+    // computer only. shown: what the card shows. Kept from the question to the run, so both mean the same.
+    let ready_ = null;
+    async function plan(command) {
+      const key = `${cwd()}\n${command}`; if (ready_ && ready_.key === key) return ready_;
+      const p = { key, shown: command, run: command, looks: false, inst: null };
+      if (!WIN) {
+        p.shown = p.run = command.replace(/(\bpython3?\s+-m\s+http\.server\b)(?![^|;&\n]*\s(-b|--bind)\b)((?:\s+\d+)?)/g, '$1$3 --bind 127.0.0.1');
+        const bare = p.run.replace(/(^|[|;&]\s*)sudo\s+(?=(dnf5?|rpm|flatpak)\s)/g, '$1');
+        if (bare !== p.run && onlyLooks(bare, cwd())) p.shown = p.run = bare;
+        const inst = installs.can() ? installs.plain(p.run) : null;
+        if (inst) {
+          if (await installs.there(inst.names)) { p.have = inst.names; p.shown = p.run = inst.rest; }
+          else {
+            const no = expected.get(chatId) === command ? [] : await installs.unknown(inst.names);
+            if (no.length) p.refuse = `Not run, and the user was not asked: Fedora has no package called ${no.map(x => x.name).join(' or ')}.${no.map(x => (x.near.length ? ` Names like ${x.name}: ${x.near.join(', ')}.` : '')).join('')}`;
+            else if (!inst.rest || onlyLooks(inst.rest, cwd())) { p.inst = inst; p.run = installs.commandFor(inst) + (inst.rest ? ` && echo '[Oakbloom] installed' && ${inst.rest}` : ''); }
+          }
+        }
+      }
+      p.looks = !p.inst && (!!(p.have && !p.run) || onlyLooks(p.run, cwd()));
+      return (ready_ = p);
+    }
+
+    const DEFS = [
+      { type: 'function', function: { name: 'run_command',
+        description: WIN ? `Run a Windows PowerShell 5.1 command on the user's own computer, as the user. Nobody can type into it: use -Confirm:$false, --silent.`
+          : `Run a bash command on the user's own computer (${system()}), as the user. sudo works: the system asks the user for the password. Nobody can type into a command, so use options such as -y.`,
+        parameters: { type: 'object', properties: { command: { type: 'string' }, why: { type: 'string', description: 'For the user, in one plain sentence' }, ...(WIN ? { admin: { type: 'boolean', description: 'As administrator; Windows asks the user' } } : {}), timeout_seconds: { type: 'integer', description: `Only for something slower than ${CHANGE_SECS / 60} minutes` } }, required: ['command', 'why'] } } },
+      { type: 'function', function: { name: 'read_file', description: 'Read a file on the computer: text, PDF, Word, Excel, PowerPoint or a picture.', parameters: { type: 'object', properties: { path: { type: 'string', description: WIN ? 'e.g. "C:\\Windows\\win.ini" or "~\\notes.txt"' : 'e.g. "/etc/fstab" or "~/notes.txt"' }, from_line: { type: 'integer' } }, required: ['path'] } } },
+      { type: 'function', function: { name: 'search_files', description: 'Find the files in a folder whose name or text has these words.', parameters: { type: 'object', properties: { query: { type: 'string' }, path: { type: 'string' } }, required: ['query'] } } },
+      { type: 'function', function: { name: 'write_file', description: 'Write a whole file: text, or .docx, .xlsx, .pptx, .pdf. To change a text file that is there, use edit_file.', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' }, why: { type: 'string' } }, required: ['path', 'content', 'why'] } } },
+      { type: 'function', function: { name: 'edit_file', description: 'Change part of a text file: old_text, copied exactly and found only once in it, becomes new_text.', parameters: { type: 'object', properties: { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' }, why: { type: 'string' } }, required: ['path', 'old_text', 'new_text', 'why'] } } },
+    ];
+    const RULES = `You work on the user's own computer: ${system()}, ${WIN ? 'version' : 'kernel'} ${os.release()}, home folder ${os.homedir()}${cwd() === os.homedir() ? '' : `, working in ${cwd()}`}. ` +
+      'Find out before you change: read the state, the logs and the exact names first. Then make each change yourself with the tools, one at a time, and check that it worked. ' +
+      'Oakbloom itself shows the user every command that changes something and waits for their yes, so do not ask for permission in your answer, and never ask for a password. ' +
+      'Prefer the system\'s own packages ' + (WIN ? '(winget) ' : '') + 'and settings over scripts from the internet; look up what you are not sure of. ' +
+      'If a step fails, read the error before you try again. When a restart is needed, say so and what to check afterwards. When it is done, say what you changed and how to undo it.' +
+      (terminal ? ' The user reads you in a terminal: short, plain text, no tables, pictures or HTML.' : '') + folderNotes();
+
+    // What the user is asked before a step, or null when it only looks. { refuse }: not even asked.
+    async function question(name, a = {}) {
+      if (name === 'run_command') {
+        const cmd = String(a.command || '').trim();
+        if (!cmd) return null;
+        if (hopeless(cmd)) return { refuse: 'Not run: this would delete the system or the whole home folder. Name the exact files or folders that should go.' };
+        if (TUNNEL.test(cmd) && !WANTS_TUNNEL.test(said)) return { refuse: 'Not run, and the user was not asked: this would open their computer to the whole internet, and they did not ask for that. Do not suggest it either. To test a page, use look_at_page; the user opens its file or its http://localhost address themselves.' };
+        const p = await plan(cmd);
+        if (p.refuse) return { refuse: p.refuse, setup: true };
+        if (!a.admin && (p.looks || expected.get(chatId) === cmd)) return null;
+        const had = before_(cmd, p, a.admin); if (had && had.ok) return null;
+        const title = p.inst ? installs.title(p.inst.names) : (WIN ? a.admin : /\b(sudo|pkexec)\b/.test(p.run)) ? 'Run this with administrator rights?' : 'Run this on your computer?';
+        return { title, detail: visible(p.shown), warn: warningsFor(p.shown), note: p.inst ? 'Includes any libraries it turns out to need, with one password for all of it.'
+          : !had ? undefined : !had.since ? 'A yes also covers this same command later in this chat.'
+          : `You allowed this command before. Since then ${had.since.slice(0, 3).join(', ')}${had.since.length > 3 ? ' and more' : ''} changed without a question, because you allowed all file changes in the folder.`, key: had ? had.key : undefined, each: !!(had && had.since) };
+      }
+      let f; try { f = full(a.path); } catch { return null; }
+      if (name === 'read_file') return mayRead(f, cwd()) ? null : { title: 'Let the model read this file?', detail: visible(f), warn: ['It may hold private things, such as passwords or sign-ins.'] };
+      if (name === 'create_document' && !DOCUMENT.test(f)) { if (!textFor(a)) return null; name = 'write_file'; a = textFor(a); }
+      if (name === 'create_document') {
+        if (build(a).error) return null;                        // the step itself says what is wrong
+        const seen = await print(f);
+        if (free(f)) return null;
+        return { title: seen === null ? 'Make this file?' : 'Replace this file?', file: visible(f), detail: visible(inside(a)), diff: false, warn: about(f), seen, all: freeFolder(f) };
+      }
+      if (name !== 'write_file' && name !== 'edit_file') return null;
+      if (name === 'write_file' && DOCUMENT.test(f)) return null;                     // refused by the step itself, with the right tool
+      let before = null; try { before = await fsp.readFile(f, 'utf8'); } catch { /* new, or not readable */ }
+      let text;
+      if (name === 'edit_file') { if (before === null) return null; const r = edit.apply(before, a.old_text, a.new_text, a.path); if (r.error) return null; text = r.text; }   // the step itself says what is wrong
+      else text = String(a.content == null ? '' : a.content);
+      if (before === text || free(f)) return null;
+      return { title: before === null ? 'Make this file?' : 'Change this file?', file: visible(f), detail: visible(before === null ? text : changed(before, text)), diff: before !== null, warn: about(f), seen: before, all: freeFolder(f) };
+    }
+    const about = f => [...warningsFor(f), ...(writable(f) ? [] : [WIN ? 'This is a system file, so Windows asks for administrator rights.' : 'This is a system file, so the system asks for your password.'])];
+    // What a document file looked like when the card was shown, to see if another program changed it. null: no such file.
+    const print = async f => { try { return crypto.createHash('sha1').update(await fsp.readFile(f)).digest('hex'); } catch (e) { return e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : 'not readable'; } };
+    // A page or script asked for through create_document is the text file it is (lib/tools.js does the same).
+    const textFor = a => (TEXTS.test(String(a.path || '')) && typeof (a.markdown ?? a.content) === 'string' ? { path: a.path, content: a.markdown ?? a.content } : null);
+
+    async function runCommand(a, signal, onProgress) {
+      const command = String(a.command || '').trim();
+      if (!command) return { ok: false, text: 'Error: the command was empty.', summary: 'empty command', sources: [] };
+      const p = await plan(command), admin = !!(WIN && a.admin), looks = !admin && p.looks, setup = installs.SETUP.test(p.shown || command);
+      ready_ = null;
+      const wasExpected = expected.get(chatId) === command; if (wasExpected) expected.delete(chatId);          // that yes was for one time
+      const have = p.have ? `Already installed: ${p.have.map(installs.bare).join(', ')}.` : '';
+      if (have && !p.run) return { ok: true, text: `${have} Nothing was done.`, summary: 'already installed', setup: true, sources: [] };
+      const secs = Math.min(MAX_SECS, Math.max(1, parseInt(a.timeout_seconds, 10) || (looks ? LOOK_SECS : CHANGE_SECS)));
+      let copies = { kept: [], not: [] };
+      const from = cwd(), began = Date.now() - 20, had = looks ? null : pagesIn([from]);   // file times can be a little behind the clock
+      if (!looks) { copies = await keep(filesIn(p.shown, from), WIN ? WIN.keysIn(command) : []); note(`\n${stamp()}  ${title() || 'chat'}\n  in ${from}\n  ${admin ? '(administrator) ' : ''}$ ${p.shown.replace(/\n/g, '\n    ')}${p.inst ? '\n  (with the libraries it lacks)' : ''}${copies.kept.map(k => `\n  copy made first: ${k}`).join('')}${copies.not.map(k => `\n  no copy could be made of ${k}`).join('')}`); }
+      let last = 0;
+      // "| tail" would hide that the part before it failed.
+      const r = await start({ command: looks || WIN ? p.run : `set -o pipefail\n${p.run}`, cwd: from, secs, signal, looks, admin, onLine: l => { if (onProgress && Date.now() - last > 500) { last = Date.now(); onProgress({ line: l }); } } });
+      if (r.cwd) places.set(chatId, r.cwd);
+      if (!looks) builtPages(had, began, [from, cwd()]);
+      if (r.code === 141 && !looks && /\byes\b[^|;&]*\|/.test(p.run)) r.code = 0;                                // "yes |" is always cut off
+      const all = r.out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''), took = `${r.secs.toFixed(1)} s`; let out = clip(all).trimEnd();
+      // An install writes hundreds of lines: the model gets what came of it.
+      if (p.inst) { const at = all.lastIndexOf('[Oakbloom] installed\n'); out = r.code === 0 || at >= 0 ? [installs.short(p.inst, all), at >= 0 ? all.slice(at + 21).trim() : ''].filter(Boolean).join('\n') : all.trimEnd().slice(-2500); }
+      else if (setup && !looks && r.code === 0) out = all.trimEnd().slice(-800);
+      if (have) out = `${have}\n${out}`;
+      let more = r.code !== 0 && !r.why ? await hint(a, r.out) : '', lack = null;          // a program that is not there: how it is installed
+      if (!WIN && !r.why && !p.inst && (lack = await installs.lacks(all)) && lack.libs.length) {
+        more = `\n[Oakbloom: ${lack.program} did not start, because this computer lacks ${lack.libs.length} of its libraries: ${lack.libs.join(', ')}.${installs.can() ? ` This installs all of them: ${installs.libsCommand(lack.libs)}` : ''}]`;
+        if (r.code === 0) r.code = 127;
+      }
+      if (!looks) note(`  ${r.why || `exit code ${r.code}`}, ${took}`);
+      return { ok: r.code === 0, setup: setup || !!lack || wasExpected || undefined, sources: [], output: out.slice(-6000), summary: r.why || (r.code === 0 ? `done in ${took}` : `exit code ${r.code}`),
+        text: `Exit code: ${r.code} (${took}${r.why ? `, ${r.why}` : ''})\n${out ? `Output:\n${out}` : '(no output)'}${r.cwd && r.cwd !== from ? `\nCurrent folder: ${r.cwd}` : ''}${copies.kept.length ? `\n[Copies made before this step: ${copies.kept.join(', ')}]` : ''}${more}` };
+    }
+
+    // text: what goes in, as text or as the bytes of a document. before: null when there was no such file.
+    async function save(f, text, before, signal, onProgress) {
+      const copies = before === null ? { kept: [], not: [] } : await keep([f]);
+      note(`\n${stamp()}  ${title() || 'chat'}\n  ${before === null ? 'made' : 'changed'} the file ${f}${copies.kept.map(k => `\n  copy made first: ${k}`).join('')}${copies.not.length ? '\n  no copy could be made' : ''}`);
+      if (writable(f)) {
+        await fsp.mkdir(path.dirname(f), { recursive: true });
+        await fsp.writeFile(f, text); if (before === null) await fsp.chmod(f, 0o644);
+      } else {
+        // Copied over the file by the administrator, so its owner, rights and SELinux label stay.
+        const tmp = path.join(dir, `.new-${crypto.randomBytes(6).toString('hex')}`);
+        await fsp.writeFile(tmp, text); await fsp.chmod(tmp, 0o644);
+        const q = s => `'${s.replace(/'/g, `'\\''`)}'`;
+        if (WIN) {
+          const r = await start({ command: WIN.copyOver(tmp, f), admin: true, cwd: cwd(), secs: 300, signal, onLine: l => onProgress && onProgress({ line: l }) }).finally(() => fsp.rm(tmp, { force: true }));
+          if (r.code !== 0) { note('  not done'); throw new Error((r.why || r.out).trim().slice(-300) || 'it could not be written'); }
+          note('  done'); return copies.kept.length ? `\n[Copy of the earlier file: ${copies.kept[0]}]` : '';
+        }
+        const mk = fs.existsSync(path.dirname(f)) ? '' : `mkdir -p ${q(path.dirname(f))} && `;
+        const r = await start({ command: `sudo sh -c ${q(`${mk}cp ${q(tmp)} ${q(f)}`)}`, cwd: cwd(), secs: 300, signal, onLine: l => onProgress && onProgress({ line: l }) }).finally(() => fsp.rm(tmp, { force: true }));
+        if (r.code !== 0) { note('  not done'); throw new Error((r.why || r.out).trim().slice(-300) || 'it could not be written'); }
+      }
+      note('  done');
+      return copies.kept.length ? `\n[Copy of the earlier file: ${copies.kept[0]}]` : '';
+    }
+
+    // A step that needs a yes runs only after allow() was called for exactly that step, whoever calls execute.
+    let yes = null;
+    const keyOf = (name, a) => { const { typedTotals, ...rest } = a || {}; return name + JSON.stringify(rest); };   // typedTotals: added by Oakbloom after the yes
+    // each: the same command every time in this chat, also when its scripts change.
+    const allow = (name, a, q, each = false) => { if (q && q.key) of(chatId).yes.set(q.key, each && q.each ? Infinity : of(chatId).count); if (name === 'create_document' && !DOCUMENT.test(String(a.path || '').trim()) && textFor(a)) { name = 'write_file'; a = textFor(a); } yes = { key: keyOf(name, a), q }; };
+    // "Yes to all": every plain file in that folder, for the rest of this chat (until Oakbloom stops).
+    const allowAll = d => { if (!trusted.has(chatId)) trusted.set(chatId, new Set()); trusted.get(chatId).add(d); };
+    // The bytes of a document (tools.js, create_document): saved like every other file, after the same yes.
+    async function writeBytes(p, bytes, signal, a) {
+      const got = yes; yes = null;
+      const asked = got && got.key === keyOf('create_document', a) ? got.q : null, f = full(p);
+      if (!asked && await question('create_document', a)) throw new Error('not made: the user has not allowed this step');
+      const now = await print(f);
+      if (asked && asked.seen !== now) throw new Error(`${f} was changed by another program in the meantime, so nothing was written`);
+      await save(f, bytes, now, signal);
+      return madeOne(f);
+    }
+    async function execute(name, a, signal, onProgress) {
+      try {
+        const got = yes; yes = null;
+        const asked = got && got.key === keyOf(name, a) ? got.q : null;
+        if (!asked && await question(name, a)) return { ok: false, text: 'Not run: the user has not allowed this step.', summary: 'not allowed', sources: [] };
+        if (name === 'run_command') return await runCommand(a, signal, onProgress);
+        if (name === 'look_at_page') return await lookAt(a, signal);
+        if (name === 'search_files') return await searchFiles({ query: a.query, folder: a.path ? full(a.path) : cwd(), mayRead: f => mayRead(f, cwd()), signal });
+        if (!['read_file', 'write_file', 'edit_file'].includes(name)) return null;
+        const f = full(a.path);
+        let before = null;
+        try {
+          const st = await fsp.stat(f);
+          if (st.isDirectory()) return { ok: false, text: `${f} is a folder. List it with run_command: ls${WIN ? '' : ' -la'}`, summary: 'a folder', sources: [] };
+          if (name === 'read_file' && PICTURE.test(f)) {
+            if (st.size > PICTURE_MAX) return { ok: false, text: `${f} is ${Math.round(st.size / 1048576)} MB. Make a smaller copy first (at most 8 MB).`, summary: 'too large', sources: [] };
+            return { ok: true, image: await fsp.readFile(f), text: `The picture ${f} follows.`, summary: 'a picture', sources: [] };
+          }
+          if (name === 'read_file' && READS.test(f)) {
+            const p = part((await docs.extract(path.basename(f), await fsp.readFile(f), { full: true })).text, a.from_line);
+            return { ok: true, text: p.text, summary: `${p.lines} lines`, sources: [] };
+          }
+          if (st.size > 20 * 1024 * 1024) return { ok: false, text: `${f} is ${Math.round(st.size / 1048576)} MB, too large. Take the part you need with run_command (${WIN ? 'Select-String, Get-Content -Tail' : 'grep, tail'}).`, summary: 'too large', sources: [] };
+          before = await fsp.readFile(f, 'utf8');
+          if (before.startsWith('\ufffd\ufffd') && name === 'read_file') before = (await fsp.readFile(f)).toString('utf16le').slice(1);   // Windows' older text files
+        } catch (e) {
+          if (e.code === 'EACCES' || e.code === 'EPERM') return { ok: false, text: `Only the administrator can read ${f}. Use run_command with ${WIN ? 'admin: true' : 'sudo'}.`, summary: 'needs administrator rights', sources: [] };
+          if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
+          if (name !== 'write_file') return { ok: false, text: `There is no file ${f}.`, summary: 'not found', sources: [] };
+        }
+        if (name === 'read_file') {
+          if (before.includes('\0')) return { ok: false, text: `${f} is not a text file.`, summary: 'not a text file', sources: [] };
+          const p = part(before, a.from_line);
+          return { ok: true, text: p.text, summary: `${p.lines} lines`, sources: [] };
+        }
+        // The file is not the one the card showed any more (saved by another program while the card waited).
+        if (asked && asked.seen !== undefined && asked.seen !== before) return { ok: false, text: `${f} was changed by another program in the meantime, so nothing was written. Read it again first.`, summary: 'changed meanwhile', sources: [] };
+        if (name === 'write_file') {
+          const text = String(a.content == null ? '' : a.content);
+          if (text.length > 2_000_000) return { ok: false, text: 'Error: the file is too large (max 2 MB).', summary: 'too large', sources: [] };
+          const extra = await save(f, text, before, signal, onProgress), check = changedPage(f); if (!asked && before !== text) quietly(f);
+          return { ok: true, text: `Wrote ${f} (${text.split('\n').length} lines).${extra}${wrong(f, text) || check}`, summary: `${text.split('\n').length} line${text.includes('\n') ? 's' : ''}`, file: madeOne(f), sources: [] };
+        }
+        // Written back as UTF-8, letters of an older encoding would be lost.
+        if (/\ufffd|\0/.test(before)) return { ok: false, text: `${f} is not a UTF-8 text file, so edit_file would damage it. Change it with run_command, in the file's own encoding.`, summary: 'another encoding', sources: [] };
+        const r = edit.apply(before, a.old_text, a.new_text, a.path);
+        if (r.error) return { ok: false, text: `Error: ${r.error}`, summary: 'not changed', sources: [] };
+        const extra = await save(f, r.text, before, signal, onProgress); changedPage(f); if (!asked) quietly(f);
+        return { ok: true, text: `Changed ${f} at line ${r.line}.${extra}${wrong(f, r.text)}`, summary: edit.summary(r), file: madeOne(f), sources: [] };
+      } catch (e) { return { ok: false, text: `Error: ${e.message}`, summary: e.message.slice(0, 120), sources: [] }; }
+    }
+    const label = (name, a) => (name === 'run_command' ? `Running: ${visible(String(a.command || '').split('\n')[0]).slice(0, 90)}` : name === 'read_file' ? `Reading file: ${String(a.path || '').slice(0, 90)}` : name === 'search_files' ? `Searching files: ${visible(a.query).slice(0, 80)}`
+      : name === 'write_file' ? `Writing: ${String(a.path || '').slice(0, 90)}` : name === 'edit_file' ? `Editing: ${String(a.path || '').slice(0, 90)}` : name === 'look_at_page' ? preview.label(a) : null);
+    return { definitions: () => (pages ? [...DEFS, preview.OWN_DEF] : DEFS), wantPages,
+      // The install the user said yes to on its card: Oakbloom runs it itself, before the model is asked anything.
+      get first() { const c = expected.get(chatId); return c ? { name: 'run_command', args: { command: c } } : null; },
+      // Is this address a page made here (not one on the web)?
+      ownPage: t => { t = String(t || '').trim(); if (/^file:/i.test(t)) return true; try { return ownpages.isLocal(new URL(/^https?:/i.test(t) ? t : /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(t) ? `http://${t}` : 'x:').hostname); } catch { return false; } },
+      get unseen() { return dirty ? page : null; },
+      // At the end of an answer: what is still wrong with the page. One that nobody looked at is opened now.
+      async pageFaults(signal) { if (dirty && page) { const r = await lookAt({ file: page }, signal); if (!r.ok) return null; } return page && faults.length ? { page, faults } : null; },
+      rules: () => RULES, question, allow, allowAll, execute, label, writeBytes,
+      get documents() { return documents; }, get version() { return version; }, wantDocuments() { if (!documents) { documents = true; version++; } } };
+  }
+
+  return { forChat, LOG, COPIES, dir, prepare, mine, expect: (id, command) => { if (command) expected.set(id, command); else expected.delete(id); }, forget: id => { places.delete(id); trusted.delete(id); expected.delete(id); chats.delete(id); } };
+}
+
+module.exports = { make, part, ABOUT_DOCUMENTS, ABOUT_PAGES, WRAP, SUDO, warningsFor, hopeless, visible, changed, supported: () => platform.LINUX || platform.WIN };

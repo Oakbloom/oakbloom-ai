@@ -1,0 +1,88 @@
+// 2.115: making a video with a fake engine: the arguments, the progress, a crash, stopping, the files.  node t115_video_unit.js
+'use strict';
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), assert = require('node:assert');
+const P = require('../app/core/lib/pictures'), { makeImages } = require('../app/core/lib/images'), agent = require('../app/core/lib/agent');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oakvid-')), cfg = path.join(root, 'fake.json'); process.env.FAKE_SD = cfg;
+const set = o => { fs.writeFileSync(cfg, JSON.stringify(o)); fs.rmSync(cfg + '.calls', { force: true }); };
+const calls = () => fs.readFileSync(cfg + '.calls', 'utf8').trim().split('\n').map(x => JSON.parse(x)).filter(a => !a.includes('--list-devices'));
+const files = Object.fromEntries(Object.entries(P.FILES).map(([k, f]) => [k, { ...f, bytes: 4 }]));
+const put = id => { for (const k of P.MODELS[id].files) { const f = path.join(root, 'pictures/models', files[k].name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'test'); } };
+(async () => {
+  let freed = 0;
+  const p = P.makePictures({ root, files, run: [process.execPath, path.join(__dirname, 'fake_sd.js')], freeChatModel: async () => { freed++; return true; } });
+  set({});
+  assert.strictEqual(p.tools(), null, 'no tools, so no tokens, before the model is there');
+  put('zimage'); assert.deepStrictEqual(p.tools().definitions().map(d => d.function.name), ['make_picture'], 'pictures alone do not bring the video tool');
+  put('ltx'); assert.deepStrictEqual(p.tools().definitions().map(d => d.function.name), ['make_picture', 'make_video']);
+  p.remove('zimage'); const t = p.tools(); assert.deepStrictEqual(t.definitions().map(d => d.function.name), ['make_video'], 'video without pictures');
+  assert(!t.has('make_picture')); assert(p.installed('ltx'), 'removing pictures leaves the video model');
+  await assert.rejects(p.tune(), /Download a picture model first/);
+
+  // the normal size, and a prompt with every awkward sign
+  const prompt = 'A "quoted" boat & $(rm) %PATH%', seen = [];
+  let r = await t.execute('make_video', { prompt }, undefined, x => seen.push(x));
+  assert(r.ok, r.text); assert.strictEqual(r.summary.split(',')[0], '768 × 512'); assert.strictEqual(freed, 1, 'the chat model goes first');
+  let a = calls()[0]; const val = k => a[a.indexOf(k) + 1];
+  assert.strictEqual(a.at(-1), prompt); assert.deepStrictEqual([val('-W'), val('-H'), val('--video-frames')], ['768', '512', '121']);
+  assert(!a.includes('--attn-type') && !a.includes('--hires') && !a.includes('--backend'));
+  assert(seen.some(x => x.text === 'Making the video, step 2 of 8' && x.done === 1) && /Finishing/.test(seen.at(-1).text), JSON.stringify(seen));
+  assert.strictEqual(seen.filter(x => x.done === 4 && x.total === 8).length, 1, 'the tiles at the end are not taken for steps');
+  // each step shows when it is done, not when the next one is (the engine writes ESC[K after the bar, and no line end)
+  set({ delay: 250 }); const at = {}; let t1 = 0; await p.film({ prompt: 'x' }, undefined, x => { if (x.done === 0) t1 = Date.now(); if (x.done === 1) at.one = at.one || Date.now() - t1; }); assert(at.one < 450, 'step 1 shown after ' + at.one + ' ms');
+
+  // sharper and upright: two stages, half the size first
+  set({}); seen.length = 0; r = await t.execute('make_video', { prompt, shape: 'portrait', sharp: true }, undefined, x => seen.push(x)); assert(r.ok, r.text);
+  a = calls()[0]; assert.deepStrictEqual([val('-W'), val('-H'), val('--attn-type'), val('--hires-steps')], ['352', '640', 'flash', '3']); assert.match(r.summary, /^704 × 1280/);
+  const order = seen.filter(x => x.total).map(x => x.done); assert.deepStrictEqual(order, [...order].sort((x, y) => x - y), 'the bar never goes back: ' + order); assert(seen.some(x => x.text === 'Making the video, step 10 of 11'));
+
+  // Wan next to it: LTX stays in use until the other is chosen; the tool is worded for the one in use
+  const words = () => JSON.stringify(p.tools().definitions()); const inUse = () => p.status().models.filter(m => m.inUse).map(m => m.id).join();
+  assert.throws(() => p.use('wan'), /Download that video model first/); put('wan'); assert.strictEqual(inUse(), 'ltx'); assert.match(words(), /with sound.*4 minutes/);
+  p.use('wan'); assert.strictEqual(inUse(), 'wan'); assert.match(words(), /without sound.*9 minutes/); assert(!/heard|Spoken/.test(words()), words());
+  set({}); seen.length = 0; r = await p.tools().execute('make_video', { prompt: prompt + ' <lora:../evil:1>', shape: 'portrait' }, undefined, x => seen.push(x)); assert(r.ok && /without sound/.test(r.text), r.text);
+  a = calls()[0]; assert.deepStrictEqual([val('-W'), val('-H'), val('--video-frames'), val('--fps'), val('--attn-type')], ['384', '512', '81', '16', 'flash']);
+  assert.strictEqual(a.at(-1), prompt + ' <lora:wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise:1><lora:|high_noise|wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise:1>', 'no other add-on gets in through the chat');
+  assert(seen.some(x => x.text === 'Making the video, step 4 of 4' && x.done === 3)); assert.deepStrictEqual(seen.filter(x => x.total).map(x => x.done), [0, 1, 2, 2, 3, 4], 'two rounds of two steps');
+  p.remove('wan'); assert.strictEqual(inUse(), 'ltx', 'removed: the other one takes over');
+
+  // a crash is tried again once; no graphics card; stop; one at a time
+  set({ fail: 1, lost: true }); assert((await t.execute('make_video', { prompt })).ok);
+  set({ fail: 2, lost: true }); assert.match((await t.execute('make_video', { prompt })).text, /reset the card twice/);
+  set({ noGpu: true }); assert.match((await t.execute('make_video', { prompt })).text, /need a graphics card/);
+  assert(!(await t.execute('make_video', {})).ok);
+  set({ delay: 400 }); const c = new AbortController(), t0 = Date.now(); setTimeout(() => c.abort(), 700);
+  const running = t.execute('make_video', { prompt }, c.signal); await new Promise(z => setTimeout(z, 100));
+  assert.match((await t.execute('make_video', { prompt })).summary, /Another picture or video/);
+  assert.strictEqual((await running).summary, 'stopped'); assert(Date.now() - t0 < 2500 && !p.isBusy());
+
+  // 2.119: a longer clip is made in parts by a script; the bar runs over all parts, and each part gets its scene
+  const L = require('../app/core/lib/longclip'); assert.deepStrictEqual([15, 30].map(L.partsFor), [5, 10]); assert.deepStrictEqual([15, 30].map(x => Math.round(L.picturesIn(L.partsFor(x)) / 24)), [16, 29]);
+  set({}); seen.length = 0; r = await t.execute('make_video', { prompt: 'A boat story.', scenes: ['A "red" boat.', 'It \\ stops\n<lora:bad:1>.', '', 'Night falls.'], seconds: 15, sharp: true, shape: 'portrait' }, undefined, x => seen.push(x)); assert(r.ok, r.text);
+  a = calls()[0]; assert.deepStrictEqual(a.slice(0, 3), ['-M', 'dgl', '--script']); assert.strictEqual(val('--max-vram'), '7.3'); assert.match(r.summary, /^512 × 768/, 'longer clips have the normal size'); assert.match(r.text, /15 seconds, with sound/);
+  const sc = fs.readFileSync(cfg + '.script', 'utf8'); assert(sc.includes('encode_prompt(text, "A \\"red\\" boat."') && sc.includes('"It \\\\ stops ."'), 'awkward signs are safe in the script');
+  assert(!sc.includes('A boat story') && (sc.match(/tensor::lerp/g) || []).length === 4, 'one fade for each join');
+  assert.deepStrictEqual(L.sceneOf('a\nb\nc\nd\ne\nf', 10).of, [0, 1, 1, 2, 2, 3, 4, 4, 5, 5]); assert(!/lerp|ramp/.test(L.script({ files: { text: 'a', model: 'b', vae: 'c', audio: 'd' }, prompt: 'x', parts: 1, width: 768, height: 512, sigmas: '1.0,0.0', seed: 1, out: 'x.avi' })));
+  set({}); r = await t.execute('make_video', { prompt: 'Short.', scenes: ['no'], seconds: 5 }); assert.strictEqual(calls()[0].at(-1), 'Short.', 'scenes are for longer clips');
+  assert(/audio_format = "pcm16"/.test(sc), 'the window reads only 16-bit sound');
+  assert.deepStrictEqual([...sc.matchAll(/predictor\(model, (scene\d)/g)].map(x => x[1]), ['scene0', 'scene1', 'scene1', 'scene2', 'scene2']); assert(!sc.includes('lora'));
+  { const d = seen.filter(x => x.total).map(x => x.done); assert.strictEqual(seen.find(x => x.total).total, 40); assert.deepStrictEqual(d, [...d].sort((x, y) => x - y), 'the bar never goes back'); assert(seen.some(x => x.text === 'Making the video, step 40 of 40')); }
+  assert.deepStrictEqual(fs.readdirSync(path.join(root, 'pictures/tmp')).filter(f => /dgl$/.test(f)), [], 'the script is gone'); { const f = path.join(root, 'pictures/state.json'), st = JSON.parse(fs.readFileSync(f, 'utf8')); assert('ltx-15' in st.seconds); st.seconds['ltx-15'] = 900; fs.writeFileSync(f, JSON.stringify(st)); assert.deepStrictEqual(p.status().models.find(x => x.id === 'ltx').longSeconds, [[15, 900]]); }
+  set({}); r = await t.execute('make_video', { prompt: 'x', seconds: 60 }); assert.match(r.text, /30 seconds/, 'the nearest length there is');
+  // the clip in the chat's storage: AVI until a window has made the MP4, and gone with the chat
+  const im = makeImages(root), tmp = path.join(root, 'pictures/tmp');
+  set({}); r = await t.execute('make_video', { prompt }); for (const f of fs.readdirSync(tmp)) if (path.join(tmp, f) !== r.video) fs.rmSync(path.join(tmp, f));
+  const clip = im.saveClip(r.video); assert.deepStrictEqual(fs.readdirSync(tmp), [], 'moved, not copied');
+  assert.match(clip.id, /\.mp4$/); assert.strictEqual(im.read(clip.id).type, 'video/x-msvideo');
+  assert.throws(() => im.putClip(clip.id, Buffer.alloc(200)), /not an MP4/);
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(200)]);
+  assert(im.putClip(clip.id, mp4)); assert.strictEqual(im.read(clip.id).type, 'video/mp4'); assert(!im.putClip(clip.id, mp4), 'only once');
+  assert(!im.putClip('../../x.mp4', mp4)); im.remove([clip]); assert.strictEqual(im.read(clip.id), null); assert.deepStrictEqual(fs.readdirSync(path.join(root, 'images')), []);
+  // never sent to the chat model
+  const rows = [{ role: 'user', content: 'x', data: {} }, { role: 'assistant', content: '', data: { toolCalls: [{ id: '1', name: 'make_video', arguments: '{}' }] } }, { role: 'tool', content: 'ok', data: { name: 'make_video', toolCallId: '1', images: [clip] } }];
+  assert.strictEqual(agent.toModelMessages(rows, () => 'data:x').length, 3);
+  // measuring the pictures' settings again keeps what is known about how long videos take
+  const state = path.join(root, 'pictures/state.json'); put('zimage'); set({});
+  fs.writeFileSync(state, JSON.stringify({ seconds: { ltx: 219, 'ltx-sharp': 506, zimage: 27 } })); await p.tune();
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(state, 'utf8')).seconds, { ltx: 219, 'ltx-sharp': 506 });
+  fs.rmSync(root, { recursive: true, force: true }); console.log('T115 VIDEO UNIT PASSED');
+})().catch(e => { console.error(e); process.exit(1); });
