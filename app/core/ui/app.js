@@ -1199,7 +1199,7 @@ function installCard(p) {
     if (!pcOn()) { $('research').checked = false; syncResearch(); syncPc(true); }
     if (say(p.installed ? `Use ${p.name} on this computer for what I asked.${p.start.includes(' ') ? ` It starts with: ${p.start}` : ''}` : `Yes, install ${p.name} with this command, then use it for what I asked: ${p.command}`, p.installed ? null : { install: p.command })) done(p.installed ? 'Going on in "This computer".' : 'You said yes to installing it.');
   });
-  no.addEventListener('click', () => { if (say('Go on without it.')) done('Not installed.'); });
+  no.addEventListener('click', () => { if (say('Go on without it.')) done(p.installed ? 'Going on without it.' : 'Not installed.'); });
   row.append(go, no); card.append(row);
   card.answered = () => { if (row.contains(go)) done('Answered.'); };
   return card;
@@ -1277,7 +1277,6 @@ const TOOL_ICONS = {
   research: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
   pc: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M14.5 6.2a4 4 0 0 0-5.2 5.2L3.8 17a2 2 0 0 0 2.9 2.9l5.6-5.5a4 4 0 0 0 5.2-5.2l-2.4 2.4-2.6-.6-.6-2.6z" transform="translate(1.5 -.8)" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
   think: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
-  ws: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3.5" y="5" width="17" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 20h8M8.5 9.5l2 1.75-2 1.75M12.5 13h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 for (const [id, svg] of Object.entries(TOOL_ICONS)) { const i = $(id) && $(id).parentElement.querySelector('.ti-ico'); if (i) i.innerHTML = svg; }
 function renderChips() {
@@ -1286,7 +1285,6 @@ function renderChips() {
   if ($('research').checked) on.push(['research', 'Research']);
   else if ($('web').checked) on.push(['web', 'Web']);
   if (pcOn()) on.push(['pc', 'This computer']);
-  else if (!$('ws-toggle').hidden && $('ws').checked) on.push(['ws', 'Workspace']);
   if (!$('think-sec').hidden && state.thinking !== 'default') on.push(['think', 'Thinking: ' + THINK_NAMES[state.thinking]]);
   for (const [id, name] of on) {
     const c = el('button', 'chip'); c.type = 'button';
@@ -1348,7 +1346,7 @@ function setThinking(v) {
   syncThinking();
 }
 $('think-seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled) setThinking(b.dataset.v); });
-for (const id of ['web', 'research', 'ws']) $(id).addEventListener('change', () => setTimeout(renderChips));
+for (const id of ['web', 'research']) $(id).addEventListener('change', () => setTimeout(renderChips));
 
 // ---------- sidebar ----------
 // Pinned chats first, then by day: Today, Yesterday, Previous 7 days, Previous 30 days, then by month.
@@ -1847,12 +1845,10 @@ $('web').addEventListener('change', () => { state.settings.webSearch = $('web').
 // Research always searches the web: while it is on, the Web search box is ticked and locked.
 function syncResearch() { const r = $('research').checked; $('web').disabled = r; if (r) $('web').checked = true; else $('web').checked = state.settings.webSearch !== false; renderChips(); }
 $('research').addEventListener('change', () => { api('/api/settings', { method: 'PUT', body: JSON.stringify({ research: $('research').checked }) }); syncResearch(); });
-$('ws').addEventListener('change', () => api('/api/settings', { method: 'PUT', body: JSON.stringify({ workspace: $('ws').checked }) }));
 // 2.174: "This computer" belongs to the chat: a new chat never starts with it on.
 const pcOn = () => $('pc').checked && !$('research').checked;
-function syncPc(on) { $('pc').checked = !!on; $('ws').disabled = pcOn(); renderChips(); }
+function syncPc(on) { $('pc').checked = !!on; renderChips(); }
 $('pc').addEventListener('change', () => { syncPc($('pc').checked); if (state.current) api(`/api/chats/${state.current.id}`, { method: 'PATCH', body: JSON.stringify({ computer: $('pc').checked }) }); });
-const wsOn = () => !$('ws-toggle').hidden && $('ws').checked;
 // 2.59.2: a part file's name (no folder) in a tool call's arguments, when it is a file the CAD program wrote or saved.
 function partFileIn(args) {
   let hit = null;
@@ -1880,11 +1876,8 @@ async function loadPcCard() {
   $('pc-card').hidden = !(c && c.supported);
   if (c) { $('pc-none').hidden = c.changes; for (const id of ['pc-log', 'pc-copies']) $(id).disabled = !c.changes; }
 }
-// Show the Workspace switch only when a workspace is ready (light, or the sealed full one).
 async function loadWorkspace(fresh) {
   const st = await getJson('/api/workspace' + (fresh ? '?fresh=1' : '')).catch(() => null);
-  $('ws-toggle').hidden = !(st && st.available);
-  renderChips();
   return st;
 }
 
@@ -2311,7 +2304,7 @@ $('ask').addEventListener('submit', async e => {
   const turn = makeTurn(); log.append(turn.root);
   turn.setStatus(imgs.length ? 'Looking at the image' + (imgs.length > 1 ? 's' : '') + '…' : files.length ? 'Reading the file' + (files.length > 1 ? 's' : '') + '…' : 'Reading your message…');
   loadChats();
-  await streamAnswer(`/api/chats/${chatId}/messages`, { content: text, model, webSearch: $('web').checked, research: $('research').checked, workspace: wsOn(), computer: $('pc').checked, images: imgs, files, talk: talk.on, thinking: state.thinking, ...extra }, turn, chatId, bubble);
+  await streamAnswer(`/api/chats/${chatId}/messages`, { content: text, model, webSearch: $('web').checked, research: $('research').checked, computer: $('pc').checked, images: imgs, files, talk: talk.on, thinking: state.thinking, ...extra }, turn, chatId, bubble);
 });
 
 // Ask for a new version of the last answer.
@@ -2323,7 +2316,7 @@ async function regenerate() {
   if (last) last.remove();
   const turn = makeTurn(); log.append(turn.root);
   turn.setStatus('Writing a new answer…');
-  await streamAnswer(`/api/chats/${state.current.id}/regenerate`, { model, webSearch: $('web').checked, research: $('research').checked, workspace: wsOn(), computer: $('pc').checked, thinking: state.thinking }, turn, state.current.id);
+  await streamAnswer(`/api/chats/${state.current.id}/regenerate`, { model, webSearch: $('web').checked, research: $('research').checked, computer: $('pc').checked, thinking: state.thinking }, turn, state.current.id);
   if (state.current) loadVersions(state.current.id);
 }
 
@@ -2338,7 +2331,7 @@ async function continueAnswer() {
   turn.resume();
   turn.root.querySelector('.actions').textContent = '';
   turn.setStatus('Continuing…');
-  await streamAnswer(`/api/chats/${state.current.id}/continue`, { model, webSearch: $('web').checked, research: $('research').checked, workspace: wsOn(), computer: $('pc').checked, thinking: state.thinking }, turn, state.current.id);
+  await streamAnswer(`/api/chats/${state.current.id}/continue`, { model, webSearch: $('web').checked, research: $('research').checked, computer: $('pc').checked, thinking: state.thinking }, turn, state.current.id);
 }
 
 // Edit one of your messages: everything after it is replaced by a new answer.
@@ -2377,7 +2370,7 @@ function startEdit(node) {
     node.querySelector('.actions').textContent = '';
     const turn = makeTurn(); log.append(turn.root);
     turn.setStatus('Reading your message…');
-    await streamAnswer(`/api/chats/${state.current.id}/messages/${node.dataset.id}/edit`, { content: text, model, webSearch: $('web').checked, research: $('research').checked, workspace: wsOn(), computer: $('pc').checked, thinking: state.thinking }, turn, state.current.id, node);
+    await streamAnswer(`/api/chats/${state.current.id}/messages/${node.dataset.id}/edit`, { content: text, model, webSearch: $('web').checked, research: $('research').checked, computer: $('pc').checked, thinking: state.thinking }, turn, state.current.id, node);
     if (state.current) loadVersions(state.current.id);
   });
 }
@@ -2467,7 +2460,6 @@ function handle(turn, ev, chatId) {
   }
   $('web').checked = state.settings.webSearch !== false;
   $('research').checked = state.settings.research === true; syncResearch();
-  $('ws').checked = state.settings.workspace !== false;
   loadWorkspace(); syncPc(state.current && state.current.place === 'computer');
   await Promise.all([loadModels(), loadChats()]);
   if (!state.models.length && !llamaTried) await startLlama();   // the Core starts the engine; this only covers a failed start

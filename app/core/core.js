@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.193.2';
+const VERSION = '2.194.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -260,7 +260,7 @@ if (store && HOME.moves.length) try { store.moved(HOME.moves); made.moved(HOME.m
 // ---------- settings (a small JSON file) ----------
 const SETTINGS_FILE = path.join(DATA, 'settings.json');
 const safefile = require('./lib/safefile');
-const DEFAULT_SETTINGS = { model: '', webSearch: true, research: false, listenOnCpu: true, keepRunning: false, welcomed: false, voice: 'female', workspace: true, showThinking: false, workspaceKind: '', workspaceOnDemand: true, lightFolder: '', memory: true, chatSearch: true, folders: [], connectors: [], shareModel: false, shareKey: '', alt: '' };
+const DEFAULT_SETTINGS = { model: '', webSearch: true, research: false, listenOnCpu: true, keepRunning: false, welcomed: false, voice: 'female', showThinking: false, workspaceKind: '', workspaceOnDemand: true, lightFolder: '', memory: true, chatSearch: true, folders: [], connectors: [], shareModel: false, shareKey: '', alt: '' };
 // 2.71: Oakbloom runs one model, so the model in the settings is always that one, whatever an older version saved there
 // (Gemma, another Qwen 4 size). The only switch: "Show uncensored versions" on and its uncensored version downloaded ->
 // that one instead. 2.100: the model comes in two sizes and the computer decides which (setup.pickFor). A computer that
@@ -335,7 +335,6 @@ function writeSettings(patch) {
   if (['mica', 'acrylic', 'solid'].includes(patch.windowBackdrop)) s.windowBackdrop = patch.windowBackdrop;   // 2.109: what is behind Oakbloom's own window (Windows 11)
   if (typeof patch.welcomed === 'boolean') s.welcomed = patch.welcomed;
   if (['female', 'male'].includes(patch.voice)) s.voice = patch.voice;
-  if (typeof patch.workspace === 'boolean') s.workspace = patch.workspace;
   if (require('./lib/store').THINKING.includes(patch.thinking)) s.thinking = patch.thinking;   // 2.129: the last choice, for new chats
   if (typeof patch.showThinking === 'boolean') s.showThinking = patch.showThinking;
   if (patch.moeRuleDropped === true) s.moeRuleDropped = true;            // 2.28: the old Qwen4 memory rule was taken out once
@@ -895,12 +894,13 @@ async function answer(res, chatId, model, webSearch, prepare, useWorkspace, rese
     const saidHere = () => store.messages(chatId).filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || '')).join('\n');
     const here = computerLib.supported() && !research && !talk && (store.getChat(chatId) || {}).place === 'computer'
       ? computer.forChat(chatId, { terminal: term, title: () => (store.getChat(chatId) || {}).title || '', said: saidHere(),
+        base: HOME.workspace,
         used: store.messages(chatId).some(m => m.role === 'tool' && m.data && m.data.name === 'create_document'),
         looked: store.messages(chatId).some(m => m.role === 'tool' && m.data && m.data.name === 'look_at_page') }) : null;
-    const wantWs = !here && (typeof useWorkspace === 'boolean' ? useWorkspace : readSettings().workspace);
+    const wantWs = !here && useWorkspace !== false;      // 2.194: always there; no switch, and one saved as off no longer counts
     let ws = null;
     if (wantWs) { const st = await workspaceStatus(); ws = st.kind === 'full' ? workspace : st.kind === 'light' ? lightws : null; }
-    // 2.22: Word and Excel files can be made in every chat: without the Workspace switch they go into the
+    // 2.22: Word and Excel files can be made in every chat: without a workspace to run code in they go into the
     // workspace folder too (the model gets create_document only, not running code).
     let files = null;
     if (here) ws = here;
@@ -967,8 +967,11 @@ async function answer(res, chatId, model, webSearch, prepare, useWorkspace, rese
     const ownOut = asked.length > 0 && !asked.some(n => /cadquery/i.test(n));
     // 2.182: what the user wrote and which programs they were already offered here (lib/programs.js).
     const aboutPrograms = () => { const all = store.messages(chatId), mine = all.filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || ''));
-      return { said: mine.join('\n'), last: mine[mine.length - 1] || '', offered: all.flatMap(m => (m.role === 'tool' && m.data && m.data.install && m.data.install.keys) || []) }; };
-    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest: here ? null : suggestTools(aboutPrograms), parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, missing: here ? null : (a, out) => programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
+      return { said: mine.join('\n'), last: mine[mine.length - 1] || '', connected: (readSettings().connectors || []).filter(c => c && c.enabled !== false).map(c => String(c.name || '')),
+        offered: all.flatMap(m => (m.role === 'tool' && m.data && m.data.install && m.data.install.keys) || []) }; };
+    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest: here ? null : suggestTools(aboutPrograms), parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, missing: here ? null : (a, out) => programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()),
+      // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
+      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: () => programs.early(aboutPrograms()), atWork: () => programs.note(aboutPrograms()), copying: a => programs.copying(a, aboutPrograms()) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
     catch (e) {
       // A model that crashes the engine while loading: fix the known cases in its settings and try once more.

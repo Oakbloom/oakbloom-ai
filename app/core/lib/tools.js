@@ -294,7 +294,7 @@ async function readWebPage({ url }, signal, PAGE_CHARS = 12000) {
 
 function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return String(u || '').slice(0, 60); } }
 
-// 2.22: Word and Excel files (2.33: PowerPoint, 2.178: PDF too), written into a workspace folder (the light one also when the Workspace switch is off).
+// 2.22: Word and Excel files (2.33: PowerPoint, 2.178: PDF too), written into a workspace folder (the light one also when no code can run).
 const office = require('./office');
 async function createDocument(args, folder, signal) {
   const b = office.build(args || {});

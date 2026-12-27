@@ -5,6 +5,7 @@ const ctx = require('./ctx');
 const LINUX = process.platform === 'linux';   // 2.75: Linux names its own things in the help text (same length)
 const path = require('path');
 const BP = require('./bestpart');
+const headway = require('./headway');
 // 2.58: per chat, the programs whose steps the user has said yes to (Oakbloom's own save/build may then go ahead).
 const ALLOWED_IN = new Map();
 // 2.58 app first (test round 259: equal or better on plate/gear/race, 2-4x faster, 40 % of the tokens); off: OAK_OFF=appfirst (tests).
@@ -76,7 +77,7 @@ const ABOUT =
     'About Oakbloom AI: ' +
       'The left side lists chats (Pinned, by day, and Projects: folders with their own instructions and files). "Setup" at the bottom left installs the engine and downloads models: ' +
       'Setup → Model has the models to choose from: Qwen 4 (the standard one), Gemma 4 (faster, simpler; the standard one on graphics cards under 8 GB) and Muse Glimmer 1.5 (strong at code and jobs with many steps, needs a graphics card with 24 GB), each also in an uncensored version. ' +
-      'The message box: + attaches pictures, sound recordings, PDF, Word, Excel and PowerPoint files (or paste a screenshot with Ctrl+V); Tools turns on Web (search the internet), Research (deeper research over many searches) and Workspace (files and running code), and sets Thinking for this chat: Default (the model\'s own setting), Less, More or Off; ' +
+      'The message box: + attaches pictures, sound recordings, PDF, Word, Excel and PowerPoint files (or paste a screenshot with Ctrl+V); Tools turns on Web (search the internet) and Research (deeper research over many searches), and sets Thinking for this chat: Default (the model\'s own setting), Less, More or Off; ' +
       'the microphone turns speech into text with small listening models (Whisper, Setup → Voice & speech). ' +
       'The speaker icon under an answer reads it aloud: with the natural voice (Setup → Voice & speech tab: LFM3-Audio from Liquid AI, Swedish and English; it has two voices, Female and Male) or else with ' + (LINUX ? 'the system\'s' : 'Windows\'') + ' more robotic voices. ' +
       'The waveform button next to the microphone starts talk mode: the user talks, Oakbloom writes it down, you answer, and your answer is read aloud. You cannot change how you sound yourself; point the user to the Voice & speech tab in Setup for the voice. ' +
@@ -86,6 +87,8 @@ const ABOUT =
       'You can also search the user\'s earlier chats when they refer to one (this can be switched off in Setup → Memory). ' +
       'The user can let you read their own folders (Setup → Workspace → Your folders); you can never change files there. ' +
       'Memory (facts you remember about the user) can be seen and edited in "Setup" → Memory; there the user can also write their own instructions for how you answer in every chat. Everything runs on this computer; only web searches go to the internet.';
+// 2.194: only a chat that can open the file is told (one made up a logo of its own).
+const LOGO = path.join(__dirname, '..', LINUX ? 'ai.oakbloom.Oakbloom.svg' : 'oakbloom.ico');
 const APP_HELP = { type: 'function', function: { name: 'oakbloom_help', description: 'How Oakbloom AI (this app) works: its settings, buttons, models, voice, memory and files. Call it before you answer a question about the app.', parameters: { type: 'object', properties: {} } } };
 function systemPrompt(tools, now = new Date(), files = null, memories = null, research = false, model = '', project = null, talk = false, summary = null, instructions = '', connectorNotes = null, computerRules = null, said = '') {
   const who = modelIdentity(model);
@@ -1251,6 +1254,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   let spare = 0, setups = 0;               // 2.188: rounds that only got a program onto the computer: not counted as steps
   let extra = 0, endLooks = 0;             // 2.190: at the step limit with a page nobody looked at: Oakbloom opens it, and there is room to mend it
   let ownLooks = 0;                        // 2.188: pages Oakbloom opened itself, because the model was about to answer without
+  const head = headway.make();             // 2.194: does the job get anywhere? Then it has more steps, else it is asked to finish
+  let more = 0, stale = false, early = tools.early && !continuesText(rowsNow()) ? await tools.early().catch(() => null) : null;
   const nos = new Map();                   // 2.174: what the user said no to in this answer (This computer)
   const seen = new Map();                  // 2.39.2: tool call + arguments → its result, to notice repeated steps
   // 2.47: Oakbloom's own part tools too (seen on a test PC: the same feature search 7 times in a row, each with its picture).
@@ -1273,12 +1278,14 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       emit({ type: 'status', text: prog.stop === 'no closer' ? 'The model is no longer getting closer; asking it to finish…' : 'The same steps keep failing; asking the model to finish…' });
     }
     // 2.64: Oakbloom's own build already passed its compare and its STEP is saved: two more steps at most, then answer.
-    const stopNow = stuck || noProgress || (appDoneAt > 0 && rounds > appDoneAt + 2) || !!offeredProgram;
-    const atLimit = () => rounds - spare > (usedConnector ? Math.max(maxRounds, OFF.has('progress') ? CONNECTOR_ROUNDS : prog.limit()) : maxRounds) + extra;
+    const inCircles = head.circles && !usedConnector && !research;
+    const stopNow = stuck || noProgress || (appDoneAt > 0 && rounds > appDoneAt + 2) || !!offeredProgram || inCircles;
+    const atLimit = () => rounds - spare > (usedConnector ? Math.max(maxRounds, OFF.has('progress') ? CONNECTOR_ROUNDS : prog.limit()) : maxRounds) + extra + more;
+    if (!stopNow && !usedConnector && !research && atLimit()) { const n = head.more(rounds - spare - 1, maxRounds + more); more += n; stale = !n && maxRounds + more < headway.MOST - headway.EVERY; if (n) console.log(`[tools] ${model}: the job gets somewhere; ${n} more steps after ${rounds - spare - 1}`); }
     // 2.190: the steps are used up and the last change was not looked at: Oakbloom opens the page, without a round of the model.
     const endLook = !stopNow && atLimit() && tools.computer && tools.computer.unseen && endLooks < 2 && looks < maxLooks(model);
     if (endLook) { endLooks++; if (endLooks === 1) extra = END_ROUNDS; tools.computer.wantPages(); if (!toolNames.includes('look_at_page')) loadDefs(); console.log(`[tools] ${model}: out of steps with a page nobody looked at; opened`); }
-    const over = !endLook && rounds - spare > maxRounds + extra;
+    const over = !endLook && rounds - spare > maxRounds + extra + more;
     let finalRound = !endLook && (atLimit() || stopNow);
     // 2.47: the last round keeps the same instructions and tools and is only asked not to use them: leaving the tools out
     // changed the start of the request, and the engine then read the whole chat again (about 100 s for a long CAD job on
@@ -1353,7 +1360,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     }
     const messages = [{ role: 'system', content: sys }, ...history];
     if (finalRound && !stuck) messages.push({ role: 'user', content: offeredProgram ? `Do not call any more tools. Tell the user in one or two short sentences that ${offeredProgram.name} ${offeredProgram.installed ? 'can be used in "This computer"' : 'is not installed'} and that the button on the card ${offeredProgram.installed ? 'goes on there' : 'installs it and goes on with the job'}.`
-      : `[Automatic message from Oakbloom, not from the user] ${atLimit() && !stopNow ? 'The step limit of this answer is reached. ' : ''}Please answer now with what you have found so far. Do not call any more tools.` });
+      : `[Automatic message from Oakbloom, not from the user] ${atLimit() && !stopNow ? 'The step limit of this answer is reached. ' : inCircles ? 'The same error came back again and again, so the work was stopped here. Say honestly what does not work. ' : ''}Please answer now with what you have found so far. Do not call any more tools.` });
 
     if (stuck) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] Your last attempt got stuck repeating the same text and was stopped. ' +
       'Do not think at length now: write your final answer directly, from what you have found so far.' });
@@ -1377,7 +1384,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     let looped = false, sinceCheck = 0, overthought = false;
     const hurryNow = hurry; hurry = false;
     // 2.188: the install the user just said yes to on its card is run as it was shown there; the model starts with its result.
-    const first = rounds === 1 && !finalRound && tools.computer && tools.computer.first || (endLook ? { name: 'look_at_page', args: { file: tools.computer.unseen } } : null);
+    const first = rounds === 1 && early ? { name: 'find_tool', args: { query: early.install.name } } : rounds === 1 && !finalRound && tools.computer && tools.computer.first || (endLook ? { name: 'look_at_page', args: { file: tools.computer.unseen } } : null);
     try {
       last = first ? { content: '', thinking: '', toolCalls: [{ id: require('crypto').randomUUID(), name: first.name, arguments: JSON.stringify(first.args) }], finishReason: 'tool_calls', stats: {} } : await llama.streamChat({
         model, messages, tools: bare ? [] : toolDefs, signal: round.signal,
@@ -1580,7 +1587,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (f) { const note = `${last.content ? '\n\n' : ''}**Oakbloom opened ${path.basename(f.page.replace(/[?#].*$/, '')) || f.page} and found this:**\n${f.faults.slice(0, 4).map(x => `- ${inline(x.slice(0, 200))}`).join('\n')}`; last.content = (last.content || '') + note; emit({ type: 'text', text: note }); }
     }
     if (isLast && over && finalRound && !stuck && !noProgress && !offeredProgram && !usedConnector && !research) {
-      const note = `\n\n*Oakbloom: this answer has used its ${maxRounds + extra} steps, so the job may not be finished. Write "go on" to continue.*`; last.content = (last.content || '') + note; emit({ type: 'text', text: note });
+      const note = `\n\n*Oakbloom: this answer has used its ${maxRounds + extra + more} steps${stale ? ' and the last ones brought it no further' : ''}, so the job may not be finished. Write "go on" to continue.*`; last.content = (last.content || '') + note; emit({ type: 'text', text: note });
+    }
+    if (isLast && inCircles && finalRound && !stuck && !offeredProgram) {
+      const note = `\n\n*Oakbloom: the same error came back ${headway.SAME} times, so this answer was stopped. Say what to do differently, or write "go on" to let it try further.*`; last.content = (last.content || '') + note; emit({ type: 'text', text: note });
     }
     if (isLast) {
       const note = await finishPart().catch(e => { console.log(`[best] ${e.message}`); return ''; });
@@ -1598,6 +1608,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
 
     if (!calls.length || finalRound) break;
 
+    const tried = [];                                       // 2.194: this round's steps, for head
     let onlySetup = true, onlyLooked = !!tools.computer;   // 2.188, 2.190
     const done = [];   // 2.58: this round's results, for prog
     for (let call of calls) {
@@ -1638,7 +1649,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       else if (!known(call.name)) refused = { ok: false, summary: 'closest names given',
         text: OFF.has('names') ? `Error: unknown tool ${call.name}.` : `Error: there is no tool called ${call.name}. The closest tools are:\n${closestTools(call.name, allDefs).join('\n')}\nCall one of these with its exact name, or answer without a tool.` };
       else if (call.name === 'read_result' && args !== null) refused = readResult(store.messages(chatId), args);
-      else if (call.name === 'oakbloom_help') refused = { ok: true, text: 'Answer only from this; do not search the web for it and never invent settings, buttons or options. If it is not here, say that you do not know.\n' + ABOUT, summary: 'how Oakbloom works' };
+      else if (call.name === 'oakbloom_help') refused = { ok: true, text: 'Answer only from this; do not search the web for it and never invent settings, buttons or options. If it is not here, say that you do not know.\n' + ABOUT + (tools.computer ? ` Oakbloom's logo is the file ${LOGO}.` : ''), summary: 'how Oakbloom works' };
       else if (call.name === 'tool_help' && args !== null) { refused = toolHelp(args, helpDefs, toolNames); for (const n of refused.loaded || []) helped.add(n); }
       // 2.95: the model starts drawing in the CAD program without having asked for the scan's sketches (test round
       // 294: no part after 15 minutes of made-up commands). Oakbloom traces the scan itself and builds from that, as if
@@ -1665,7 +1676,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           }
         }
       }
-      let traced = false;
+      if (early) refused = early;                            // 2.194: the program is looked up already
+      // 2.194: not a copy of the user's own program inside the workspace.
+      if (!refused && args !== null && tools.copying && /^run_/.test(call.name)) { const p = await tools.copying(args).catch(() => null); if (p) refused = { ...p, text: `This step was not run. ${p.text}` }; }
+      let traced = false, onComputer = false;
       if (!refused && args !== null && (!namedJob || (connectors.named(call.name) && /cadquery/i.test((connectors.connectorOf(call.name) || {}).name || ''))) && appFirst() && !appBuilt && !scanOf && toolNames.includes('part_sketches') && connectors && connectors.has(call.name) && /__(call_command|batch)$/.test(call.name) && call.name.split('__')[0] === String(cadTool() || '').split('__')[0]) {
         const all = store.messages(chatId);
         const scans = [...new Set(all.filter(r => r.role === 'user' && r.data && Array.isArray(r.data.files)).flatMap(r => r.data.files.map(f => String(f.name || ''))).filter(n => /\.(stl|obj)$/i.test(n)))];
@@ -1730,7 +1744,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           emit({ type: 'approved', id: call.id, choice });
           if (choice === 'stopped') { emit({ type: 'step', id: call.id, name: call.name, status: 'failed', summary: 'stopped' }); emit({ type: 'stopped' }); return; }
           if (choice === 'chat' && q.all) tools.computer.allowAll(q.all);
-          if (choice === 'once' || (choice === 'chat' && (q.all || q.each))) tools.computer.allow(call.name, args, q, choice === 'chat');
+          if (choice === 'once' || (choice === 'chat' && (q.all || q.each))) { tools.computer.allow(call.name, args, q, choice === 'chat'); onComputer = true; }
           else {
             nos.set(what, true);
             refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: 'The user did not allow this, so it was not done. Do not try it in another way: ask the user what they want instead.' };
@@ -1759,6 +1773,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (!result.ok && !refused && !result.install && tools.missing && /^run_/.test(call.name)) {
         const p = await tools.missing(args, String(result.text || '')).catch(() => null);
         if (p) result = { ...result, install: p.install, needsFull: undefined, summary: p.summary, text: `${String(result.text).slice(0, 1500)}\n[Oakbloom: ${p.text}]` };
+      }
+      // 2.194: the workspace opens for a job in a program it does not have.
+      if (call.name === 'use_workspace' && result.ok && !result.install && tools.atWork) {
+        result.text += await tools.atWork().catch(() => '');
       }
       if (result.install) offeredProgram = result.install;
       if (!result.setup) onlySetup = false;
@@ -1800,6 +1818,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       }
       if (typeof result.text === 'string' && result.text.length > FULL_CHARS) result.text = result.text.slice(0, FULL_CHARS) + `\n[the result went on for ${(result.text.length - FULL_CHARS).toLocaleString('en-US')} more characters, which were not kept]`;
       if (!refused) done.push({ name: call.name, ok: connectors && connectors.has(call.name) ? !BP.failed(result) : result.ok !== false, text: result.text, notWritten: result.notWritten });
+      tried.push({ name: call.name, args, ok: result.ok, text: result.text, setup: result.setup, notWritten: !!refused || result.notWritten, made: !!(result.file || (result.files && result.files.length)), bad: !!(result.faults && result.faults.length) || /^\d+ error/.test(String(result.summary || '')), onComputer });
       let sketchEnd;                                         // 2.130: where the sketches end in the result of a finished build
       if ((call.name === 'part_sketches' || traced) && result.scan) {
         scanOf = result.scan;
@@ -1856,6 +1875,15 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (signal.aborted) { emit({ type: 'stopped' }); return; }
     }
     prog.round(done);
+    if (early) {                                             // 2.194: the card says it all; the model is not asked
+      const p = early.install, text = p.installed ? `${p.name} is on this computer, but this chat works in a sealed workspace that cannot reach it. The button on the card goes on in "This computer", where I can use it.`
+        : `${p.name} is not installed on this computer. The button on the card installs it and then goes on with the job.`;
+      emit({ type: 'text', text });
+      store.addMessage(chatId, 'assistant', text, { stats: totals(), model });
+      console.log(`[programs] ${String(chatId).slice(0, 8)}: ${p.name} offered before the first step`);
+      break;
+    }
+    head.round(rounds - spare, tried);
     if (onlyLooked) spare++;                                 // 2.190: looking at the page is not a step either (maxLooks is its limit)
     else if (onlySetup && setups < MAX_ROUNDS) { setups++; spare++; }
     if (appAnswer && !signal.aborted) {                      // 2.91: the answer in Oakbloom's own words, no further model round

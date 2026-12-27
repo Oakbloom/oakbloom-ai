@@ -2,6 +2,7 @@
 // sealed workspace cannot reach any program, and the model used to go on some other way without a word. Now Oakbloom looks
 // the program up in the system's own package list (dnf or Flathub on Linux, winget on Windows), and the chat shows a card:
 // install it, and go on with the job in "This computer". Nothing is installed by this file; it only looks.
+//   - 2.194: "make a logo in Blender" gets the card before the model does a step (early; the sentence is read by lib/appnames.js).
 //   - Only for a program the user wrote the name of, so a word the model came up with never leads to a card.
 //   - The lists are read on the computer itself; the system's own tool fetches them, as it does for its updates.
 'use strict';
@@ -9,13 +10,10 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const platform = require('./platform');
+const { norm, wordsOf, NOT, generic, menu, menuDirs, askedFor } = require('./appnames');
 
 const SAFE = /^[A-Za-z0-9][A-Za-z0-9+._-]{1,100}$/, KEEP_MS = 60 * 60e3;
-// Names that are not a program to install for the user: what the workspace has itself, and everyday words that are also packages.
-const NOT = new Set('python python3 node nodejs npm pip git bash curl wget make find file test time which the and for with use word page game text data html pdf csv json'.split(' '));
 const ALSO = { obs: 'obsstudio', bpy: 'blender', vscode: 'visualstudiocode' };      // short names, and a program's own Python module
-const norm = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-const wordsOf = s => String(s || '').match(/[\p{L}\p{N}][\p{L}\p{N}+._-]*/gu) || [];
 // One to three words together, as one name: "VS Code", "Libre Office".
 function names(text) {
   const w = wordsOf(text), out = new Map();
@@ -63,13 +61,31 @@ async function windows(wants, exec) {
   return null;
 }
 
-function make({ win = platform.WIN, exec = run, has = onPath, log = () => {} } = {}) {
+function make({ win = platform.WIN, exec = run, has = onPath, dirs = null, log = () => {} } = {}) {
   const known = new Map();
+  let read = null, list = null;
+  const apps = () => { if (!read || Date.now() - read.at > 60e3) read = { at: Date.now(), list: menu(dirs || menuDirs(win), win) }; return read.list; };
+  // The first of these names that is in this computer's menu, as an offer; null: none.
+  function onMenu(wants) {
+    for (const [k, t] of wants) { const e = !generic(k) && apps().get(k); if (e) return { what: e.what, source: '', size: '', command: '', start: e.start, installed: true, name: e.name && e.name.length <= 30 ? e.name : t }; }
+    return null;
+  }
+  // Fedora's packages with a menu entry of their own, once per start of Oakbloom (about 3 seconds, while the first answer is written).
+  function fedoraApps() {
+    if (win || !has('dnf')) return Promise.resolve(new Set());
+    return list || (list = exec('dnf', ['-q', '-C', 'repoquery', '--latest-limit=1', '--whatprovides', 'application()', '--qf', '%{name}\n'], 15000).then(r => new Set(r.out.split('\n').map(l => l.trim()).filter(Boolean)), () => new Set()));
+  }
+  async function fedoraApp(wants) {
+    if (!wants.size) return null;
+    const all = await fedoraApps(), hit = [...wants].find(([, t]) => { const w = t.toLowerCase().split(' '); return all.has(w.join('-')) || all.has(w.join('')); });
+    return hit ? look(new Map([hit])) : null;
+  }
   // names: Map of plain name -> as it was written. { name, what, source, size, command, start, installed } or null.
   async function look(wants) {
     wants = new Map([...wants].slice(0, 4)); if (!wants.size) return null;
     const key = [...wants.keys()].join(' '), old = known.get(key);
     if (old && Date.now() - old.at < KEEP_MS && !(old.r && !old.r.installed)) return old.r;      // one that was missing may be there by now
+    const here = onMenu(wants); if (here) return here;
     let r = null; try { r = await (win ? windows : linux)(wants, exec); } catch (e) { log(`[programs] ${e.message}`); }
     if (r) { const t = [...wants].find(([k]) => norm(r.command).includes(k)) || [...wants][0], n = t[1]; r.name = n === n.toLowerCase() ? n[0].toUpperCase() + n.slice(1) : n; }
     known.set(key, { at: Date.now(), r });
@@ -98,10 +114,36 @@ function make({ win = platform.WIN, exec = run, has = onPath, log = () => {} } =
     let wants = named(text, said); const now = named(text, last);
     wants = new Map([...wants].filter(([k]) => now.has(k) || !offered.includes(k)));        // said no before: only when they name it again
     if (!wants.size || /\b(mcp|connector|koppling)/i.test(last)) return null;
-    const p = await look(wants); if (!p) return null;
-    return { ok: true, sources: [], summary: p.installed ? 'on this computer' : 'not installed', install: { ...p, keys: [...wants.keys()] },
+    const p = await look(wants); return p && card(p, [...wants.keys()]);
+  }
+  function card(p, keys) {
+    return { ok: true, sources: [], summary: p.installed ? 'on this computer' : 'not installed', install: { ...p, keys },
       text: p.installed ? `${p.name} is on the user's computer, but this chat's workspace cannot reach it. A card with a button now offers the user to go on in "This computer", where you can use it.`
         : `${p.name} is not installed on the user's computer. A card with a button now offers the user to install it and go on with the job there.` };
+  }
+  const wished = ({ last = '', connected = [] }) => { const own = connected.map(norm);
+    return /\b(mcp|connector|koppling)/i.test(last) ? new Map() : new Map([...askedFor(last)].map(([k, t]) => also(k, t)).filter(([k]) => !own.some(c => c.includes(k)))); };
+  // 2.194: before the model does a step. A program that is not on this computer is only offered here when it is written as a name:
+  // Fedora has programs called Grass and Links, and "a cat in grass" is no wish for one.
+  async function early(about = {}) {
+    fedoraApps();
+    const wants = wished(about), p = onMenu(wants) || await fedoraApp(new Map([...wants].filter(([, t]) => /^\p{Lu}/u.test(t))));
+    return p && card(p, [...wants.keys()].filter(k => norm(p.name + ' ' + p.command + ' ' + p.start).includes(k)));
+  }
+  // 2.194: a step that would build a copy of a program the user named inside the workspace ("pip install bpy"). null: another step.
+  async function copying(a = {}, about = {}) {
+    const text = String(a.command || a.code || ''), found = [];
+    for (const m of text.matchAll(/\b(?:pip3?|dnf5?|apt(?:-get)?|snap|flatpak|npm|conda|winget)\b[^\n;&|]*?\b(?:install|add)\b([^\n;&|]*)/g)) found.push(...m[1].split(/\s+/).filter(w => /^[A-Za-z]/.test(w)).map(w => w.replace(/[=<>[].*$/, '')));
+    for (const m of text.matchAll(/^\s*(?:import|from)\s+(\w+)/gm)) if (Object.hasOwn(ALSO, m[1])) found.push(m[1]);
+    return found.length ? offer(found.join(' , '), about) : null;
+  }
+  // 2.194: the workspace opens without a card, and the user wrote the name of a program: a line for the model, which reads what is meant.
+  async function note(about = {}) {
+    const { last = '', offered = [], connected = [] } = about, own = connected.map(norm); if (last.length > 1500) return '';
+    const p = onMenu(new Map([...names(last)].map(([k, t]) => also(k, t)).filter(([k]) => !offered.includes(k) && !own.some(c => c.includes(k)))));
+    if (p) return `\n[Oakbloom: ${p.name} is installed on the user's computer, but not in this workspace. If the job is to be done in it, call find_tool with "${p.name}".]`;
+    const q = await fedoraApp(new Map([...wished(about)].filter(([k]) => !offered.includes(k))));
+    return q ? `\n[Oakbloom: if the user means the program ${q.name}, it is not in this workspace: call find_tool with "${q.name}".]` : '';
   }
   // A chat that works on the computer itself: the failed step tells the model how the program is installed.
   async function hint(a, out) {
@@ -110,7 +152,7 @@ function make({ win = platform.WIN, exec = run, has = onPath, log = () => {} } =
     return p.installed ? (p.start && p.start.includes(' ') ? `\n[Oakbloom: ${p.name} is installed. Start it with: ${p.start}]` : '')
       : `\n[Oakbloom: ${p.name} is not installed. If the job needs it, install it with: ${p.command}\nThe user is asked before it runs. Do not do the job another way without telling them.]`;
   }
-  return { look, named, missing, offer, hint };
+  return { look, named, missing, offer, hint, early, copying, note };
 }
 
 module.exports = { make, wingetRows, names, norm };
