@@ -95,7 +95,7 @@ const ABOUT =
 // "Setup, bottom left"). Read instead of ABOUT, and shorter.
 const ABOUT_TERMINAL =
     'About Oakbloom AI in the terminal, where the user is now (there are no buttons or menus here): ' +
-      'Typed in this chat: /model (see the models and change), /new, /chats (earlier chats), /think less, more, off or default, /log (what was changed on this computer), /help, /exit. Ctrl+C stops the answer. ' +
+      'Typed in this chat: /model (see the models, change to one, download it if needed), /new, /chats (earlier chats), /think less, more, off or default, /log (what was changed on this computer), /help, /exit. Ctrl+C stops the answer. ' +
       'Typed outside the chat: oakbloom -c (go on with the last chat), oakbloom -p "question" (only the answer, for scripts), oakbloom programs (add or remove programs you may use, MCP), oakbloom update, oakbloom stop, oakbloom window; oakbloom --help lists all. ' +
       'The models: ' + ABOUT_MODELS +
       'What you can do here: run commands on this computer to install programs, change settings and find faults (the user allows each change); find, read, write and change files, also PDF, Word, Excel, PowerPoint and pictures, which the user names by their path; search the web and read pages; remember facts about the user and search their earlier chats. ' +
