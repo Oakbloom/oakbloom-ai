@@ -109,7 +109,7 @@ const ABOUT_TERMINAL =
       'Everything runs on this computer; only web searches go to the internet.';
 // 2.194: only a chat that can open the file is told (one made up a logo of its own).
 const LOGO = path.join(__dirname, '..', LINUX ? 'ai.oakbloom.Oakbloom.svg' : 'oakbloom.ico');
-const APP_HELP = { type: 'function', function: { name: 'oakbloom_help', description: 'How Oakbloom AI (this app) works: settings, buttons, models, connectors, voice, memory, files. Call it before you answer a question about the app.', parameters: { type: 'object', properties: {} } } };
+const APP_HELP = { type: 'function', function: { name: 'oakbloom_help', description: 'How Oakbloom AI (this app) works: settings, buttons, models, connectors, voice, memory, files. Call it before you answer about the app.', parameters: { type: 'object', properties: {} } } };
 function systemPrompt(tools, now = new Date(), files = null, memories = null, research = false, model = '', project = null, talk = false, summary = null, instructions = '', connectorNotes = null, computerRules = null, said = '', terminal = false) {
   const who = modelIdentity(model);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;

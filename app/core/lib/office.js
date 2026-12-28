@@ -253,6 +253,7 @@ function counted(list) {
   const out = rows.map((rs, si) => rs.map((r, ri) => r.map((v, ci) => {
     const f = v && typeof v === 'object' ? v.formula : typeof v === 'string' && /^=./.test(v) ? v : null; if (!f) return v;
     const x = at(si, ri, ci); if (x === null) return v;
+    if (r !== list[si].rows[ri] && numOf((list[si].rows[ri] || [])[ci]) != null) return { ...v, value: x };       // a total Oakbloom made a formula of: its number is known
     found.push({ cell: (list.length > 1 ? `${list[si].name}!` : '') + colName(ci) + (ri + 1), ...(typeof x === 'number' ? { value: x } : x), total: isTotal(r) });
     return typeof x === 'number' ? { ...(typeof v === 'object' ? v : {}), formula: f, value: x } : v;
   })));
