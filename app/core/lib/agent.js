@@ -77,6 +77,10 @@ const ABOUT_SPEECH = 'When asked in a chat ("make a sound file of this", "put a 
 const ABOUT_PICTURES = 'Setup → Pictures & video has models that make pictures, change pictures and make short videos (LTX-2.5: 5, 15 or 30 seconds with sound, 30 GB, needs 64 GB of memory; Wan 2.2: 5 seconds, silent and slower, 24 GB, needs 32 GB of memory; both need a graphics card with 12 GB; Setup chooses between them); once downloaded, the user just asks for one in a chat. ';
 // 2.174: and for working on the computer itself.
 const ABOUT_COMPUTER = LINUX || process.platform === 'win32' ? 'To install programs or drivers, change settings or find faults on the computer itself, the user turns on Tools → This computer in a chat (you then run commands there, and they allow each change), or types oakbloom in a terminal. ' : '';
+// 2.203: asked "where do I change the workspace folder?" and "how do I add a connector?", it did not know, or asked which kind.
+const ABOUT_SETUP = 'Setup → General: theme, keep running when the window is closed, keyboard shortcuts (Ctrl+/). Setup → Model: also the engine, this computer\'s parts, and where the models are saved. ' +
+  'Setup → Files & folders → Change folder moves the folder where files are saved, with its files. Setup → Tools & programs: connectors (MCP: other programs and services you can then use) are added, switched on and off and removed there, and tools like CadQuery; the user can also ask for one in a chat. It also lets other programs use Oakbloom\'s model. ' +
+  'Setup → About & updates: the version, and updates from GitHub or from a file. ';
 const ABOUT_MODELS = 'Qwen 4 (the standard one), Gemma 4 (faster, simpler; the standard one on graphics cards under 8 GB) and Muse Glimmer 1.5 (strong at code and jobs with many steps, needs a graphics card with 24 GB), each also in an uncensored version. ';
 const ABOUT =
     'About Oakbloom AI: ' +
@@ -88,7 +92,7 @@ const ABOUT =
       'The waveform button next to the microphone starts talk mode: the user talks, Oakbloom writes it down, you answer, and your answer is read aloud. You cannot change how you sound yourself; point the user to Setup → Voice. ' +
       'Word, Excel, PowerPoint and PDF files you make with create_document appear in the chat with an Open button and are saved in the workspace folder (' + (LINUX ? 'Documents/Oakbloom/Workspace' : 'Documents\\Oakbloom\\Workspace') + '; in a project\'s chats the project\'s own folder, Projects in the Oakbloom folder). ' +
       'Jobs that need a terminal (git, npm, pip) need the Full workspace: Setup → Files & folders → Full workspace, a sealed Linux ' + (LINUX ? 'container' : 'computer inside Windows') + '. ' +
-      ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH +
+      ABOUT_SETUP + ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH +
       'You can also search the user\'s earlier chats when they refer to one (this can be switched off in Setup → Memory). ' +
       'The user can let you read their own folders (Setup → Files & folders → Your folders); you can never change files there. ' +
       'Memory (facts you remember about the user) can be seen and edited in "Setup" → Memory; there the user can also write their own instructions for how you answer in every chat. Everything runs on this computer; only web searches go to the internet.';
@@ -105,14 +109,14 @@ const ABOUT_TERMINAL =
       'Everything runs on this computer; only web searches go to the internet.';
 // 2.194: only a chat that can open the file is told (one made up a logo of its own).
 const LOGO = path.join(__dirname, '..', LINUX ? 'ai.oakbloom.Oakbloom.svg' : 'oakbloom.ico');
-const APP_HELP = { type: 'function', function: { name: 'oakbloom_help', description: 'How Oakbloom AI (this app) works: its settings, buttons, models, voice, memory and files. Call it before you answer a question about the app.', parameters: { type: 'object', properties: {} } } };
+const APP_HELP = { type: 'function', function: { name: 'oakbloom_help', description: 'How Oakbloom AI (this app) works: settings, buttons, models, connectors, voice, memory, files. Call it before you answer a question about the app.', parameters: { type: 'object', properties: {} } } };
 function systemPrompt(tools, now = new Date(), files = null, memories = null, research = false, model = '', project = null, talk = false, summary = null, instructions = '', connectorNotes = null, computerRules = null, said = '', terminal = false) {
   const who = modelIdentity(model);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const date = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const byTool = tools.some(t => t.function.name === 'oakbloom_help');
   // 2.49: with the tool, its own description says when to call it, and its result says to answer only from it.
-  const HELP_LINE = byTool ? null : '(Use this when the user asks how the app works; do not search the web for it.) ' + ABOUT.replace(ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH, '');
+  const HELP_LINE = byTool ? null : '(Use this when the user asks how the app works; do not search the web for it.) ' + ABOUT.replace(ABOUT_SETUP + ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH, '');
   const hasLook = tools.some(t => t.function.name === 'look_at_page');
   const lines = [
     `You are ${who.name}${who.maker ? `, an open AI model by ${who.maker}` : ''}${who.uncensored ? ' (an uncensored version, changed by someone else)' : ''}, a helpful assistant running on the user's own computer${computerRules || !SYSTEM ? '' : ` (${SYSTEM})`} in the app Oakbloom AI. Oakbloom is the app, not your name: if asked who you are, say ${who.name}${who.maker ? ` by ${who.maker}` : ''}, running in Oakbloom AI.`,
