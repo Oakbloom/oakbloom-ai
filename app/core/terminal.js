@@ -32,6 +32,7 @@ const dim = s => paint(2, s), bold = s => paint(1, s), green = s => paint(GREEN,
 const safe = s => String(s == null ? '' : s).replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|.)?/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '');
 let atStart = true, statusOn = false, step = 0, now = null;                                // now: what the grey line says, since when
 function clearStatus() { if (now) { clearInterval(now.tick); now = null; } if (statusOn) { out.write('\r\x1b[2K\x1b[?25h'); statusOn = false; } }
+out.on('error', e => { if (e.code === 'EPIPE') process.exit(0); throw e; });               // `oakbloom log | head`: the reader has what it wanted
 process.on('exit', () => { if (statusOn) out.write('\r\x1b[2K\x1b[?25h'); });                // the cursor is hidden only while the line moves
 function status(t) {
   if (!tty || !atStart || (now && now.t === t)) return;

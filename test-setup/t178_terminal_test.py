@@ -47,6 +47,9 @@ def main():
     # 4. Only the answer, for scripts: what looks runs, a change is not made, and nothing else is printed.
     p = subprocess.run([T.NODE, T.REPO + "/app/core/terminal.js", "-p", steps(run("uname -s"), run("touch six"), doc("six.docx"))], capture_output=True, text=True, env=T.env, cwd=WORK, timeout=60, stdin=subprocess.DEVNULL)
     assert p.returncode == 0 and p.stdout.startswith("All steps are **done**. PC-OK") and "uname" not in p.stdout and not p.stderr and not there("six") and not there("six.docx"), (p.stdout, p.stderr)
+    # 2.201: `oakbloom --help | head -1`: a reader that has enough is no crash.
+    p = subprocess.Popen([T.NODE, T.REPO + "/app/core/terminal.js", "--help"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=T.env, cwd=WORK); p.stdout.close()
+    e = p.stderr.read(); assert p.wait(30) == 0 and not e, e
     # 5. An added program: listed, asked about in the terminal, removed.
     fake = [T.NODE, HERE + "/fake_mcp.js"]
     t = Term("programs"); t.wait("No programs yet"); assert t.end() == 0
