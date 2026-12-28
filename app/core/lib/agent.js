@@ -931,7 +931,15 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     if (!usedConnector || signal.aborted || OFF.has('best')) return '';
     const made = stepExported(rowsNow()) || !!appDoneAt || ownDone, last = prog.last;
     const dn = builtDesign ? designNote(builtDesign) : ''; builtDesign = null;
-    return (await endNote(made, last)) + dn;
+    return (await endNote(made, last)) + dn + worseNote(last);
+  };
+  // 2.203: a part made later in the chat that is clearly further from the scan than Oakbloom's own build is said to
+  // be so, by the app (asked to change a place on the built part, the model drew the part again from nothing: a
+  // whole wall was gone, 75 % against 91 %, and its answer said that it worked). The first build stays as it is.
+  const worseNote = last => {
+    if (OFF.has('worsesaid') || !last || typeof last.w03 !== 'number') return '';
+    const row = rowsNow().filter(m => m.role === 'assistant' && m.data && m.data.built).pop(), b = row && row.data.built;
+    return SS.worse(last, b, offertext.swedish(asked()));
   };
   const endNote = async (made, last) => {
     if (bestStep) {
@@ -1985,7 +1993,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       emit({ type: 'text', text });
       const partFiles = [...appFiles].filter(f => text.includes(f)).map(f => path.basename(f));
       if (partFiles.length) emit({ type: 'partFiles', files: partFiles });
-      store.addMessage(chatId, 'assistant', text, { stats: totals(), model, partFiles: partFiles.length ? partFiles : undefined, design: inWork });
+      store.addMessage(chatId, 'assistant', text, { stats: totals(), model, partFiles: partFiles.length ? partFiles : undefined, design: inWork, built: b.step && b.score ? { step: b.step, w03: b.score.w03, w05: b.score.w05 } : undefined });
       console.log(`[answer] ${String(chatId).slice(0, 8)}: Oakbloom described the part it built (${b.method})`);
       break;
     }

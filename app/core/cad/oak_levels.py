@@ -7394,6 +7394,9 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
     except Exception:
         pass
     info['left_out'] = out_
+    for k_, n_ in (('wide', 'wide_ends'), ('room', 'lip_rooms'), ('boss', 'ball_bosses')):   # 2.203: said in the answer
+        if any(g_.get('made') == k_ for g_ in rec.get('cuts') or []):
+            info[n_] = sum(1 for g_ in rec['cuts'] if g_.get('made') == k_)
     if any(g_.get('slope') for g_ in rec.get('cuts') or []):   # (2.196: this build's sloping faces were cut into its blocks afterwards)
         info['slopes'] = len([g_ for g_ in rec['cuts'] if g_.get('slope')])
     if rec.get('patterns'):
@@ -11165,6 +11168,9 @@ def _build_sides(scan, step, stl, frame=None, log=lambda s: None, design=None, f
     if mk_:
         out_.append(f'pressed-in lettering or marks ({mk_:.0f} mm2)')
     info['left_out'] = out_
+    for k_, n_ in (('wide', 'wide_ends'), ('room', 'lip_rooms'), ('boss', 'ball_bosses')):   # 2.203: said in the answer
+        if any(g_.get('made') == k_ for g_ in slopes or []):
+            info[n_] = sum(1 for g_ in slopes if g_.get('made') == k_)
     pts_ = [_pattern_info(r, q) for r in sides for q in r.get('patterns') or []]
     if pts_:
         info['patterns'] = pts_
@@ -11691,7 +11697,7 @@ def wide_ends(body, P, Np, log=lambda s: None):
             took, most = body.Volume() - nb.Volume(), math.pi * (rw * rw - g['r0'] ** 2) * dp
             if nb.isValid() and len(nb.Solids()) == 1 and 0.5 * most < took < 1.2 * most + 1.0 and len(nb.Faces()) <= len(body.Faces()) + 3:
                 body = nb.Solids()[0]
-                kept.append({'cyl': c_, 'cut': True})
+                kept.append({'cyl': c_, 'cut': True, 'made': 'wide'})
                 log(f"a round hole of d {2 * g['r0']:.2f} is d {2 * rw:.2f} for {dp:.2f} mm at one end in the scan (a counterbore): cut so")
             else:
                 log(f"a round hole of d {2 * g['r0']:.2f} that is wider at one end in the scan: its cut not kept (valid {nb.isValid()}, {len(nb.Solids())} solids, {took:.1f} mm3 taken of {most:.1f}, {len(nb.Faces()) - len(body.Faces())} more faces)")
@@ -11823,9 +11829,10 @@ def lip_room(body, P, Np, per, log=lambda s: None):
         lo[j], hi[j] = min(c0, e2), max(c0, e2)
         cuts.append((j, s, lo, hi))
     kept, first = [], body
+    thin = lambda b_: sum(1 for f_ in b_.Faces() if f_.Area() < 0.5)
     for j, s, lo, hi in cuts:
         log(f"   box {np.round(lo, 2).tolist()} {np.round(hi, 2).tolist()}") if os.environ.get('OAK_LDBG') else None
-        g = {'lo': [round(float(q), 4) for q in lo], 'hi': [round(float(q), 4) for q in hi], 'cut': True}
+        g = {'lo': [round(float(q), 4) for q in lo], 'hi': [round(float(q), 4) for q in hi], 'cut': True, 'made': 'room'}
         try:
             tool = cq.Solid.makeBox(*(np.array(g['hi']) - np.array(g['lo'])).tolist(), cq.Vector(*g['lo']))
             if turn:
@@ -11833,15 +11840,17 @@ def lip_room(body, P, Np, per, log=lambda s: None):
                 tool = tool.rotate(cq.Vector(0, 0, 0), cq.Vector(0, 0, 1), g['turn'])
             nb = body.cut(tool).clean()
             took, most = body.Volume() - nb.Volume(), float(np.prod(np.array(g['hi']) - np.array(g['lo'])))
-            if nb.isValid() and len(nb.Solids()) == 1 and took > 0.3 * most and len(nb.Faces()) <= len(body.Faces()) + 7:
+            # (a room with its floor, walls, the lip's underside and what they split is 6 to 10 more faces; what must not
+            # come is a sliver: a face under 0.5 mm2 that was not there. A plain limit of 7 threw away the right cut.)
+            if nb.isValid() and len(nb.Solids()) == 1 and took > 0.3 * most and len(nb.Faces()) <= len(body.Faces()) + 14 and thin(nb) <= thin(body):
                 body = nb.Solids()[0]
                 kept.append(g)
                 log(f"a wall hidden under a lip, {abs(hi[j] - lo[j]) - 0.5:.2f} mm behind the part's wall along {'xyz'[j]}: the room in front of it cut ({most:.0f} mm3)")
             else:
-                log(f"a wall hidden under a lip along {'xyz'[j]}: its cut not kept (valid {nb.isValid()}, {len(nb.Solids())} solids, {took:.1f} mm3 taken of {most:.1f}, {len(nb.Faces()) - len(body.Faces())} more faces)")
+                log(f"a wall hidden under a lip along {'xyz'[j]}: its cut not kept (valid {nb.isValid()}, {len(nb.Solids())} solids, {took:.1f} mm3 taken of {most:.1f}, {len(nb.Faces()) - len(body.Faces())} more faces, {thin(nb) - thin(body)} of them slivers)")
         except Exception as e:
             log(f"a wall hidden under a lip along {'xyz'[j]}: {str(e)[:80]}")
-    if len(body.Faces()) > len(first.Faces()) + 2 * len(kept) + 2:      # (rooms that leave slivers or steps: none of them)
+    if len(body.Faces()) > len(first.Faces()) + 10 * len(kept) + 2 or thin(body) > thin(first):      # (rooms that leave slivers or steps: none of them)
         log(f"rooms under a lip not kept ({len(first.Faces())} -> {len(body.Faces())} faces for {len(kept)} cuts)")
         return first, []
     return body, kept
@@ -11921,6 +11930,7 @@ def ball_boss(body, P, Np, per, log=lambda s: None):
                     n2 = near_share(nb, P[inl], 1500, 0.1) if nb.isValid() and len(nb.Solids()) == 1 else 0.0
                     if n2 >= 0.9 and len(nb.Faces()) <= len(body.Faces()) + 2:
                         body = nb.Solids()[0]
+                        g['made'] = 'boss'
                         kept.append(g)
                         log(f"a round boss whose flank is a ball of r {r:.2f} in the scan ({len(inl) * per:.0f} mm2, all the way round along {'xyz'[j]}): cut to that ball over {t0 - t1:.2f} mm")
                     else:

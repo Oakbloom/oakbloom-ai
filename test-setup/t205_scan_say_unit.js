@@ -14,7 +14,7 @@ ok(/2 × ⌀ 6\.47 mm, 36 mm apart/.test(en), 'the two holes with their spacing'
 ok(!/6\.5\b/.test(en) && en.split('6.47').length === 2, 'the hole size once, as measured');
 ok(/⌀ 9\.98 mm/.test(en), 'the side hole as measured');
 ok(en.split('11 faces').length === 2 && en.split('within 0.5 mm').length === 2, 'faces and closeness said once');
-ok(!/run the script|CadQuery script/.test(en) && /tell me which one to change/.test(en), 'no advice to run a script: the user asks for the change');
+ok(!/run the script|CadQuery script/.test(en) && /tell me which size to change/.test(en), 'no advice to run a script: the user asks for the change');
 ok(en.includes('/p/bracket-levels.step') && en.includes('/p/bracket-levels.py') && en.includes('/p/bracket-levels-features.json'), 'the files with their whole paths (the chat shows them as files)');
 ok(/the pocket on top at x 10, y 4 \(up to 2\.1 mm\)/.test(en) && !/a rim/.test(en) && /the wall at x 0/.test(en), 'the places from 0.5 mm');
 ok(!SS.say(b, { places: false }).includes('pocket'), 'the places can be left out');
@@ -23,7 +23,7 @@ ok(en.length < 1300, `short (${en.length} characters)`);
 const swedish = t => (t.match(/\b(och|att|det|är|som|för|på|med|inte|en|av)\b/gi) || []).length > 1.5 * (t.match(/\b(and|the|is|to|of|that|for|with|not|a|it)\b/gi) || []).length;
 ok(swedish(sv) && !swedish(en), 'the Swedish text reads as Swedish, the English one does not');
 ok(/Delen är byggd och sparad som STEP-fil: \/p\/bracket-levels\.step/.test(sv) && /2 × ⌀ 6\.47 mm, 36 mm isär/.test(sv) && /97 % inom 0.1 mm/.test(sv), 'the same facts in Swedish');
-ok(/säg vilket som ska ändras/.test(sv) && /upp till 2\.1 mm/.test(sv), 'the offer and the places in Swedish');
+ok(/säg vilket mått som ska ändras/.test(sv) && /upp till 2\.1 mm/.test(sv), 'the offer and the places in Swedish');
 ok(OT.swedish('gör en CAD-del som STEP-fil av skanningen bracket.stl i min Parts-mapp') && !OT.swedish('Make a CAD part as a STEP file from the scan bracket.stl in my Parts folder.'), 'which request is Swedish');
 // Other builds: sides, cast, skin, a hole circle, what was left out; a build this text does not cover.
 const sides = SS.say({ ...b, levels: { ...levels, sides: 3, patterns: [{ n: 4, d: 52.6, hole_d: 6.47 }], round_holes: [6.47, 6.47, 6.47, 6.47], left_out: ['2 small pockets'], rounds_seen: [{ r: 2, edges: 3, mm: 40, inside: true }] }, other: { kind: 'skin', step: '/p/x-skin.step', w05: 99 } });
@@ -34,5 +34,15 @@ ok(/Byggd som en gjuten del, med 1 rak ribba/.test(SS.say({ ...b, levels: { ...l
 ok(/smooth skin over the scan/.test(SS.say({ method: 'skin', step: '/p/s.step', score: { w05: 99 }, skin: { faces: 9, side_holes: [{ d: 4 }] } })), 'a skin build');
 ok(SS.say({ method: 'pieces', step: '/p/s.step' }) === null && SS.say(null) === null && SS.say({ method: 'levels' }) === null, 'not for other builds or a build without a file');
 ok(SS.mm(6.5) === '6.5' && SS.mm(6.466) === '6.47' && SS.mm(10) === '10', 'sizes: two decimals at most');
+// The places are not sizes: the answer says so. And a later part that is clearly worse is said to be worse.
+ok(/They are not sizes that I can change/.test(en) && /De är inte mått som jag kan ändra/.test(sv), 'the listed places are not offered as changes');
+const built = { step: '/p/bracket-levels.step', w03: 90 };
+ok(/further from the scan than the first build \(64 % against 90 % within 0\.3 mm\), so the change has not worked\. The first build is untouched: \/p\/bracket-levels\.step/.test(SS.worse({ w03: 64.2, model: '/p/part_fixed.stl' }, built)), 'a rebuilt part that is much worse is said to be so');
+ok(/längre från skanningen/.test(SS.worse({ w03: 64, model: 'C:\\p\\part_fixed.stl' }, built, true)), 'in Swedish too');
+ok(SS.worse({ w03: 87, model: '/p/part_fixed.stl' }, built) === '' && SS.worse({ w03: 60, model: '/p/bracket-levels.stl' }, built) === '' && SS.worse(null, built) === '' && SS.worse({ w03: 60, model: '/p/x.stl' }, null) === '', 'not for a part about as close, the build itself, or without an own build');
+// What the build left out, in Swedish; what was cut in afterwards is named.
+const svl = SS.say({ ...b, levels: { ...levels, wide_ends: 9, lip_rooms: 1, left_out: ['10 outline pieces follow the scan instead of clean lines and arcs', 'pressed-in lettering or marks (12 mm2)', 'something new'], features: { ...levels.features, left_out: ['5 rounded or chamfered edges'] } } }, { sv: true });
+ok(/10 konturbitar följer skanningen i stället för rena linjer och bågar; präglad text eller märken \(12 mm²\); something new\./.test(svl) && /Inte med där: 5 rundade eller fasade kanter\./.test(svl), 'the left-out words in Swedish, an unknown one as it is');
+ok(/Utskuret efteråt, som skanningen visar dem: 9 vidare håländar, 1 utrymme under en kant\./.test(svl) && /Cut in afterwards, as the scan shows them: 1 wider hole end\./.test(SS.say({ ...b, levels: { ...levels, wide_ends: 1 } })), 'wider hole ends and rooms under a lip are named');
 console.log(`T205 SCAN SAY UNIT TEST PASSED (${n} checks)`);
 console.log(en + '\n----\n' + sv);

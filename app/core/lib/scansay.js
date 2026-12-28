@@ -19,9 +19,29 @@ function places(text, sv) {
   const lacks = from('Places where the scan has shape the model does not match'), extra = from('Places where the model has surfaces the scan does not have'), out = [];
   if (lacks.length) out.push(sv ? `- Form i skanningen som delen saknar, längst ifrån först: ${lacks.join('; ')}.` : `- Shape in the scan that this part does not have, furthest first: ${lacks.join('; ')}.`);
   if (extra.length) out.push(sv ? `- Yta på delen som skanningen inte har: ${extra.join('; ')}.` : `- Surface on this part that the scan does not have: ${extra.join('; ')}.`);
-  if (out.length) out.push(sv ? '  Det är de orange och röda ställena i bilden; kontrollera dem innan delen används.' : '  These are the orange and red places in the picture; check them before using the part.');
+  if (out.length) out.push(sv ? '  Det är de orange och röda ställena i bilden. De är inte mått som jag kan ändra: rätta dem i ett CAD-program innan delen används.' : '  These are the orange and red places in the picture. They are not sizes that I can change: correct them in a CAD program before using the part.');
   return out;
 }
+
+// The build's own words for what it left out (oak_levels.py, oak_features.py), in Swedish; a line this does not
+// know stays as it is.
+const SVW = [
+  [/^(\d+) openings from the side not cut$/, '$1 öppningar från sidan är inte utskurna'],
+  [/^(\d+) sloping or curved faces drawn flat$/, '$1 lutande eller krökta ytor är ritade plana'],
+  [/^(\d+) small steps or patches joined to the face beside them$/, '$1 små steg eller fläckar är sammanslagna med ytan bredvid'],
+  [/^faces that bend by up to ([\d.]+) mm in the scan drawn flat$/, 'ytor som böjer sig upp till $1 mm i skanningen är ritade plana'],
+  [/^(\d+) outline pieces follow the scan instead of clean lines and arcs$/, '$1 konturbitar följer skanningen i stället för rena linjer och bågar'],
+  [/^pressed-in lettering or marks \(([\d.]+) mm2\)$/, 'präglad text eller märken ($1 mm²)'],
+  [/^rounds where faces meet walls drawn as sharp corners \(about ([\d.]+) mm2 seen from above and below\)$/, 'rundningar där ytor möter väggar är ritade som skarpa hörn (cirka $1 mm² sett uppifrån och nerifrån)'],
+  [/^(\d+) ribs, bosses or sloping faces could not be joined and are missing$/, '$1 ribbor, klackar eller lutande ytor kunde inte fogas in och saknas'],
+  [/^(\d+) rounded or chamfered edges?$/, '$1 rundade eller fasade kanter'],
+  [/^the rounded and chamfered edges$/, 'de rundade och fasade kanterna'],
+  [/^sloping, curved and free-form faces$/, 'lutande, krökta och friformade ytor'],
+  [/^wider hole ends, rooms under a lip and ball-shaped bosses$/, 'vidare håländar, utrymmen under en kant och klotformade klackar'],
+  [/^the small cut beyond the foot of a sloping face$/, 'det lilla snittet bortom foten av en lutande yta'],
+  [/^named sizes for the other sides \(they are written as cuts with plain numbers\)$/, 'namngivna mått för de andra sidorna (de är skrivna som snitt med rena tal)'],
+];
+const inSwedish = s => { for (const [re, to] of SVW) if (re.test(s)) return s.replace(re, to); return s; };
 
 function say(b, { sv = false, places: withPlaces = true } = {}) {
   if (!b || !b.step || !(b.method === 'levels' || b.method === 'skin')) return null;
@@ -57,21 +77,35 @@ function say(b, { sv = false, places: withPlaces = true } = {}) {
   if (sharp.length) L.push(t(`- Rounded in the scan, left sharp here (measured, to add afterwards): ${sharp.map(r => `r ${r.r} mm on ${r.edges} ${r.inside ? 'inside' : 'outside'} edge${r.edges > 1 ? 's' : ''}`).join(', ')}.`,
     `- Rundat i skanningen, skarpt här (mätt, att lägga till efteråt): ${sharp.map(r => `r ${r.r} mm på ${r.edges} ${r.inside ? (r.edges > 1 ? 'inre kanter' : 'inre kant') : (r.edges > 1 ? 'yttre kanter' : 'yttre kant')}`).join(', ')}.`));
   if ((k.drafts || []).length) L.push(t(`- Walls with a draft: ${k.drafts.map(d => `${d.deg}° on ${d.walls}`).join(', ')}.`, `- Väggar med släppning: ${k.drafts.map(d => `${d.deg}° på ${d.walls}`).join(', ')}.`));
-  // What the build simplified or could not make, in the build's own (English) words.
+  // What the finished part was given from the scan's own shape afterwards (they are no named sizes).
+  const made = [k.wide_ends ? t(`${k.wide_ends} wider hole end${k.wide_ends > 1 ? 's' : ''}`, `${k.wide_ends} ${k.wide_ends > 1 ? 'vidare håländar' : 'vidare hålände'}`) : '', k.lip_rooms ? t(`${k.lip_rooms} room${k.lip_rooms > 1 ? 's' : ''} under a lip`, `${k.lip_rooms} utrymme${k.lip_rooms > 1 ? 'n' : ''} under en kant`) : '', k.ball_bosses ? t(`${k.ball_bosses} ball-shaped boss${k.ball_bosses > 1 ? 'es' : ''}`, `${k.ball_bosses} ${k.ball_bosses > 1 ? 'klotformade klackar' : 'klotformad klack'}`) : ''].filter(Boolean);
+  if (made.length) L.push(t(`- Cut in afterwards, as the scan shows them: ${made.join(', ')}.`, `- Utskuret efteråt, som skanningen visar dem: ${made.join(', ')}.`));
+  // What the build simplified or could not make, in the build's own words (Swedish for the ones this file knows).
   const lo = (k.left_out || []).filter(x => !/ rounded (inside|outside) edges of r /.test(x));
-  if (lo.length) L.push(t(`- Simplified or left out: ${lo.join('; ')}.`, `- Förenklat eller utelämnat (med byggets egna ord): ${lo.join('; ')}.`));
+  if (lo.length) L.push(t(`- Simplified or left out: ${lo.join('; ')}.`, `- Förenklat eller utelämnat: ${lo.map(inSwedish).join('; ')}.`));
   const w = [[0.1, sc.w01], [0.3, sc.w03], [0.5, sc.w05]].filter(x => pc(x[1]) !== null);
   if (w.length) L.push(t(`- Against the scan: ${w.map(([d, v]) => `${pc(v)} % within ${d} mm`).join(', ')}.`, `- Mot skanningen: ${w.map(([d, v]) => `${pc(v)} % inom ${d} mm`).join(', ')}.`));
   if (withPlaces && b.compare && b.compare.text) L.push(...places(b.compare.text, sv));
   // Where to go on from here: the named sizes, the features, the other versions. Said once, for the user.
   const end = [], names = b.names || [];
-  if (b.design && names.length) end.push(t(`Its sizes have names (${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}): tell me which one to change and I build the part again. They are saved in ${b.design}.`, `Måtten har namn (${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}): säg vilket som ska ändras så bygger jag delen igen. De är sparade i ${b.design}.`));
+  if (b.design && names.length) end.push(t(`Its sizes have names (${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}): tell me which size to change and I build the part again. They are saved in ${b.design}.`, `Måtten har namn (${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}): säg vilket mått som ska ändras så bygger jag delen igen. De är sparade i ${b.design}.`));
   const f = k.features;
-  if (f) end.push(t(`The same part as ${f.features} features with ${f.sizes} named sizes for SolidCraft is in ${f.file} (\`solidcraft-cli run\` on that file with \`--save part.sc\`).${f.left_out.length ? ` Not in it: ${f.left_out.join(', ')}.` : ''}`, `Samma del som ${f.features} former med ${f.sizes} namngivna mått för SolidCraft finns i ${f.file} (\`solidcraft-cli run\` på den filen med \`--save part.sc\`).${f.left_out.length ? ` Inte med där: ${f.left_out.join(', ')}.` : ''}`));
+  if (f) end.push(t(`The same part as ${f.features} features with ${f.sizes} named sizes for SolidCraft is in ${f.file} (\`solidcraft-cli run\` on that file with \`--save part.sc\`).${f.left_out.length ? ` Not in it: ${f.left_out.join(', ')}.` : ''}`, `Samma del som ${f.features} former med ${f.sizes} namngivna mått för SolidCraft finns i ${f.file} (\`solidcraft-cli run\` på den filen med \`--save part.sc\`).${f.left_out.length ? ` Inte med där: ${f.left_out.map(inSwedish).join(', ')}.` : ''}`));
   const o = b.other || b.pieces && { kind: 'pieces', ...b.pieces };
   if (o && (o.design || o.step)) { const file = o.kind === 'skin' ? o.step : o.design || o.step, p = typeof o.w05 === 'number' ? Math.round(o.w05) : null;
     end.push(t(`Also saved: ${o.kind === 'skin' ? 'a smooth skin over the scan' : 'the version built from pieces'}${p !== null ? ` (${p} % within 0.5 mm)` : ''}, ${file}.`, `Också sparad: ${o.kind === 'skin' ? 'ett slätt skal över skanningen' : 'versionen byggd av bitar'}${p !== null ? ` (${p} % inom 0.5 mm)` : ''}, ${file}.`)); }
   if (b.clean) end.push(t(`Also saved: a clean version of flat faces and cylinders only (${b.clean.faces} faces, ${Math.round(b.clean.w05)} % within 0.5 mm, sizes named), ${b.clean.design || b.clean.step}.`, `Också sparad: en ren version med bara plana ytor och cylindrar (${b.clean.faces} ytor, ${Math.round(b.clean.w05)} % inom 0.5 mm, namngivna mått), ${b.clean.design || b.clean.step}.`));
   return L.join('\n') + (end.length ? `\n\n*${end.join(' ')}*` : '');
 }
-module.exports = { say, places, mm };
+// A part made later in the chat (last: its comparison's score, with the compared file as model) that is clearly
+// further from the scan than Oakbloom's own build (built: { step, w03 }): the line the app adds to that answer.
+function worse(last, built, sv) {
+  const stem = f => String(f || '').replace(/^.*[\\/]/, '').replace(/\.\w+$/, '').toLowerCase();
+  if (!last || typeof last.w03 !== 'number' || !built || !built.step || typeof built.w03 !== 'number') return '';
+  if (stem(last.model) === stem(built.step) || last.w03 >= built.w03 - 5) return '';
+  const now = Math.round(last.w03), was = Math.round(built.w03);
+  return sv
+    ? `\n\n*Oakbloom: delen som gjordes i det här svaret ligger längre från skanningen än det första bygget (${now} % mot ${was} % inom 0.3 mm), så ändringen har inte lyckats. Det första bygget är orört: ${built.step}.*`
+    : `\n\n*Oakbloom: the part made in this answer is further from the scan than the first build (${now} % against ${was} % within 0.3 mm), so the change has not worked. The first build is untouched: ${built.step}.*`;
+}
+module.exports = { say, places, mm, worse, inSwedish };
