@@ -184,9 +184,29 @@ function onlySums(command) {
   };
   return walk(s);
 }
+// 2.203: "show me each of these files": Get-ChildItem of one folder's files, and for each its name and its text, nothing else. The files
+// are looked up here, now: each must be one that may be read.
+const EACH = /^\s*(?:Get-ChildItem|gci|ls|dir)((?:\s+(?:-File|-Path|-Filter|'[^'$`\u2018-\u201b]+'|"[^"$`\u201c-\u201e]+"|[\w.*\\:-]+))*)\s*\|\s*(?:Sort-Object(?:\s+Name)?\s*\|\s*)?(?:ForEach-Object|foreach|%)\s*\{([^{}]*)\}\s*;?\s*$/i;
+const ITS = String.raw`\$_\.(?:Name|BaseName|FullName|Length|LastWriteTime|Extension)`;
+const SHOWN = new RegExp(String.raw`^\s*(?:(?:Write-Output\s+|Write-Host\s+)?(?:"(?:[^"$\x60\u201c-\u201e]|\$_(?![\w.:])|\$\(${ITS}\))*"|'[^'\u2018-\u201b]*'|${ITS})|(?:Get-Content|cat|gc|type)(?:\s+(?:-Raw|-Path|-LiteralPath|-Encoding\s+\w+|-TotalCount\s+\d+|\$_(?:\.FullName)?|\$_\.Name|"\$\(\$_\.FullName\)")(?![\w.]))+)\s*$`, 'i');
+function showsEach(command, cwd) {
+  const m = EACH.exec(String(command || '')); if (!m || /[\u2018-\u201e]/.test(command)) return false;
+  const said = m[2].split(/[;\n]/).filter(x => x.trim()); if (!said.length || !said.every(x => SHOWN.test(x))) return false;
+  const words = (m[1].match(/'[^']+'|"[^"]+"|\S+/g) || []).map(w => w.replace(/^(['"])(.*)\1$/, '$2')); let at = null, filter = null;
+  for (let i = 0; i < words.length; i++) {
+    if (/^-file$/i.test(words[i])) continue; if (/^-filter$/i.test(words[i])) { if (filter !== null) return false; filter = words[++i] || ''; continue; } if (/^-path$/i.test(words[i])) i++;
+    if (at !== null || !words[i] || /^-/.test(words[i])) return false; at = words[i];
+  }
+  at = at === null ? '.' : at;
+  if (/[*?]/.test(at)) { if (filter !== null) return false; const k = at.lastIndexOf('\\'); filter = at.slice(k + 1); at = k < 0 ? '.' : at.slice(0, k + 1); }
+  if (/[*?[\]]/.test(at) || (filter !== null && !/^[\w .*-]+$/.test(filter)) || !mayRead(at, cwd)) return false;
+  const like = filter === null ? /./ : new RegExp(`^${filter.replace(/[.]/g, '\\.').replace(/\*/g, '.*')}$`, 'i'), dir = path.resolve(cwd, at);
+  let names; try { names = fs.readdirSync(dir); } catch { return false; }
+  return names.length <= 2000 && names.filter(n => like.test(n)).every(n => mayRead(path.join(dir, n), cwd));
+}
 // Does this command only look? cwd: the folder it runs in.
 function onlyLooks(command, cwd = os.homedir()) {
-  if (onlySums(command)) return true;
+  if (onlySums(command) || (!/^[\\/]{2}/.test(cwd) && showsEach(command, cwd))) return true;
   const cmds = split(command);
   if (!cmds || !cmds.length || /^[\\/]{2}/.test(cwd)) return false;
   let at = cwd;

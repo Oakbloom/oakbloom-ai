@@ -28,6 +28,11 @@ const cmd = (command, o = {}) => run('run_command', { command, ...(o.args || {})
   x = await cmd("'a' * 1000", { yes: true }); assert(x.r.output.replace(/\s/g, '').length === 1000, 'nothing is cut');
   x = await cmd('$env:OAK_CMD; $env:OAK_TOKEN; Get-ChildItem Env:OAK*', { yes: true }); assert(/no output/.test(x.r.text), x.r.text);
   x = await cmd('Read-Host x', { yes: true }); assert(!x.r.ok, 'nobody can type: ' + x.r.text);
+  // 2.203: a program that writes to its error stream and went well; one that did not; and a failed cmdlet beside it
+  const err = c => `& '${process.execPath}' -e "console.error('two tests OK'); process.exit(${c})" 2>&1`;
+  x = await cmd(err(0), { yes: true }); assert(x.r.ok && /two tests OK/.test(x.r.output) && !/NativeCommandError|CategoryInfo/.test(x.r.output), x.r.text);
+  x = await cmd(err(3), { yes: true }); assert.strictEqual(x.r.summary, 'exit code 3', x.r.text);
+  x = await cmd(`${err(0)}; Get-Item C:\\not-there-203`, { yes: true }); assert(!x.r.ok && /not-there-203/.test(x.r.output), x.r.text);
   console.log('ok: exit codes, errors, letters, the folder');
   let t = Date.now(); x = await cmd("Start-Process ping -ArgumentList '-n 47 127.0.0.1' -NoNewWindow -Wait", { yes: true, args: { timeout_seconds: 4 } }); assert(/time limit/.test(x.r.text) && Date.now() - t < 15000, x.r.text);
   assert(!/ping\.exe/i.test(execFileSync('tasklist', { encoding: 'utf8' })), 'nothing left');
