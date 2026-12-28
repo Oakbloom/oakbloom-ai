@@ -2,6 +2,8 @@
 # own, so Oakbloom's come from here, where everyone can read how they were made.
 #   A branch that changes this file: builds both packs and puts them in a draft release, music-program-<commit>, which only the
 #   repository's own people see. The SHA-256 and size of each go into app/core/lib/music.js.
+#   While a release already holds the two packs that music.js names, nothing is built: a branch that gets this file by a merge must not
+#   replace them. For a new build of the same commit, delete the draft first.
 #   main: publishes that draft as a pre-release, if its packs have the SHA-256 that music.js names. Setup downloads from it.
 name: Music program
 
@@ -17,8 +19,32 @@ permissions:
   contents: read
 
 jobs:
-  linux:
+  look:
     if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # a draft release is not shown to less
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look for the packs that music.js names
+        id: look
+        shell: bash
+        run: |
+          tag="music-program-${COMMIT:0:7}"
+          sums=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .assets[] | .digest | ltrimstr(\"sha256:\")")
+          named=0
+          for sum in $sums; do if grep -q "$sum" app/core/lib/music.js; then named=$((named + 1)); fi; done
+          if [ "$named" = 2 ]; then echo "$tag holds both packs: kept, nothing to build."; build=no; else echo "$named of 2 packs found: building."; build=yes; fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: look
+    if: needs.look.outputs.build == 'yes'
     runs-on: ubuntu-24.04
     steps:
       - name: Get the source
@@ -48,7 +74,8 @@ jobs:
           retention-days: 5
 
   windows:
-    if: github.ref != 'refs/heads/main'
+    needs: look
+    if: needs.look.outputs.build == 'yes'
     runs-on: windows-2022
     env:
       VULKAN: 1.4.313.2
