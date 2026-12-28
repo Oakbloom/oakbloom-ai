@@ -41,6 +41,12 @@ jobs:
           node-version: 22
       - name: Oakbloom's own programs may use the fast cores
         run: node test-setup/fullspeed_windows_test.js
+      - name: Where Windows refuses that helper, Oakbloom goes on without it
+        shell: powershell
+        run: |
+          [Environment]::SetEnvironmentVariable('__PSLockdownPolicy', '4', 'Machine')
+          try { node test-setup/fullspeed_windows_test.js refused; $code = $LASTEXITCODE } finally { [Environment]::SetEnvironmentVariable('__PSLockdownPolicy', $null, 'Machine') }
+          exit $code
       - name: The updater starts the new version once, or goes back
         shell: powershell
         run: .\test-setup\update_windows_test.ps1

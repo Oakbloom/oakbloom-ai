@@ -17,6 +17,12 @@ public static class OakSpeed {
     [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint id);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr h, ref Entry e);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref Entry e);
+    [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long born, out long ended, out long kernel, out long user);
+    // When a program started; 0: it cannot be asked.
+    static long Born(uint id) {
+        IntPtr h = OpenProcess(0x1000, false, id); if (h == IntPtr.Zero) return 0;                   // PROCESS_QUERY_LIMITED_INFORMATION
+        long b, x, y, z; bool ok = GetProcessTimes(h, out b, out x, out y, out z); CloseHandle(h); return ok ? b : 0;
+    }
     static void Free(uint id) {
         IntPtr h = OpenProcess(0x0200, false, id); if (h == IntPtr.Zero) return;                     // PROCESS_SET_INFORMATION
         State s = new State { Version = 1, ControlMask = 1, StateMask = 0 }; SetProcessInformation(h, 4, ref s, 12); CloseHandle(h);
@@ -35,7 +41,9 @@ public static class OakSpeed {
         while (todo.Count > 0) {
             uint id = todo.Dequeue(); if (id == 0 || !now.Add(id)) continue;
             if (done.Add(id)) Free(id);
-            List<uint> l; if (kids.TryGetValue(id, out l)) foreach (uint k in l) todo.Enqueue(k);
+            // Windows uses numbers again and keeps a dead parent's: what is older than its "parent" is a stranger.
+            List<uint> l; if (!kids.TryGetValue(id, out l)) continue; long mine = Born(id);
+            foreach (uint k in l) { long b = Born(k); if (mine != 0 && b >= mine) todo.Enqueue(k); }
         }
         done.IntersectWith(now); return true;                                                         // a number can be used again
     }

@@ -1,18 +1,18 @@
-// 2.41 unit test: the add-on steps for FreeCAD and Blender (real catalog entries, fake PyPI on 127.0.0.1:9940,
+// 2.41 unit test: the add-on steps for FreeCAD and Blender (real catalog entries, fake PyPI on 127.0.0.1:19941,
 // fake uvx/blender programs).  node t41_addons_unit.js
 const fs = require('fs'), path = require('path'), assert = require('assert'), crypto = require('crypto'), { execFileSync } = require('child_process');
 const T = '/tmp/t41'; fs.rmSync(T, { recursive: true, force: true }); fs.mkdirSync(T + '/bin', { recursive: true });
-process.env.OAK_TEST_TOOL_SOURCES = 'http://127.0.0.1:9940';
+process.env.OAK_TEST_TOOL_SOURCES = 'http://127.0.0.1:19941';
 process.env.OAK_TEST_APPDATA = T + '/appdata';
 const SRV = T + '/srv'; fs.mkdirSync(SRV);
-const server = require('http').createServer((q, r) => { const f = path.join(SRV, decodeURIComponent(q.url.split('?')[0])); if (fs.existsSync(f) && fs.statSync(f).isFile()) r.end(fs.readFileSync(f)); else { r.writeHead(404); r.end(); } }).listen(9940, '127.0.0.1');
+const server = require('http').createServer((q, r) => { const f = path.join(SRV, decodeURIComponent(q.url.split('?')[0])); if (fs.existsSync(f) && fs.statSync(f).isFile()) r.end(fs.readFileSync(f)); else { r.writeHead(404); r.end(); } }).listen(19941, '127.0.0.1');
 const put = (p, j) => { fs.mkdirSync(path.dirname(path.join(SRV, p)), { recursive: true }); fs.writeFileSync(path.join(SRV, p), JSON.stringify(j)); };
 // The FreeCAD source package with its add-on folder.
 const src = T + '/src/freecad_mcp-0.1.34/addon/FreeCADMCP'; fs.mkdirSync(src, { recursive: true });
 fs.writeFileSync(src + '/InitGui.py', '# add-on\n'); fs.writeFileSync(src + '/Init.py', '');
 execFileSync('tar', ['-czf', SRV + '/fc.tgz', '-C', T + '/src', 'freecad_mcp-0.1.34']);
 const sum = crypto.createHash('sha256').update(fs.readFileSync(SRV + '/fc.tgz')).digest('hex');
-const pyfile = sha => ({ info: { version: '0.1.34' }, urls: [{ filename: 'freecad_mcp-0.1.34.tar.gz', url: 'http://127.0.0.1:9940/fc.tgz', size: fs.statSync(SRV + '/fc.tgz').size, digests: { sha256: sha } }] });
+const pyfile = sha => ({ info: { version: '0.1.34' }, urls: [{ filename: 'freecad_mcp-0.1.34.tar.gz', url: 'http://127.0.0.1:19941/fc.tgz', size: fs.statSync(SRV + '/fc.tgz').size, digests: { sha256: sha } }] });
 put('pypi/pypi/freecad-mcp/json', { info: { version: '0.1.34' }, urls: [] });
 put('pypi/pypi/freecad-mcp/0.1.34/json', pyfile(sum));
 put('pypi/pypi/mcp-for-blender/json', { info: { version: '2.6.4' }, urls: [] });

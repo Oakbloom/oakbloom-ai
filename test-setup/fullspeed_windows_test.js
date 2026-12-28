@@ -5,7 +5,14 @@ const assert = require('node:assert'), { spawn, execFileSync } = require('node:c
 const states = ids => Object.fromEntries(execFileSync('powershell.exe', ['-NoProfile', '-Command', `Add-Type -Namespace Oak -Name P -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct T { public uint V, C, S; } [DllImport("kernel32.dll")] public static extern bool GetProcessInformation(IntPtr h, int c, ref T t, int n);'
 foreach ($i in ${ids.join(',')}) { $t = New-Object Oak.P+T; $t.V = 1; $p = Get-Process -Id $i -ErrorAction SilentlyContinue; $ok = $p -and [Oak.P]::GetProcessInformation($p.Handle, 4, [ref]$t, 12); "$i $ok $($t.C)/$($t.S)" }`], { encoding: 'utf8' }).trim().split(/\r?\n/).map(l => [l.split(' ')[0], l.split(' ').slice(1).join(' ')]));
 if (process.argv[2] === 'show') { console.log('full speed asked for (1/0 = yes):', states([process.argv[3]])); process.exit(0); }
-if (process.argv[2] === 'core') {                                        // stands in for the Core
+if (process.argv[2] === 'refused') {                                     // strict rules (Constrained Language): one line in the log, and no more tries
+  const platform = require('../app/core/lib/platform'), said = [], log = console.log; console.log = l => said.push(l);
+  platform.fullSpeed(); let n = 0; const wait = setInterval(() => {
+    if (!said.length && ++n < 120) return;
+    clearInterval(wait); for (let i = 0; i < 3; i++) platform.fullSpeed(); console.log = log; console.log(said);
+    setTimeout(() => { assert.strictEqual(said.length, 1); assert.ok(/fullspeed\.ps1 ended/.test(said[0])); console.log('REFUSED HELPER PASSED'); process.exit(0); }, 5000);
+  }, 500);
+} else if (process.argv[2] === 'core') {                                        // stands in for the Core
   const platform = require('../app/core/lib/platform'), kid = () => spawn(process.execPath, ['-e', 'const c = require("child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1e3)"]); process.stdout.write(c.pid + "\\n"); setInterval(() => {}, 1e3)'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
   const ids = [process.pid], one = () => new Promise(ok => { const c = kid(); ids.push(c.pid); c.stdout.once('data', d => { ids.push(Number(String(d))); ok(); }); });
   (async () => { await one(); platform.fullSpeed(); await new Promise(r => setTimeout(r, 8000)); await one(); platform.fullSpeed(); await new Promise(r => setTimeout(r, 4000)); console.log(JSON.stringify(ids)); setInterval(() => {}, 1e3); })();
