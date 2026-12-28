@@ -54,7 +54,7 @@ function loaded() {
     } catch (e) { if (!r.headersSent) r.writeHead(502, { 'Content-Type': 'application/json' }); r.end(JSON.stringify({ error: { message: `the engine did not answer: ${e.message}` } })); }
   }).listen(PORT, '127.0.0.1');
   let ending = false;
-  const end = async why => { if (ending) return; ending = true; say(`ending: ${why}`); server.close(); if (arc) await arc.quit().catch(() => {}); llama.kill(); setTimeout(() => { say('the card is free'); process.exit(0); }, 3000); };
+  const end = async why => { if (ending) return; ending = true; say(`ending: ${why}`); server.close(); if (arc) { await arc.quit().catch(() => {}); await arc.stop('the round is over').catch(e => say(e.message)); } llama.kill(); setTimeout(() => { say('the card is free'); process.exit(0); }, 3000); };
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => end(s));
   llama.on('exit', c => end(`llama.cpp ended (${c})`));
   setInterval(() => { if (fs.existsSync(path.join(FOLDER, 'stop'))) end('asked to'); }, 1000);
