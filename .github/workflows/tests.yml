@@ -203,6 +203,7 @@ jobs:
           node test-setup/t205_scan_say_unit.js
           node test-setup/t205_outline_sizes_unit.js
           node test-setup/t205_round_foot_unit.js
+          node test-setup/t205_turn_mid_unit.js
           python3 -B test-setup/t204_speed_test.py
           node test-setup/t169_side_walls_unit.js
           node test-setup/t100_cadquery_offer_unit.js

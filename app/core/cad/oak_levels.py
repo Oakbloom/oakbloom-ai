@@ -1961,7 +1961,7 @@ def write_stl(path, tri, turn=None):
     with open(path, 'wb') as f:
         head = b'Oakbloom levels'.ljust(80, b' ')
         if turn is not None and not np.allclose(np.asarray(turn, float), np.eye(3), atol=1e-12):
-            head = b'OAKTURN1' + struct.pack('<9d', *np.asarray(turn, float).ravel())
+            head = (b'OAKTURN1' if 'turnmid' in os.environ.get('OAK_OFF', '') else b'OAKTURN2') + struct.pack('<9d', *np.asarray(turn, float).ravel())   # (2: the turn is about the middle of the part's box)
         f.write(head + struct.pack('<I', len(tri)) + rows.tobytes())
 
 
@@ -2519,9 +2519,26 @@ def no_crumbs(body, log=lambda s: None, limit=2.0, tries=160):
     return body
 
 
+def mid_shift(world, turn):
+    """2.203: the small turn the written part leaves out (turn: a point p of the caller's frame lies at D p) is a turn
+    about the file's origin, so a part lying far from it came out moved (0.06 degrees at 140 mm: 0.12 mm beside its
+    scan, though its walls were right). The part is moved so that the turn is one about the middle of its own box:
+    this is that move, for a part as it stands after the turn."""
+    if turn is None or np.allclose(np.asarray(turn, float), np.eye(3), atol=1e-12) or 'turnmid' in os.environ.get('OAK_OFF', ''):
+        return np.zeros(3)
+    bb = world.BoundingBox()
+    c0 = np.array([0.5 * (bb.xmin + bb.xmax), 0.5 * (bb.ymin + bb.ymax), 0.5 * (bb.zmin + bb.zmax)])
+    return (np.asarray(turn, float).T - np.eye(3)) @ c0
+
+
 def export(body, R, step, stl, turn=None):
     """Back into the frame the caller gave, and onto disk."""
-    return rewrite(_to_frame(body, R), step, stl, turn)
+    import cadquery as cq
+    world = _to_frame(body, R)
+    sh = mid_shift(world, turn)
+    if float(np.abs(sh).max()) > 1e-9:
+        world = world.translate(cq.Vector(*sh.tolist()))
+    return rewrite(world, step, stl, turn)
 
 
 def rewrite(world, step, stl, turn=None):
@@ -7404,6 +7421,7 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
             'drawn_as_cells': rec['raw_chains'], 'regions_merged': rec['regions_merged'], **structure(world)}
     if not np.allclose(Dturn, np.eye(3), atol=1e-12):
         info['file_turn'] = Dturn.tolist()
+        info['file_shift'] = mid_shift(world, Dturn).tolist()
     if left:
         info['side_holes_left_out'] = left
     # what was simplified or left out, in plain words (the honest list that goes with the part)
@@ -9966,14 +9984,17 @@ def _file_axes(R, t0=0.0):
     return Rz @ P, P.T @ R2
 
 
-def _file_frame(frame, turn):
-    """The frame in which the scan lies where the written part does (the caller's frame, and the small turn left out)."""
+def _file_frame(frame, turn, shift=None):
+    """The frame in which the scan lies where the written part does (the caller's frame, the small turn left out, and
+    the move that makes it a turn about the part's middle: a point p lies at axes (p - centre))."""
     if turn is None or np.allclose(np.asarray(turn, float), np.eye(3), atol=1e-12):
         return frame
     D = np.asarray(turn, float)
-    if not frame:
-        return {'axes': D.tolist(), 'centre': [0.0, 0.0, 0.0]}
-    return dict(frame, axes=(D @ np.asarray(frame['axes'], float)).tolist())
+    A = D @ np.asarray(frame['axes'], float) if frame else D
+    c = np.asarray(frame['centre'], float) if frame else np.zeros(3)
+    if shift is not None:
+        c = c - A.T @ np.asarray(shift, float)
+    return dict(frame or {}, axes=A.tolist(), centre=c.tolist())
 
 
 def _capped(scan, path, log=lambda s: None):
@@ -10243,7 +10264,7 @@ def _with_hollows(fn, scan, step, stl, frame, log, design):
             return r
         try:
             world = cq.importers.importStep(step).val()
-            hs = _find_hollows(world, src, _file_frame(frame, r.get('file_turn')), log)
+            hs = _find_hollows(world, src, _file_frame(frame, r.get('file_turn'), r.get('file_shift')), log)
         except Exception as e:
             log(f'free-form hollows not looked for ({str(e)[:80]})')
             hs = []
@@ -10251,10 +10272,10 @@ def _with_hollows(fn, scan, step, stl, frame, log, design):
             return r
         alt = lambda f: own('plain', f) if f else f
         free = [h for h in hs if 'rect' not in h]
-        r2 = {'err': 'no free form'} if not free else fn(_filled(src, _file_frame(frame, r.get('file_turn')), hs, own('filled', name)), alt(step), alt(stl), frame, log, alt(design))
+        r2 = {'err': 'no free form'} if not free else fn(_filled(src, _file_frame(frame, r.get('file_turn'), r.get('file_shift')), hs, own('filled', name)), alt(step), alt(stl), frame, log, alt(design))
         if not r2.get('err') and r2.get('valid') and os.path.exists(alt(step)):
             w2 = cq.importers.importStep(alt(step)).val()
-            h2 = _find_hollows(w2, src, _file_frame(frame, r2.get('file_turn')), lambda s: None)
+            h2 = _find_hollows(w2, src, _file_frame(frame, r2.get('file_turn'), r2.get('file_shift')), lambda s: None)
             if [h for h in h2 if 'rect' not in h]:           # the plain part is the part: the hollows are cut into it
                 log(f"built again from the scan with its {len(free)} free-form hollow{'s' if len(free) > 1 else ''} filled flat: {r2.get('faces')} faces (with the hollow in the way: {r.get('faces')})")
                 world, hs, r2['seconds'] = w2, h2, round(float(r.get('seconds') or 0) + float(r2.get('seconds') or 0), 1)
