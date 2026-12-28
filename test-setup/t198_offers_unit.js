@@ -27,7 +27,7 @@ const BOX = 'make a box in SolidCraft, 10x10x50mm with two holes that intesrsect
   const about = (last, o = {}) => ({ said: last, last, offered: [], connected: [], cadOpen: true, ...o });
   assert.deepStrictEqual(await p.early(about(BOX)), { cad: 'SolidCraft' });
   assert(calls.every(c => /application\(\)| -C |^flatpak search/.test(c)), 'only the lists that are already here: ' + calls);
-  assert.strictEqual(await p.early(about(BOX, { cadOpen: false })), null, 'added, or offered before'); assert.strictEqual(await p.early(about(BOX, { connected: ['SolidCraft'] })), null, 'a connected program does it');
+  assert.strictEqual(await p.early(about(BOX, { cadOpen: false })), null, 'added, or offered before'); assert.deepStrictEqual(await p.cad(about(BOX, { cadOpen: false, cadReady: true })), { cad: 'SolidCraft' }, 'CadQuery is there: switched on for the job'); assert.strictEqual(await p.early(about(BOX, { connected: ['SolidCraft'] })), null, 'a connected program does it');
   assert.strictEqual((await p.early(about('make a box in freecad'))).install.command, 'sudo dnf install -y freecad', 'one the system has is installed instead');
   assert.deepStrictEqual(await p.early(about('make a box with cadquery')), { cad: '' }); assert.deepStrictEqual(await p.early(about('install CadQuery')), { cad: '' });
   let r = await p.early(about(HELP, { said: BOX + '\n' + HELP })); assert(r.install.turnOn && r.install.name === 'SolidCraft' && !r.install.command && !r.install.installed); assert.deepStrictEqual(r.install.keys, ['solidcraft']);

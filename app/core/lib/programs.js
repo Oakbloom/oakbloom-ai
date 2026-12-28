@@ -136,12 +136,13 @@ function make({ win = platform.WIN, exec = run, has = onPath, dirs = null, log =
     return card(p, [...wants.keys()].filter(k => norm(p.name + ' ' + p.command + ' ' + p.start).includes(k)));
   }
   // 2.198: a part wanted in a CAD program that is not here. { cad: its name, '' when they asked for CadQuery itself }, or a card for a program
-  // the system's lists do have (FreeCAD), or null. about.cadOpen: CadQuery can be added and was not offered in this chat before.
+  // the system's lists do have (FreeCAD), or null. about.cadOpen: CadQuery can be added and was not
+  // offered in this chat before, or it is there already (cadReady).
   async function cad(about = {}, text = about.last) {
     const k = cadWish(text); if (!k || !wished({ ...about, last: text }).has(k)) return null;
     if (k === 'cadquery') return about.cadOpen ? { cad: '' } : null;
     const p = has(k) ? null : await look(new Map([[k, CAD.get(k)]]), true);
-    return p ? card(p, [k]) : about.cadOpen && !has(k) ? { cad: CAD.get(k) } : null;
+    return p ? card(p, [k]) : (about.cadOpen || about.cadReady) && !has(k) ? { cad: CAD.get(k) } : null;
   }
   async function installing(wants, { said = '', worked = false, cadOpen = false } = {}) {
     const [k, t] = [...wants][0]; if (k === 'cadquery') return cadOpen ? { cad: '' } : null;

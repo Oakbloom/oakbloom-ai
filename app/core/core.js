@@ -114,6 +114,7 @@ const { CAD, norm } = require('./lib/appnames');
 const programs = require('./lib/programs').make({ log: t => console.log(t) });
 const regCatalog = () => toolboxLib.CATALOG.concat(process.env.OAK_TEST_TOOLS ? require(path.resolve(process.env.OAK_TEST_TOOLS)) : []);
 const addedUnchecked = () => new Set((readSettings().connectors || []).map(c => c.unchecked).filter(Boolean));
+const cadReady = () => (readSettings().connectors || []).some(c => c && c.enabled !== false && toolOf(c) === 'cadquery');
 function suggestTools(chat = null) {
   const added = addedTools();
   // 2.46: a program that is already connected (also one set up by hand, not from the list) is never suggested again.
@@ -134,7 +135,10 @@ function suggestTools(chat = null) {
     async execute(n, a) {
       if (n === 'find_tool') {
         const p = chat && await programs.offer(a && a.query, chat()); if (p) return p;         // 2.182: a program for the computer itself
-        if (chat && cadOpen() && CAD.has(norm(a && a.query))) { const c = await cadCard(await programs.cad({ ...chat(), cadOpen: true })); if (c) return c; }
+        if (chat && (cadOpen() || cadReady()) && CAD.has(norm(a && a.query))) {
+          const p = await programs.cad({ ...chat(), cadOpen: true }), c = p && p.cad !== undefined && cadReady() ? { ok: true, summary: 'not on this computer', text: `${p.cad || 'It'} was not found on the user's computer, and you cannot work in it. Make the part with CadQuery, which you have, and say so: its STEP file opens in ${p.cad || 'other CAD programs'}.` } : await cadCard(p);
+          if (c) return c;
+        }
         let list; try { list = await registry.search(a && a.query, regCatalog()); } catch (e) { return { ok: false, summary: e.message, text: `Error: ${e.message}.` }; }
         if (!list.length) return { ok: true, summary: 'nothing found', text: 'The MCP Registry has no tool for that.' };
         const have = addedUnchecked();
@@ -941,9 +945,17 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const memFull = require('./lib/llama').memoryFull();
     if (memFull) emit({ type: 'status', text: `The computer's memory is almost full (${memFull}). Close other programs, or this answer will be very slow…` });
     const hasPart = cadChat(chatId);
+    // 2.182: what the user wrote and which programs they were already offered here (lib/programs.js).
+    const aboutPrograms = () => { const all = store.messages(chatId), mine = all.filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || ''));
+      return { said: mine.join('\n'), last: mine[mine.length - 1] || '', connected: (readSettings().connectors || []).filter(c => c && c.enabled !== false).map(c => String(c.name || '')),
+        worked: all.some(m => m.role === 'tool' && m.data && /^run_/.test(m.data.name || '')), cadShown: all.some(m => m.role === 'tool' && m.data && m.data.suggest && m.data.suggest.id === 'cadquery'),
+        offered: all.flatMap(m => (m.role === 'tool' && m.data && m.data.install && m.data.install.keys) || []) }; };
+    // 2.198: a part wanted in a CAD program that is not here, and CadQuery is: it is switched on for the job (a small model offered to add
+    // an unchecked SolidCraft tool instead).
+    const cadHere = !here && !hasPart && cadReady() && ((await programs.cad({ ...aboutPrograms(), cadReady: true }).catch(() => null)) || {}).cad !== undefined;
     const conns = await connectors.forChat(chatId, emit, {
       title: (store.getChat(chatId) || {}).title || '',
-      uses: c => hasPart && !here && !!(catalogOf(c) || {}).parts, what: c => (catalogOf(c) || {}).short || '',
+      uses: c => (hasPart && !here && !!(catalogOf(c) || {}).parts) || (cadHere && toolOf(c) === 'cadquery'), what: c => (catalogOf(c) || {}).short || '',
       // 2.101: a program the user named in this chat is switched on at once and does the job; and how much of this
       // model's room one program's tools may take before they are found by name instead of all being listed.
       said: store.messages(chatId).filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || '')).join('\n'),
@@ -989,11 +1001,6 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     // connected to. Unless the program asked for is the one Oakbloom's own build uses.
     const asked = conns && conns.askedFor ? conns.askedFor() : [];
     const ownOut = asked.length > 0 && !asked.some(n => /cadquery/i.test(n));
-    // 2.182: what the user wrote and which programs they were already offered here (lib/programs.js).
-    const aboutPrograms = () => { const all = store.messages(chatId), mine = all.filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || ''));
-      return { said: mine.join('\n'), last: mine[mine.length - 1] || '', connected: (readSettings().connectors || []).filter(c => c && c.enabled !== false).map(c => String(c.name || '')),
-        worked: all.some(m => m.role === 'tool' && m.data && /^run_/.test(m.data.name || '')), cadShown: all.some(m => m.role === 'tool' && m.data && m.data.suggest && m.data.suggest.id === 'cadquery'),
-        offered: all.flatMap(m => (m.role === 'tool' && m.data && m.data.install && m.data.install.keys) || []) }; };
     const suggest = here ? null : suggestTools(aboutPrograms);
     const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, missing: here ? null : (a, out) => programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
