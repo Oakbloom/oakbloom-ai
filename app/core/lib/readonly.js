@@ -141,7 +141,42 @@ OK.dnf = OK.dnf5 = a => {
   return /^(info|list|search|repoquery|provides|repolist|repoinfo|check-upgrade|check-update|updateinfo|advisory)$/.test(w[0] || '') || (/^(history|group|module|copr)$/.test(w[0] || '') && /^(list|info)$/.test(w[1] || ''));
 };
 
-const NAMES = new Set(['ls', 'stat', 'find', 'du', 'df', 'tree', 'readlink', 'realpath', 'basename', 'dirname', 'which', 'whereis', 'echo', 'printf', 'findmnt', 'rpm', 'dnf', 'dnf5', 'command', 'type']);
+// 2.203: git, asked what there is: status, log, diff and the like. A project's own settings can name programs that these start
+// (fsmonitor, filters, an external diff), so its .git/config may hold nothing but plain lines. The user's own ~/.gitconfig is theirs.
+const LOG = '-\\d+|-n\\d*|--max-count=\\d+|--oneline|--graph|--decorate(?:=\\w+)?|--all|--abbrev-commit|--no-merges|--merges|--follow|--reverse|--date=[\\w:-]+|--(?:since|until|after|before|author|grep)=.*|--(?:format|pretty)(?:=.*)?',
+  DIFF = '--stat|--shortstat|--numstat|--name-only|--name-status|--cached|--staged|--no-color|--color=never|--word-diff|-w|-b|-U\\d+|-p|--patch|--summary';
+const opts = (...x) => new RegExp(`^(?:${x.join('|')}|--)$`);
+const GIT = {
+  status: [opts('-s', '-b', '-sb', '-uno', '-uall', '--short', '--branch', '--long', '--porcelain(?:=v[12])?', '--untracked-files(?:=\\w+)?', '--ignored')], log: [opts(LOG, DIFF)], show: [opts(LOG, DIFF)], diff: [opts(DIFF)],
+  shortlog: [opts('-s', '-n', '-e', '-sn', '-sne', '--all'), 1], blame: [opts('-w', '-L\\d+,\\d+')], 'ls-files': [opts('-m', '-o', '-s', '--modified', '--others', '--cached', '--exclude-standard')],
+  'rev-parse': [opts('--show-toplevel', '--abbrev-ref', '--short', '--is-inside-work-tree', '--git-dir', '--verify')], describe: [opts('--tags', '--always', '--dirty', '--long')],
+  branch: [opts('--show-current', '--list', '-a', '-r', '-v', '-vv', '--all'), 0], remote: [opts('-v', '--verbose'), 0], tag: [opts('-l', '--list'), 0],        // 0: with a name they make something
+};
+const CONFIG = /^\s*(?:[#;].*|\[(?:core|user|init|(?:remote|branch) "[^"\\]*")\]|(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|symlinks|precomposeunicode|name|email|defaultbranch|url|fetch|pushurl|remote|merge|rebase|autocrlf|eol)\s*=.*)?$/i;
+// Projects inside the project (mode 160000 in the list git keeps) are looked into with settings of their own.
+function holdsProjects(git) {
+  let b; try { b = fs.readFileSync(path.join(git, 'index')); } catch { return false; }        // nothing added yet
+  if (b.toString('latin1', 0, 4) !== 'DIRC' || b.readUInt32BE(4) > 3) return true;            // not followed here
+  for (let n = b.readUInt32BE(8), at = 12; n > 0; n--) {
+    if ((b.readUInt32BE(at + 24) & 0o170000) === 0o160000) return true;
+    const name = at + 62 + (b.readUInt16BE(at + 60) & 0x4000 ? 2 : 0), end = b.indexOf(0, name); if (end < 0) return true;
+    at += (end - at + 8) & ~7;
+  }
+  return false;
+}
+function gitLooks(a, cwd) {
+  let at = cwd, i = 0;
+  for (; i < a.length && flag(a[i]); i++) { if (a[i].t === '--no-pager') continue; if (a[i].t !== '-C' || !a[i + 1] || a[i + 1].glob) return false; at = path.resolve(at, a[++i].t); }
+  const [sub, ...rest] = a.slice(i), g = sub && !sub.quoted && Object.prototype.hasOwnProperty.call(GIT, sub.t) && GIT[sub.t]; if (!g || !mayRead(at, at)) return false;
+  let top = at; while (!fs.existsSync(path.join(top, '.git'))) { if (top === path.dirname(top)) return false; top = path.dirname(top); }
+  try { if (!fs.lstatSync(path.join(top, '.git')).isDirectory() || !fs.readFileSync(path.join(top, '.git', 'config'), 'utf8').split('\n').every(l => CONFIG.test(l))) return false; } catch { return false; }
+  try { if (fs.existsSync(path.join(top, '.git', 'hooks', 'post-index-change')) || holdsProjects(path.join(top, '.git'))) return false; } catch { return false; }
+  // Words are names inside the project: git diff also compares two files from anywhere.
+  return rest.every(w => (flag(w) ? g[0].test(w.t) : g[1] !== 0 && !/^\/|(^|[/:])\.\.(\/|$)/.test(w.t) && !SECRET.test(w.t.replace(/^[^:]*:/, ''))));
+}
+OK.git = gitLooks;
+
+const NAMES = new Set(['ls', 'stat', 'find', 'du', 'df', 'tree', 'readlink', 'realpath', 'basename', 'dirname', 'which', 'whereis', 'echo', 'printf', 'findmnt', 'rpm', 'dnf', 'dnf5', 'command', 'type', 'git']);
 
 // "blender --version": a program of the system itself, asked only for its version.
 const NOT_ASKED = /^(reboot|poweroff|halt|shutdown|init|telinit|runlevel)$/;
