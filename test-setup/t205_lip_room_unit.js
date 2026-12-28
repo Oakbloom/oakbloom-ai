@@ -1,0 +1,52 @@
+// 2.203: a pocket that is wider below its rim (a lip round its opening). From above only the opening shows, so the
+// levels drew the pocket with the opening's size all the way down: its walls came out too thick and nothing said so.
+// oak_levels.lip_room reads the finished part against the scan: flat scan walls that stand inside the body, behind a
+// wall of the body that looks the same way, and cuts the room between them as plain boxes (the kind the design
+// script and the feature list already know).
+// Needs CQ_PY=<python that has CadQuery>.
+'use strict';
+const assert = require('assert'), path = require('path'), os = require('os'), fs = require('fs'), { execFileSync } = require('child_process');
+let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
+const PY = process.env.CQ_PY;
+if (!PY) { console.log('t205_lip_room_unit: 0 passed (skipped: set CQ_PY to a python with CadQuery)'); process.exit(0); }
+const CAD = path.join(__dirname, '..', 'app', 'core', 'cad');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't205l-'));
+const r = JSON.parse(execFileSync(PY, ['-c', `
+import sys, json, os, subprocess; sys.path.insert(0, ${JSON.stringify(CAD)})
+import cadquery as cq, oak_levels as L
+os.chdir(${JSON.stringify(dir)})
+b = cq.Workplane('XY').rect(110, 46).extrude(22).edges('|Z').fillet(14)
+b = b.cut(cq.Workplane('XY').workplane(offset=6).center(-33, 0).rect(31, 31).extrude(12.5))      # the room: 31 x 31
+b = b.cut(cq.Workplane('XY').workplane(offset=18.5).center(-33, 0).rect(26, 26).extrude(3.5))    # its opening: 26 x 26, a lip of 2.5
+b = b.cut(cq.Workplane('XY').workplane(offset=14).center(30, 4).circle(15).extrude(8))
+b = b.union(cq.Workplane('XY').workplane(offset=14).center(30, 4).circle(6).extrude(6))
+b = b.cut(cq.Workplane('XY').workplane(offset=16).center(3, -8).circle(9).extrude(6))
+for x, y in ((0, 14), (46, -14), (-6, 16), (30, 4), (3, -8), (10, 15), (46, 12)):
+    b = b.cut(cq.Workplane('XY').center(x, y).circle(2.5).extrude(22))
+cq.exporters.export(b, 'in.stl', tolerance=0.01, angularTolerance=0.1)
+out = {'true': b.val().Volume(), 'true_faces': len(b.val().Faces())}
+for name, off in (('with', ''), ('without', 'liproom')):
+    os.environ['OAK_OFF'] = off
+    log = []
+    info = L.build_levels('in.stl', name + '.step', name + '.stl', None, log.append, name + '.py')
+    o = {'err': info.get('err'), 'log': [l for l in log if 'under a lip' in l], 'list': bool(info.get('features'))}
+    if not info.get('err'):
+        s = cq.importers.importStep(name + '.step').val()
+        o.update(volume=s.Volume(), valid=bool(s.isValid()), faces=len(s.Faces()),
+                 under=[round(f.Area(), 1) for f in s.Faces() if f.geomType() == 'PLANE' and f.normalAt().z < -0.99 and abs(f.Center().z - 18.5) < 0.05])
+        o['script'] = subprocess.run([sys.executable, name + '.py'], capture_output=True, text=True, timeout=600).stdout.strip().split('\\n')[-1]
+    out[name] = o
+os.environ['OAK_OFF'] = ''
+print(json.dumps(out))
+`], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 }).trim().split('\n').pop());
+const w = r.with, o = r.without;
+ok(!w.err && w.valid, 'the part builds: ' + w.err);
+ok(w.log.filter(l => /the room in front of it cut/.test(l)).length === 4, 'the four walls hidden under the lip are read: ' + JSON.stringify(w.log));
+ok(w.log.every(l => !/cut \(/.test(l) || /2\.50 mm behind/.test(l)), 'each 2.5 mm behind the wall of the opening: ' + JSON.stringify(w.log));
+ok(w.under.length === 1 && Math.abs(w.under[0] - (31 * 31 - 26 * 26)) < 3, 'the lip has one flat underside all round: ' + JSON.stringify(w.under));
+ok(Math.abs(w.volume - r.true) < 0.001 * r.true, 'the volume of the real part: ' + w.volume + ' against ' + r.true);
+ok(w.faces <= r.true_faces + 1, 'and no more faces than it has (one more is allowed): ' + w.faces + ' against ' + r.true_faces);
+ok(new RegExp(`valid True, ${w.faces} faces`).test(w.script), 'the design script builds the same part by itself: ' + w.script);
+ok(w.list, 'the feature list builds the same part');
+ok(!o.err && o.under.length === 0 && o.volume > r.true + 1500, 'without the rule the pocket has the size of its opening all the way down: ' + o.volume);
+console.log('t205_lip_room_unit: ' + n + ' passed');
