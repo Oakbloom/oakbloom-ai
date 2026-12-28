@@ -652,11 +652,11 @@ def _sides(g, sizes):
             out.append({'command': 'sketch.finish', 'params': {}})
             out.append({'command': 'solid.revolve', 'params': {'axis': {'origin': r6(y['o']), 'dir': r6(y['a'])}, 'operation': 'cut', 'targets': [whole], 'name': f'TurnedSeat{k}'}})
             continue
-        if q.get('dome'):                                    # 2.203: a round boss whose flank is part of a ball
-            y = q['dome']
+        if q.get('dome') or q.get('foot'):                   # 2.203: a round boss whose flank is part of a ball, or with a rounded foot
+            y = q.get('dome') or q['foot']
             a3 = np.array(y['a'], float)
             u3 = np.cross(a3, [1.0, 0.0, 0.0] if abs(a3[0]) < 0.9 else [0.0, 1.0, 0.0])
-            for c_ in _dome(y, k, r6(y['c']), r6(a3), r6(u3 / np.linalg.norm(u3))):
+            for c_ in (_dome if q.get('dome') else _foot)(y, k, r6(y['c']), r6(a3), r6(u3 / np.linalg.norm(u3))):
                 if c_['command'] == 'solid.revolve':
                     c_['params']['targets'] = [whole]
                 out.append(c_)
@@ -691,6 +691,29 @@ def _dome(y, k, c3, a3, u3):
         out.append({'command': 'sketch.create', 'params': {'plane': {'origin': c3, 'x_dir': a3, 'y_dir': u3}, 'name': nm + 'Sketch', 'offset': 0}})
         out.append({'command': 'sketch.line', 'params': {'points': [r4(q) for q in pts]}})
         out.append(arc)
+        out.append({'command': 'sketch.finish', 'params': {}})
+        out.append({'command': 'solid.revolve', 'params': {'axis': {'origin': c3, 'dir': a3}, 'operation': op, 'name': nm}})
+    return out
+
+
+def _foot(y, k, c3, a3, u3):
+    """2.203: the rounded foot of a round boss, as two turned outlines through its axis (as oak_levels.foot_cut): the
+    corner between boss and face is cleared, then filled up to the rounding."""
+    rb, R = float(y['rb']), float(y['r'])
+    was, off, top = float(y.get('was', rb)), float(y.get('off', 0.0)), float(y.get('top', R))
+    ext = abs(was - rb) + off > 0.02 and top > R + 0.05
+    inner, outer = min(was - off, rb) - 0.2, max(was + off, rb) + 0.05
+    r4 = lambda v: [round(float(q), 4) for q in v]
+    h = R * math.sqrt(0.5)
+    arc = {'command': 'sketch.arc.three_point', 'params': {'start': r4([0.0, rb + R]), 'through': r4([R - h, rb + R - h]), 'end': r4([R, rb])}}
+    clear = [[0.0, inner], [0.0, rb + R], [R, rb + R]] + ([[R, outer], [top, outer], [top, inner]] if ext else [[R, inner]])
+    fill = [[R, rb]] + ([[top, rb], [top, inner]] if ext else [[R, inner]]) + [[-0.2, inner], [-0.2, rb + R], [0.0, rb + R]]
+    out = []
+    for nm, pts, op in ((f'RoundFoot{k}Air', clear, 'cut'), (f'RoundFoot{k}', fill, 'join')):
+        out.append({'command': 'sketch.create', 'params': {'plane': {'origin': c3, 'x_dir': a3, 'y_dir': u3}, 'name': nm + 'Sketch', 'offset': 0}})
+        out.append({'command': 'sketch.line', 'params': dict(points=[r4(q) for q in pts], **({'closed': True} if op == 'cut' else {}))})
+        if op == 'join':
+            out.append(arc)
         out.append({'command': 'sketch.finish', 'params': {}})
         out.append({'command': 'solid.revolve', 'params': {'axis': {'origin': c3, 'dir': a3}, 'operation': op, 'name': nm}})
     return out
@@ -1351,13 +1374,13 @@ def _levels(g, sizes, pfx='', plain=False):
         if c.get('slope'):                                   # 2.145: a sloping flat face cut to its plane
             cmds.extend(_slope_cut(c['slope'], k, left, None, lambda q: np.array([ct * q[0] - st * q[1], st * q[0] + ct * q[1], q[2] - g['BASE']]), lambda q: np.array([ct * q[0] - st * q[1], st * q[0] + ct * q[1], q[2]])))
             continue
-        if c.get('dome'):                                    # 2.203: a round boss whose flank is part of a ball
-            y = c['dome']
+        if c.get('dome') or c.get('foot'):                   # 2.203: a round boss whose flank is part of a ball, or with a rounded foot
+            y = c.get('dome') or c['foot']
             tidy_ = lambda v: [0.0 if abs(q) < 1e-9 else round(float(q), 9) for q in v]
             c3 = [round(float(v), 6) for v in list(P(y['c'][:2])) + [float(y['c'][2]) - g['BASE']]]
             a3 = np.array(list(P(y['a'][:2])) + [float(y['a'][2])])
             u3 = np.cross(a3, [1.0, 0.0, 0.0] if abs(a3[0]) < 0.9 else [0.0, 1.0, 0.0])
-            cmds.extend(_dome(y, k, c3, tidy_(a3 / np.linalg.norm(a3)), tidy_(u3 / np.linalg.norm(u3))))
+            cmds.extend((_dome if c.get('dome') else _foot)(y, k, c3, tidy_(a3 / np.linalg.norm(a3)), tidy_(u3 / np.linalg.norm(u3))))
             continue
         if c.get('cyl'):
             y = c['cyl']
@@ -1954,7 +1977,7 @@ def write(design, path, step=None, log=lambda s: None):
                 cmds, info['check'] = keep_, again
                 info['left_out'] = left = left + ['sloping, curved and free-form faces']
                 info['features'] = sum(1 for c in cmds if c['command'].startswith('solid.'))
-        late_ = re.compile(r'(WideEnd|LipRoom|BallBoss)\d+(Ring)?(Sketch)?$')
+        late_ = re.compile(r'(WideEnd|LipRoom|BallBoss|RoundFoot)\d+(Ring|Air)?(Sketch)?$')
         if not info['check'].get('same') and any(late_.match(str(c['params'].get('name', ''))) for c in cmds):
             # (2.203: what was read on the finished part, a wider hole end, the room under a lip, a boss cut to a ball, does
             # not come out in this list's own build (a cut in a body of all but coinciding sides): the list without it, said so)
