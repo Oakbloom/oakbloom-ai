@@ -12,7 +12,7 @@ const { readWav } = require('../app/core/lib/speech');
   for (const t of ['Make a song about my cat', 'gör en låt om sommaren', 'Kan du skapa lite lugn pianomusik?', 'write me a jingle for a bakery', 'compose some background music', 'I want a lullaby in Swedish', 'Skriv en födelsedagssång till mamma', 'Mach ein Lied über Berlin']) assert(M.wanted({ said: t }), t);
   for (const t of ['Write a letter to my landlord', 'What is the capital of France?', 'Who wrote the book?', 'Skriv ett mejl till chefen', 'Vilken musik gillar du?', 'the file is called report.pdf', 'jag gör läxor', 'Create a table of invoices']) assert(!M.wanted({ said: t }), t);
   assert(M.wanted({ said: 'one more, slower', used: true }));
-  assert.strictEqual(M.lengthFor(''), 60); assert.strictEqual(M.lengthFor('[Verse]\n' + 'en rad\n'.repeat(16)), 90); assert.strictEqual(M.lengthFor('a line\n'.repeat(200)), 240);
+  assert.strictEqual(M.lengthFor(''), 60); assert.strictEqual(M.lengthFor('[Verse]\n' + 'en rad\n'.repeat(14)), 95); assert.strictEqual(M.lengthFor('a line\n'.repeat(200)), 240);
 
   let freed = 0;
   const m = M.makeMusic({ root, list, run: RUN, freeChatModel: async () => { freed++; return true; } });
@@ -59,7 +59,7 @@ const { readWav } = require('../app/core/lib/speech');
   for (const x of ['sounds like Adele', 'sung by Frank Sinatra', 'in the style of the Beatles', 'imitating Elvis', 'a ballad in the vein of Adele', 'an Adele-style piano ballad']) assert(M.artistIn(x), x);
   assert(M.artistIn('Soulful ballad, Adele, piano', 'Make a song that sounds like Adele about rain')); assert(!M.artistIn('Soulful piano ballad, female voice', 'Make a song that sounds like Adele'));
   // a length the model chose by itself does not count
-  set({}); await m.tools({ said: 'gör en kort låt' }).execute('make_music', { title: 'x', style: 'pop', lyrics: 'en rad\n'.repeat(6), seconds: 180 }); assert.strictEqual(calls()[0].job.frames, 50 * 25);
+  set({}); await m.tools({ said: 'gör en kort låt' }).execute('make_music', { title: 'x', style: 'pop', lyrics: 'en rad\n'.repeat(6), seconds: 180 }); assert.strictEqual(calls()[0].job.frames, 80 * 25);
   m.remove('minimax'); assert(!of('minimax').installed && of('ace').inUse, 'the other one takes over'); m.remove('ace'); assert(!m.installed());
   set({ blocked: true }); await assert.rejects(M.makeMusic({ root, list, run: RUN }).install('ace'), /did not start|blocked/);
   fs.rmSync(root, { recursive: true, force: true }); console.log('T205 MUSIC TEST PASSED');

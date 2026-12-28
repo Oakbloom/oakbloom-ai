@@ -58,10 +58,11 @@ const madeWith = m => `Made with AI in Oakbloom (${m.name})`;
 const blockedText = process.platform === 'linux' ? 'The music program did not start on this computer.'
   : `Windows blocked the music program because it is not signed. This is most often Smart App Control. ${require('./appcontrol').HOW} The rest of Oakbloom works as before.`;
 
-// A song's length when the user named none: about 4 seconds for each line that is sung, and room for an intro and an ending.
-function lengthFor(lyrics) {
+// A song's length when the user named none. About 6 seconds for each line that is sung: with 4, the end of a longer text was left out.
+// MiniMax ends a song by itself, so there it is only a limit, and a wide one.
+function lengthFor(lyrics, wide = false) {
   const lines = String(lyrics).split('\n').filter(l => /[\p{L}]/u.test(l) && !/^\s*\[.*\]\s*$/.test(l)).length;
-  return lines ? Math.min(MAX_SECONDS, Math.max(45, Math.round((lines * 4 + 25) / 5) * 5)) : 60;
+  return lines ? Math.min(MAX_SECONDS, Math.max(45, Math.round((wide ? lines * 8 + 30 : lines * 6 + 12) / 5) * 5)) : 60;
 }
 // The song's name, and that it is made with AI, written into the file: an ID3 tag (v2.3) in front of an MP3, an INFO list after a WAV.
 function label(sound, title, made) {
@@ -89,13 +90,13 @@ const wanted = ({ said = '', used = false }) => used || ABOUT_MUSIC.test(said);
 
 const DEF = { type: 'function', function: {
   name: 'make_music',
-  description: 'Make a song or a piece of music on this computer and show it to the user in the chat as a sound file. Only when the user asks for music to listen to.',
+  description: 'Make a song or a piece of music on this computer and show it in the chat. Only when the user asks for music to listen to.',
   parameters: { type: 'object', properties: {
-    title: { type: 'string', description: 'A short name for it.' },
+    title: { type: 'string', description: 'A short name.' },
     style: { type: 'string', description: 'How it sounds, ALWAYS IN ENGLISH, 1-3 sentences: genre, mood, tempo, instruments, kind of voice.' },
     lyrics: { type: 'string', description: 'What is sung, in the language it is sung in, with a line [Verse], [Chorus] or [Bridge] above each part. Leave out for music without singing.' },
     language: { type: 'string', description: 'Two-letter code of the language of the lyrics.' },
-    seconds: { type: 'integer', description: `${MIN_SECONDS}-${MAX_SECONDS}. Only if the user names a length.` },
+    seconds: { type: 'integer', description: `${MIN_SECONDS}-${MAX_SECONDS}, if the user names a length.` },
   }, required: ['title', 'style'] } } };
 
 // MiniMax's licence asks for a guard against copying real artists, so its model gets no request to sound like one by name.
@@ -244,7 +245,7 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
   }
   async function makeNow(m, { style, lyrics, language, seconds }, signal, onProgress) {
     const sung = /[\p{L}]/u.test(String(lyrics || '').replace(/\[[^\]]*\]/g, ''));
-    const duration = Math.min(m.longest || MAX_SECONDS, Math.max(MIN_SECONDS, Math.round(Number(seconds) || lengthFor(sung ? lyrics : '')))), t0 = Date.now();
+    const duration = Math.min(m.longest || MAX_SECONDS, Math.max(MIN_SECONDS, Math.round(Number(seconds) || lengthFor(sung ? lyrics : '', m.id === 'minimax')))), t0 = Date.now();
     fs.mkdirSync(tmp, { recursive: true });
     const box = fs.mkdtempSync(path.join(tmp, 'm-'));
     let card = '';
