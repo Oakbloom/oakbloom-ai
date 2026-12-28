@@ -592,7 +592,7 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       get unseen() { return dirty ? page : null; },
       // At the end of an answer: what is still wrong with the page. One that nobody looked at is opened now.
       async pageFaults(signal) { if (dirty && page) { const r = await lookAt({ file: page }, signal); if (!r.ok) return null; } return page && faults.length ? { page, faults } : null; },
-      rules: () => RULES, question, allow, allowAll, execute, label, writeBytes,
+      terminal: !!terminal, rules: () => RULES, question, allow, allowAll, execute, label, writeBytes,
       get documents() { return documents; }, get version() { return version; }, wantDocuments() { if (!documents) { documents = true; version++; } } };
   }
 

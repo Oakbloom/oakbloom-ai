@@ -9,6 +9,7 @@ def there(p): return os.path.exists(WORK + "/" + p)
 def last(): return [json.loads(l) for l in open(T.T + "/reqs.jsonl") if "pc_tools" in l][-1]
 def get(p): return json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%s%s" % (T.PORT, p), headers={"X-Oak-Key": T.K})))
 def chats(): return [get("/api/chats/" + c["id"]) for c in get("/api/chats")]
+def plain(s): return re.sub(r"\x1b(\[[?\d;]*[A-Za-z]|\][^\x07]*\x07)", "", s).replace("\r", "")
 def main():
     T.up()
     open(WORK + "/AGENTS.md", "w").write("House rule: be brief.\n"); open(WORK + "/notes.txt", "w").write("alpha\nneedle here\n")
@@ -30,10 +31,19 @@ def main():
     t.wait(r" tokens/s|\d+ s"); assert t.all.rfind("\x1b[?25h") > t.all.rfind("\x1b[?25l"), "the cursor stayed hidden"
     t.ask("/think hm"); t.wait("/think less"); t.ask("/think more"); t.wait("Thinking: more"); assert any(c["thinking"] == "more" for c in chats())
     t.ask("/new"); t.wait("A new chat"); t.ask(steps(doc("five.docx"))); s = t.wait(r"\[y/n/a\] "); t.send("n"); t.wait("PC-OK"); assert not there("five.docx"), "yes to all is for one chat"
+    # 2.199: the help of a chat is about the chat, the tab has a name, and what the model is told about Oakbloom is about the terminal.
+    assert "\x1b]0;Oakbloom - ~/work\x07" in t.all, repr(t.all[:300])
+    t.ask("/help"); s = plain(t.wait("oakbloom --help")); assert "/chats " in s and "/model " in s and "Ctrl+C" in s and "oakbloom -c" not in s and max(map(len, s.splitlines())) < 100, s
+    t.ask("/model"); s = plain(t.wait("Which one")); assert "best for this computer" in s, s; t.send("\r")
+    t.ask(steps(["oakbloom_help", {}])); t.wait("PC-OK"); l = last(); s = l["results"][-1]
+    assert "/model" in s and "oakbloom -c" in s and "Tools \u2192" not in s and "bottom left" not in s and "Open button" not in s, s
+    assert "```svg" not in l["system"] and "in a terminal" in l["system"] and "Setup" not in l["system"], l["system"]
     # 3. Back to the earlier chat, from the chat and from the command line.
     t.ask("/chats"); s = t.wait("Which one"); assert " 1" in s, s; t.send("1\r"); t.wait("Going on with"); t.ask("/exit"); assert t.end() == 0
     t = Term("-r"); t.wait("Which one"); t.send("9\r"); t.wait("Type a number"); t.wait("Which one"); t.send("2\r"); t.wait("Going on with"); t.ask("/exit"); assert t.end() == 0
     t = Term("-r"); t.wait("Which one"); t.send("\r"); assert t.end() == 0
+    # A narrow terminal: nothing is wider than it.
+    Term.wide = 60; t = Term("--help"); assert t.end() == 0; Term.wide = 0; s = plain(t.all); assert "oakbloom -c" in s and "oakbloom programs" in s and "/think" not in s and max(map(len, s.splitlines())) < 60, s
     # 4. Only the answer, for scripts: what looks runs, a change is not made, and nothing else is printed.
     p = subprocess.run([T.NODE, T.REPO + "/app/core/terminal.js", "-p", steps(run("uname -s"), run("touch six"), doc("six.docx"))], capture_output=True, text=True, env=T.env, cwd=WORK, timeout=60, stdin=subprocess.DEVNULL)
     assert p.returncode == 0 and p.stdout.startswith("All steps are **done**. PC-OK") and "uname" not in p.stdout and not p.stderr and not there("six") and not there("six.docx"), (p.stdout, p.stderr)

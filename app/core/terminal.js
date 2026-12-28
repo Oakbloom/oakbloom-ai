@@ -16,31 +16,6 @@ const { WRAP, visible } = require('./lib/computer');
 
 const ROOT = process.env.OAK_ROOT || (WIN ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Oakbloom2') : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'oakbloom'));
 const PORT = Number(process.env.OAK_PORT) || 3090;
-const HELP = `Oakbloom AI in the terminal: a model on this computer that helps with this computer.
-
-  oakbloom                    start a new chat
-  oakbloom "my wifi is slow"  start with a question
-  oakbloom -c                 go on with the last chat (after a restart, for example)
-  oakbloom -r                 choose an earlier chat to go on with
-  oakbloom -p "a question"    only the answer, for scripts; what would change something is not done
-  oakbloom log                show what was changed on this computer
-  oakbloom setup              get the engine and a model that fits this computer
-  oakbloom model              see the models and choose another one
-  oakbloom programs           see the programs the model can use (MCP), add NAME COMMAND … or remove NAME
-  oakbloom update             get the newest Oakbloom
-  oakbloom window             open the window (or add it, when only the terminal part is installed)
-  oakbloom picture            save a picture of the open window (only Oakbloom's) and say where it is
-  oakbloom stop               stop Oakbloom and free its memory
-  oakbloom uninstall          remove Oakbloom; it asks what else should go
-  some-command | oakbloom "what does this mean?"
-
-In a chat: /new starts a new chat, /chats goes to an earlier one, /think sets how much the model thinks (less, more,
-off or default), /log shows the changes, /exit (or Ctrl+D) leaves.
-It reads the AGENTS.md (or CLAUDE.md) of the folder you are in, and files you name: documents and pictures too.
-Ctrl+C stops the command that is running, or the answer.
-What only looks runs at once. Everything that changes something is shown first and waits for your y.
-For a file in your current folder, a says yes to all file changes there, in this chat.`;
-
 // ---------- the screen ----------
 const out = process.stdout, tty = !!out.isTTY, color = tty && !process.env.NO_COLOR;
 const plain = process.env.TERM === 'linux';                                       // the text console has few signs
@@ -78,6 +53,76 @@ function output(d) {
   write(safe(d).replace(/[^\n]*\n|[^\n]+$/g, l => { const s = (first ? dim(`  ${EDGE} `) : '') + dim(l.replace('\n', '')) + (l.endsWith('\n') ? '\n' : ''); first = l.endsWith('\n'); return s; }));
 }
 function line(s = '') { if (!atStart) write('\n'); write(s + '\n'); }
+
+// ---------- the help (2.199) ----------
+// Two of them: in a chat what can be typed there, outside it the commands. Commands in green, what they do beside them, and
+// what does not fit goes on under itself. A row is [command, what it does], or a text of its own.
+const CHAT_HELP = [
+  ['In this chat',
+    ['/new', 'start a new chat'],
+    ['/chats', 'go back to an earlier chat'],
+    ['/model', 'see the models and choose another one'],
+    ['/think less', 'think less before it answers; also more, off or default'],
+    ['/log', 'show what was changed on this computer'],
+    ['/exit', 'leave (or Ctrl+D)']],
+  ['Keys',
+    ['y  n', 'yes or no, when it asks before a change'],
+    ['a', 'allow all file changes in this folder, or this command every time, in this chat'],
+    ['Ctrl+C', 'stop the answer, or the command that is running']],
+  ['Good to know',
+    'What only looks runs at once. What changes something is shown first and waits for your yes.',
+    'Name a file and it is read: documents and pictures too.',
+    'What the AGENTS.md (or CLAUDE.md) of this folder says is followed.'],
+  ['', 'Commands outside the chat, such as programs and update: oakbloom --help'],
+];
+const HELP = [
+  ['Chat',
+    ['oakbloom', 'start a new chat'],
+    ['oakbloom "my wifi is slow"', 'start with a question'],
+    ['oakbloom -c', 'go on with the last chat, after a restart for example'],
+    ['oakbloom -r', 'choose an earlier chat to go on with'],
+    ['oakbloom -p "a question"', 'only the answer, for scripts; it changes nothing'],
+    ['some-command | oakbloom "what does this mean?"', 'ask about what a command says']],
+  ['Set up',
+    ['oakbloom setup', 'get the engine and a model that fits this computer'],
+    ['oakbloom model', 'see the models and choose another one'],
+    ['oakbloom programs', 'see the programs the model can use (MCP)'],
+    ['oakbloom programs add NAME COMMAND', 'add one; remove NAME takes it away']],
+  ['Oakbloom itself',
+    ['oakbloom log', 'show what was changed on this computer'],
+    ['oakbloom window', 'open the window, or add it when only the terminal part is installed'],
+    ['oakbloom picture', 'save a picture of Oakbloom\'s open window and say where it is'],
+    ['oakbloom update', 'get the newest Oakbloom'],
+    ['oakbloom stop', 'stop Oakbloom and free its memory'],
+    ['oakbloom uninstall', 'remove Oakbloom; it asks what else should go']],
+  ['', 'In a chat, /help shows what you can type there.'],
+];
+function wrap(t, w) {
+  const rows = ['']; for (const x of t.split(' ')) { const r = rows[rows.length - 1]; if (r && r.length + 1 + x.length > w) rows.push(x); else rows[rows.length - 1] = r ? `${r} ${x}` : x; }
+  return rows;
+}
+function help(parts) {
+  const wide = Math.min(out.columns || 100, 100) - 1, col = Math.min(28, 2 + Math.max(...parts.flatMap(p => p.slice(1)).map(r => (Array.isArray(r) && r[0].length <= 26 ? r[0].length : 0))));
+  parts.forEach(([title, ...rows], i) => {
+    if (i) line(); if (title) line(bold(title));
+    for (const r of rows) {
+      if (!Array.isArray(r)) { wrap(r, wide - 2).forEach(t => line(`  ${title ? t : dim(t)}`)); continue; }
+      const long = r[0].length > col - 2, text = wrap(r[1], Math.max(20, wide - 2 - col));        // a long command has its text on the next line
+      if (long) line(`  ${green(r[0])}`);
+      text.forEach((t, n) => line(`  ${n || long ? ' '.repeat(col) : green(r[0]) + ' '.repeat(col - r[0].length)}${t}`));
+    }
+  });
+}
+
+// ---------- the tab's name (2.199) ----------
+// "Oakbloom" and the folder, while a chat is open; what stood there comes back afterwards, where the terminal can do that.
+// (On Linux the starter in ~/.local/bin stays in front, since Ptyxis shows the command line of any other program after it.)
+function nameTab() {
+  if (!tty || plain) return;
+  const t = `Oakbloom - ${safe(process.cwd().replace(os.homedir(), '~')).replace(/\s+/g, ' ')}`;
+  if (WIN) { const was = process.title; process.title = t; process.on('exit', () => { process.title = was; }); return; }
+  out.write(`\x1b[22;0t\x1b]0;${t}\x07`); process.on('exit', () => out.write('\x1b]0;\x07\x1b[23;0t'));
+}
 
 // The model's Markdown as it comes: **bold**, `code` and code blocks in colour, the rest as it is.
 function makeText() {
@@ -489,7 +534,7 @@ async function showLog() {
 
 (async () => {
   const args = process.argv.slice(2);
-  if (['-h', '--help', 'help'].includes(args[0])) return line(HELP);
+  if (['-h', '--help', 'help'].includes(args[0])) return help(HELP);
   if (['-v', '--version', 'version'].includes(args[0]) && args.length === 1) return line(`Oakbloom ${VERSION()}`);
   if (args[0] === 'stop' && args.length === 1) { if (WIN) spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'app', 'stop.ps1')], { stdio: 'inherit' }); else spawnSync('sh', [path.join(ROOT, 'app', 'stop.sh')], { stdio: 'inherit' }); return; }
   if (args[0] === 'picture' && args.length === 1) return picture();
@@ -498,7 +543,7 @@ async function showLog() {
     if (/^(-c|--continue)$/.test(args[0])) last = true; else if (/^(-r|--resume)$/.test(args[0])) pick = true; else if (/^(-p|--print)$/.test(args[0])) only = true; else break;
     args.shift();
   }
-  if (/^-./.test(args[0] || '')) { line(`There is no option ${args[0]}.\n`); line(HELP); process.exitCode = 2; return; }
+  if (/^-./.test(args[0] || '')) { line(`There is no option ${args[0]}.\n`); help(HELP); process.exitCode = 2; return; }
   await connect();
   if (args[0] === 'log' && args.length === 1) return showLog();
   if (args[0] === 'setup' && (args.length === 1 || args[1] === '--yes')) { stay(); return void await setUp({ yes: args[1] === '--yes' }); }
@@ -511,7 +556,7 @@ async function showLog() {
     let piped = ''; try { piped = fs.readFileSync(0, 'utf8'); } catch { /* nothing */ }
     if (piped.trim()) q = `${q || 'What does this mean?'}\n\n\`\`\`\n${piped.length > 60000 ? piped.slice(0, 20000) + '\n…\n' + piped.slice(-40000) : piped}\n\`\`\``;
     try { keys = new (require('node:tty').ReadStream)(fs.openSync(WIN ? '\\\\.\\CONIN$' : '/dev/tty', WIN ? 'r+' : 'r')); keys.pause(); } catch { keys = null; }   // the yes still comes from the keyboard
-    if (!q) return line(HELP);
+    if (!q) return help(HELP);
   }
   if (only) { if (!q) { line('Give the question: oakbloom -p "a question"'); process.exitCode = 2; return; } keys = null; }
   stay();
@@ -528,12 +573,12 @@ async function showLog() {
   if (pick && !await earlier()) return;
   if (!chat) await newChat();
   const name = ((m.label && m.label.name) || String(m.model || '').replace(/^.*\//, '').replace(/-GGUF.*|:.*/i, '')).slice(0, 60);
-  if (keys && !only && process.stdin.isTTY) await welcome(name);
+  if (keys && !only && process.stdin.isTTY) { nameTab(); await welcome(name); }
   let first = true;
   for (;;) {
     if (!q) {
       if (!keys || !process.stdin.isTTY) break;
-      line(); line(dim((plain ? '-' : '─').repeat(Math.min(out.columns || 80, 100) - 1)));
+      line(); line(dim((plain ? '-' : '─').repeat((out.columns || 80) - 1)));
       const l = await ask(`${bold(green('>'))} `);
       if (l === null) break;
       q = l.trim();
@@ -546,8 +591,9 @@ async function showLog() {
         if (/^(less|more|off|default)$/.test(t[1])) { await json('PATCH', `/api/chats/${chat}`, { thinking: t[1] }); line(dim(`Thinking: ${t[1]}.`)); } else line('Type /think less, /think more, /think off or /think default.');
         q = ''; continue;
       }
+      if (q === '/model') { try { await setUp({ now: (await json('GET', '/api/models')).model }); } catch (e) { line(red(e.message)); } q = ''; continue; }
       if (q === '/log') { await showLog(); q = ''; continue; }
-      if (/^\/(help|\?)$/.test(q)) { line(HELP); q = ''; continue; }
+      if (/^\/(help|\?)$/.test(q)) { line(); help(CHAT_HELP); q = ''; continue; }
       if (/^\/[a-z]+$/.test(q)) { line(`There is no ${q}. /help shows what there is.`); q = ''; continue; }
       line();
     }

@@ -73,10 +73,11 @@ const ABOUT_SPEECH = 'When asked in a chat ("make a sound file of this", "put a 
 const ABOUT_PICTURES = 'Setup → Pictures & video has models that make pictures, change pictures and make short videos (LTX-2.5: 5, 15 or 30 seconds with sound, 30 GB, needs 64 GB of memory; Wan 2.2: 5 seconds, silent and slower, 24 GB, needs 32 GB of memory; both need a graphics card with 12 GB; Setup chooses between them); once downloaded, the user just asks for one in a chat. ';
 // 2.174: and for working on the computer itself.
 const ABOUT_COMPUTER = LINUX || process.platform === 'win32' ? 'To install programs or drivers, change settings or find faults on the computer itself, the user turns on Tools → This computer in a chat (you then run commands there, and they allow each change), or types oakbloom in a terminal. ' : '';
+const ABOUT_MODELS = 'Qwen 4 (the standard one), Gemma 4 (faster, simpler; the standard one on graphics cards under 8 GB) and Muse Glimmer 1.5 (strong at code and jobs with many steps, needs a graphics card with 24 GB), each also in an uncensored version. ';
 const ABOUT =
     'About Oakbloom AI: ' +
       'The left side lists chats (Pinned, by day, and Projects: folders with their own instructions and files). "Setup" at the bottom left installs the engine and downloads models: ' +
-      'Setup → Model has the models to choose from: Qwen 4 (the standard one), Gemma 4 (faster, simpler; the standard one on graphics cards under 8 GB) and Muse Glimmer 1.5 (strong at code and jobs with many steps, needs a graphics card with 24 GB), each also in an uncensored version. ' +
+      'Setup → Model has the models to choose from: ' + ABOUT_MODELS +
       'The message box: + attaches pictures, sound recordings, PDF, Word, Excel and PowerPoint files (or paste a screenshot with Ctrl+V); Tools turns on Web (search the internet) and Research (deeper research over many searches), and sets Thinking for this chat: Default (the model\'s own setting), Less, More or Off; ' +
       'the microphone turns speech into text with small listening models (Whisper, Setup → Voice & speech). ' +
       'The speaker icon under an answer reads it aloud: with the natural voice (Setup → Voice & speech tab: LFM3-Audio from Liquid AI, Swedish and English; it has two voices, Female and Male) or else with ' + (LINUX ? 'the system\'s' : 'Windows\'') + ' more robotic voices. ' +
@@ -87,10 +88,21 @@ const ABOUT =
       'You can also search the user\'s earlier chats when they refer to one (this can be switched off in Setup → Memory). ' +
       'The user can let you read their own folders (Setup → Workspace → Your folders); you can never change files there. ' +
       'Memory (facts you remember about the user) can be seen and edited in "Setup" → Memory; there the user can also write their own instructions for how you answer in every chat. Everything runs on this computer; only web searches go to the internet.';
+// 2.199: the same for a chat in the terminal, which has none of the window's buttons (seen: "how do I change model" was answered with
+// "Setup, bottom left"). Read instead of ABOUT, and shorter.
+const ABOUT_TERMINAL =
+    'About Oakbloom AI in the terminal, where the user is now (there are no buttons or menus here): ' +
+      'Typed in this chat: /model (see the models and change), /new, /chats (earlier chats), /think less, more, off or default, /log (what was changed on this computer), /help, /exit. Ctrl+C stops the answer. ' +
+      'Typed outside the chat: oakbloom -c (go on with the last chat), oakbloom -p "question" (only the answer, for scripts), oakbloom programs (add or remove programs you may use, MCP), oakbloom update, oakbloom stop, oakbloom window; oakbloom --help lists all. ' +
+      'The models: ' + ABOUT_MODELS +
+      'What you can do here: run commands on this computer to install programs, change settings and find faults (the user allows each change); find, read, write and change files, also PDF, Word, Excel, PowerPoint and pictures, which the user names by their path; search the web and read pages; remember facts about the user and search their earlier chats. ' +
+      'What you make is saved as a file in the folder the user is in. Lasting instructions for a folder go in its AGENTS.md. ' +
+      'Only in Oakbloom\'s window (oakbloom window): talk mode, the microphone, reading answers aloud, Research, projects, videos, and Setup, where the user downloads the models for pictures and voices, and edits memory and their own instructions. Once a picture model is there, you can make pictures here too. ' +
+      'Everything runs on this computer; only web searches go to the internet.';
 // 2.194: only a chat that can open the file is told (one made up a logo of its own).
 const LOGO = path.join(__dirname, '..', LINUX ? 'ai.oakbloom.Oakbloom.svg' : 'oakbloom.ico');
 const APP_HELP = { type: 'function', function: { name: 'oakbloom_help', description: 'How Oakbloom AI (this app) works: its settings, buttons, models, voice, memory and files. Call it before you answer a question about the app.', parameters: { type: 'object', properties: {} } } };
-function systemPrompt(tools, now = new Date(), files = null, memories = null, research = false, model = '', project = null, talk = false, summary = null, instructions = '', connectorNotes = null, computerRules = null, said = '') {
+function systemPrompt(tools, now = new Date(), files = null, memories = null, research = false, model = '', project = null, talk = false, summary = null, instructions = '', connectorNotes = null, computerRules = null, said = '', terminal = false) {
   const who = modelIdentity(model);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const date = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -102,11 +114,14 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
     `You are ${who.name}${who.maker ? `, an open AI model made by ${who.maker}` : ''}${who.uncensored ? ' (an uncensored version, changed by someone else)' : ''}, a helpful assistant running locally on the user's own computer in the app Oakbloom AI. Oakbloom is the app, not your name: if asked who you are, say ${who.name}${who.maker ? ` by ${who.maker}` : ''}, running in Oakbloom AI.`,
     `Today is ${date} (time zone ${tz}). Each message from the user ends with the local time it was sent, as [sent HH:MM; …]; never repeat that tag.`,
     'Answer in the language of the user\'s own words (names, places, the time zone and attached or pasted text do not decide it), unless the user asks for another. ' +
-      'Be clear and direct; use Markdown (headings, lists, tables, code blocks) when it helps.',
+      (terminal ? 'Be clear and direct.' : 'Be clear and direct; use Markdown (headings, lists, tables, code blocks) when it helps.'),
     ...(HELP_LINE ? [HELP_LINE] : []),
+    // 2.199: a terminal has no microphone and shows no pictures.
+    ...(terminal ? [] : [
     'A message may be spoken and turned into text, so a word can be misheard (for example "Oblom" for Oakbloom): read an odd word by its sound and do not comment on it.',
     'The chat shows a complete ```svg code block as a picture and a complete ```html code block as a live page. Draw a small diagram when it helps an explanation ' +
       '(viewBox, readable text, white background); never claim you cannot show pictures.',
+    ]),
   ];
   const names = new Set(tools.map(t => t.function.name));
   // 2.34: pictures made by the picture model.
@@ -115,10 +130,10 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
       'use an svg drawing only for diagrams, charts and simple icons, or when they ask for SVG. Write the prompt in English whatever language the user writes in, with the subject, setting, light and style. ' +
       (names.has('edit_picture') ? 'To change a picture in this chat (one the user attached or one you made) use edit_picture with an instruction in English. '
         : 'You cannot change an existing picture: to change one you made, call make_picture again with a full prompt; for pictures the user attached, say that editing needs the FLUX.2 klein model from "Setup" → Pictures & video. ') +
-      'The picture is shown in the chat by itself. Make one picture per request unless the user asks for more, and never say that you made a picture without calling the tool.');
+      (terminal ? 'The picture is saved as a file; say where. ' : 'The picture is shown in the chat by itself. ') + 'Make one picture per request unless the user asks for more, and never say that you made a picture without calling the tool.');
   else if (tools.length && !(computerRules && !require('./pictures').wantsPicture(said))) lines.push(
     'You cannot make photos or artwork yet. If the user asks for a photo, painting or other realistic picture, say that Oakbloom can make them with a picture model ' +
-      'that the user can download under "Setup" → Pictures & video; you can offer an svg drawing.');
+      'that the user can download ' + (terminal ? 'in its window (oakbloom window), under Setup → Pictures & video.' : 'under "Setup" → Pictures & video; you can offer an svg drawing.'));
   if (names.has('search_document')) {
     lines.push('Large attached documents (marked [doc:id]) are not in the chat in full, only their start. To answer about one, search it with search_document ' +
       '(try several searches with different words, in the language of the document), read the useful pages with read_document, and give the page numbers you used. ' +
@@ -1293,7 +1308,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     const bare = !!stuck || noTools;
     // The clock is read once per answer: a system prompt that changes between rounds (the minute ticking
     // over) makes the engine read the whole chat again every round.
-    let sys = systemPrompt(bare ? [] : allDefs, answerStarted, null, memories, research, model, project, talk, summary, instructions, connectorNotes, tools.computer ? tools.computer.rules() : null, tools.computer ? store.messages(chatId).filter(r => r.role === 'user').map(r => String(r.content || '')).join('\n') : '');
+    let sys = systemPrompt(bare ? [] : allDefs, answerStarted, null, memories, research, model, project, talk, summary, instructions, connectorNotes, tools.computer ? tools.computer.rules() : null, tools.computer ? store.messages(chatId).filter(r => r.role === 'user').map(r => String(r.content || '')).join('\n') : '', !!(tools.computer && tools.computer.terminal));
     // 2.45: a chat about a 3D part stays on that part. Seen on the test PC: after "carry on", Qwen found another part's
     // notes and files from an earlier chat and worked on that part instead.
     const parts = [...new Set(store.messages(chatId).filter(r => r.role === 'user' && r.data && Array.isArray(r.data.files))
@@ -1649,7 +1664,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       else if (!known(call.name)) refused = { ok: false, summary: 'closest names given',
         text: OFF.has('names') ? `Error: unknown tool ${call.name}.` : `Error: there is no tool called ${call.name}. The closest tools are:\n${closestTools(call.name, allDefs).join('\n')}\nCall one of these with its exact name, or answer without a tool.` };
       else if (call.name === 'read_result' && args !== null) refused = readResult(store.messages(chatId), args);
-      else if (call.name === 'oakbloom_help') refused = { ok: true, text: 'Answer only from this; do not search the web for it and never invent settings, buttons or options. If it is not here, say that you do not know.\n' + ABOUT + (tools.computer ? ` Oakbloom's logo is the file ${LOGO}.` : ''), summary: 'how Oakbloom works' };
+      else if (call.name === 'oakbloom_help') refused = { ok: true, text: 'Answer only from this; do not search the web for it and never invent settings, buttons or options. If it is not here, say that you do not know.\n' + (tools.computer && tools.computer.terminal ? ABOUT_TERMINAL : ABOUT) + (tools.computer ? ` Oakbloom's logo is the file ${LOGO}.` : ''), summary: 'how Oakbloom works' };
       else if (call.name === 'tool_help' && args !== null) { refused = toolHelp(args, helpDefs, toolNames); for (const n of refused.loaded || []) helped.add(n); }
       // 2.95: the model starts drawing in the CAD program without having asked for the scan's sketches (test round
       // 294: no part after 15 minutes of made-up commands). Oakbloom traces the scan itself and builds from that, as if
@@ -1903,4 +1918,4 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   emit({ type: 'done', stats: totals() });
 }
 
-module.exports = { run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, MAX_ROUNDS, CONTEXT_CHARS };
+module.exports = { run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };

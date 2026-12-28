@@ -170,7 +170,11 @@ if [ $# = 1 ]; then
       exec sh "$ROOT/app/start.sh" --quiet ;;
   esac
 fi
-OAK_ROOT="$ROOT" exec "$ROOT/node/bin/node" "$ROOT/app/terminal.js" "$@"
+export OAK_ROOT="$ROOT"
+# In a terminal this script stays in front (2.199): Fedora's terminal shows the whole command line of anything but a shell in the tab.
+# Ctrl+C is terminal.js's to handle, so here it does nothing.
+if [ -t 0 ] && [ -t 1 ]; then trap : INT; "$ROOT/node/bin/node" "$ROOT/app/terminal.js" "$@"; exit $?; fi
+exec "$ROOT/node/bin/node" "$ROOT/app/terminal.js" "$@"
 EOF
   } > "$CMD.tmp" && chmod 755 "$CMD.tmp" && mv "$CMD.tmp" "$CMD"
   [ "$INSTALLED" = 1 ] || info 'Added the command "oakbloom" for the terminal'
