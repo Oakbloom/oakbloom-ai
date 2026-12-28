@@ -140,7 +140,7 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
         : 'You cannot change an existing picture: to change one you made, call make_picture again with a full prompt; for pictures the user attached, say that editing needs the FLUX.2 klein model from "Setup" → Pictures & video. ') +
       (terminal ? 'The picture is saved as a file; say where. ' : 'The picture is shown in the chat by itself. ') + 'Make one picture per request unless the user asks for more, and never say that you made a picture without calling the tool.');
   else if (tools.length && !(computerRules && !require('./pictures').wantsPicture(said))) lines.push(
-    'You cannot make photos or artwork yet. If the user asks for a picture, photo or painting of something, always say that Oakbloom can make them with a picture model ' +
+    'You cannot make photos or artwork yet. If the user asks for a picture, photo or painting of something (not a chart: make that as a picture file with a program), always say that Oakbloom can make them with a picture model ' +
       'that the user can download ' + (terminal ? 'in its window (oakbloom window), under Setup → Pictures & video.' : 'under "Setup" → Pictures & video; you can offer an svg drawing.'));
   if (names.has('search_document')) {
     lines.push('Large attached documents (marked [doc:id]) are not in the chat in full, only their start. To answer about one, search it with search_document ' +

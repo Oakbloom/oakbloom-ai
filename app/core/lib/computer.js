@@ -469,7 +469,9 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       if (!looks) { copies = await keep(filesIn(p.shown, from), WIN ? WIN.keysIn(command) : []); note(`\n${stamp()}  ${title() || 'chat'}\n  in ${from}\n  ${admin ? '(administrator) ' : ''}$ ${p.shown.replace(/\n/g, '\n    ')}${p.inst ? '\n  (with the libraries it lacks)' : ''}${copies.kept.map(k => `\n  copy made first: ${k}`).join('')}${copies.not.map(k => `\n  no copy could be made of ${k}`).join('')}`); }
       let last = 0;
       // "| tail" would hide that the part before it failed.
-      const r = await start({ command: looks || WIN ? p.run : `set -o pipefail\n${p.run}`, cwd: from, secs, signal, looks, admin, onLine: l => { if (onProgress && Date.now() - last > 500) { last = Date.now(); onProgress({ line: l }); } } });
+      // 2.203: days between two dates, counted in seconds: a day is not 86400 of them when summer time begins in between (it came out one short).
+      const run = WIN || !/\b86400\b/.test(p.run) || /\d:\d/.test(p.run) ? p.run : p.run.replace(/\$\((?=date\b[^()`]*\+["']?%s)/g, '$(TZ=UTC0 ');
+      const r = await start({ command: looks || WIN ? run : `set -o pipefail\n${run}`, cwd: from, secs, signal, looks, admin, onLine: l => { if (onProgress && Date.now() - last > 500) { last = Date.now(); onProgress({ line: l }); } } });
       if (r.cwd) places.set(chatId, r.cwd);
       if (!looks) builtPages(had, began, [from, cwd()]);
       if (r.code === 141 && !looks && /\byes\b[^|;&]*\|/.test(p.run)) r.code = 0;                                // "yes |" is always cut off
