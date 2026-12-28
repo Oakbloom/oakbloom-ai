@@ -12084,7 +12084,7 @@ def _hole_steps(Ua, Na, j, a, b, cc, r0, lo, hi):
                 break
         if len(run) * 0.25 >= 0.75:
             rw = float(np.median([rad[x] for x in run]))
-            sel = (np.abs(d - rw) < 0.1) & ((t < lo + 0.5 * (hi - lo)) if end < 0 else (t > lo + 0.5 * (hi - lo)))
+            sel = (np.abs(d - rw) < 0.1) & (t >= lo + 0.25 * min(run)) & (t <= lo + 0.25 * (max(run) + 1))   # (the run's own stretch: a mouth in a sloping face lies well inside the part's box)
             if sel.sum() >= 12:
                 te = float(np.percentile(t[sel], 98) if end < 0 else np.percentile(t[sel], 2))   # where the wider wall ends
                 sh = flat & (dall > rb + 0.1) & (dall < rw - 0.1) & (np.abs(tall - te) < 0.5) & (np.sign(Na[:, j]) == end)
@@ -12382,9 +12382,16 @@ def _cross_frame(body, U, Nu, per, log, Ua=None, Na=None, only=None):
                                 holes.append({'p': p2.tolist(), 'a': a2.tolist(), 'r': float(rw_), 'len': float(abs(p2[j] - t_)), 'through': False, 'step': True})
                                 done.append((cc, float(rw_), t_))
                             import cadquery as cq_
-                            pm_ = pnt.copy()
-                            pm_[j] = 0.5 * (blo[j] + bhi[j])
-                            if not body.isInside(cq_.Vector(*pm_.tolist())):     # the bore is in the body already (a hole read before): only its wider ends are cut
+                            pm_ = pnt.copy()                 # the middle of the narrow stretch
+                            pm_[j] = 0.5 * (max([blo[j]] + [t_ for end_, rw_, t_ in wide[1] if end_ < 0]) + min([bhi[j]] + [t_ for end_, rw_, t_ in wide[1] if end_ > 0]))
+                            ring_ = []
+                            for q_ in range(6):
+                                p6_ = pm_.copy()
+                                p6_[a] += (r_ + 0.4) * math.cos(q_ * math.pi / 3 + 0.3)
+                                p6_[b] += (r_ + 0.4) * math.sin(q_ * math.pi / 3 + 0.3)
+                                ring_.append(body.isInside(cq_.Vector(*p6_.tolist())))
+                            # the bore is in the body already (a hole read before; empty on its axis, material round it): only its wider ends are cut
+                            if not body.isInside(cq_.Vector(*pm_.tolist())) and sum(ring_) >= 4:
                                 log(f"a hole from the side is wider at {'both ends' if len(wide[1]) == 2 else 'one end'}: " + ', '.join(f'd {2 * rw_:.2f} to {abs((bhi[j] if end_ > 0 else blo[j]) - t_):.2f} deep' for end_, rw_, t_ in wide[1]))
                                 continue
                             log(f"a hole from the side is wider at {'both ends' if len(wide[1]) == 2 else 'one end'}: d {2 * r_:.2f} through, " + ', '.join(f'd {2 * rw_:.2f} to {abs((bhi[j] if end_ > 0 else blo[j]) - t_):.2f} deep' for end_, rw_, t_ in wide[1]))

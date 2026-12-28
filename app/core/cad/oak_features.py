@@ -1511,6 +1511,16 @@ def replay(cmds):
                 body = named_[p['targets'][0]]
             was_ = body
             body = tool if op == 'new' or body is None else (body.cut(tool) if op == 'cut' else body.fuse(tool))
+            if op == 'join' and was_ is not None and body.Solids() and was_.isValid() and not body.isValid():
+                # 2.203: a plug joined into a hole left the body not valid, and the next cut in it turned it inside out
+                for try_ in (lambda: body.copy().clean(), lambda: was_.fuse(tool).clean(), lambda: was_.fuse(tool, tol=1e-4), lambda: was_.copy().fuse(tool.fix(), tol=1e-5).clean()):
+                    try:
+                        b2_ = try_()
+                    except Exception:
+                        continue
+                    if b2_.Solids() and b2_.isValid() and abs(b2_.Volume() - body.Volume()) < 0.01 * abs(body.Volume()):
+                        body = b2_
+                        break
             if op in ('cut', 'join') and was_ is not None and not body.Solids() and (op == 'join' or tool.Volume() < 0.999 * was_.Volume()):
                 # 2.159: this kernel's cut or join can come back empty on a body that an intersection of sides left
                 # (the Prusa belt holder's nut seat: the whole part gone, the list thrown away); on a copy or with a hair of tolerance it works
@@ -1585,11 +1595,14 @@ def replay(cmds):
                     dp = (R - r_) / math.tan(math.radians(val(q.get('cs_angle', 90))) / 2)
                     tool = tool.fuse(cq.Solid.makeCone(R, r_, dp, at, d_)).fuse(cq.Solid.makeCylinder(R, 1.0, at - d_ * 1.0, d_))
             cut_ = _clean(body.cut(tool))
-            if not seats and p.get('from_position') and not cut_.Volume() < body.Volume() - 1e-6:
-                # (this kernel now and then returns the body uncut where a cylinder's seam lies in a wall: a hair wider)
+            most_ = math.pi * (val(p['diameter']) / 2 + 0.02) ** 2 * (L + 0.2) + 1e-3
+            good_ = lambda c_: body.Volume() - most_ < c_.Volume() < body.Volume() - 1e-6
+            if not seats and p.get('from_position') and not good_(cut_):
+                # (this kernel now and then returns the body uncut where a cylinder's seam lies in a wall: a hair wider.
+                # 2.203: or a body turned inside out, with far more gone than the hole holds)
                 for dr_, sh_, dl_ in ((0.02, 0.0, 0.0), (0.0, 0.4, -0.3), (0.0, 0.17, 0.11)):
                     cut_ = _clean(body.cut(cq.Solid.makeCylinder(val(p['diameter']) / 2 + dr_, L + dl_, pos - dr * sh_, dr)))
-                    if cut_.Volume() < body.Volume() - 1e-6:
+                    if good_(cut_):
                         break
             body = cut_
             if p.get('targets'):
@@ -1940,6 +1953,23 @@ def write(design, path, step=None, log=lambda s: None):
             if again.get('same'):
                 cmds, info['check'] = keep_, again
                 info['left_out'] = left = left + ['sloping, curved and free-form faces']
+                info['features'] = sum(1 for c in cmds if c['command'].startswith('solid.'))
+        late_ = re.compile(r'(WideEnd|LipRoom|BallBoss)\d+(Ring)?(Sketch)?$')
+        if not info['check'].get('same') and any(late_.match(str(c['params'].get('name', ''))) for c in cmds):
+            # (2.203: what was read on the finished part, a wider hole end, the room under a lip, a boss cut to a ball, does
+            # not come out in this list's own build (a cut in a body of all but coinciding sides): the list without it, said so)
+            keep_, skip = [], False
+            for c in cmds:
+                nm = str(c['params'].get('name', ''))
+                skip = skip or bool(late_.match(nm))
+                if not skip:
+                    keep_.append(c)
+                if skip and c['command'] in ('solid.hole', 'solid.extrude', 'solid.revolve'):
+                    skip = False
+            again = checked(keep_)
+            if again.get('same'):
+                cmds, info['check'] = keep_, again
+                info['left_out'] = left = left + ['wider hole ends, rooms under a lip and ball-shaped bosses']
                 info['features'] = sum(1 for c in cmds if c['command'].startswith('solid.'))
         if not info['check'].get('same') and any(c['command'] == 'solid.combine' for c in cmds):
             for alt in _orders(cmds):                        # sides: another order of cutting them against each other
