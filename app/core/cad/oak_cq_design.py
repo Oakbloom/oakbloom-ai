@@ -35,6 +35,14 @@ def _area(poly):
     return 0.5 * sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1] for i in range(len(poly)))
 
 
+def _flat(pts):
+    """Do the points all lie on one line (or in one place)? Then they enclose nothing."""
+    a = pts[0]
+    b = max(pts, key=lambda p: math.dist(a, p))
+    d = math.dist(a, b)
+    return d < 1e-6 or max(abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) for p in pts) / d < 1e-6
+
+
 class Design:
     def __init__(self):
         self.sketches = {}   # name -> {plane, offset, items: [(kind, data)]}
@@ -59,6 +67,8 @@ class Design:
         pts = [[float(p[0]), float(p[1])] for p in points]
         if len(pts) < 2:
             raise CadError('a line needs at least 2 points')
+        if self.strict and closed and _flat(pts):
+            raise CadError('this outline has no width: all its points lie on one line, so nothing was drawn')
         self._sk(sketch)['items'].append(('line', {'points': pts, 'closed': bool(closed)}))
 
     def circle(self, sketch, center, diameter):
@@ -69,6 +79,9 @@ class Design:
     def rectangle(self, sketch, center, corner):
         cx, cy = center
         dx, dy = abs(corner[0] - cx), abs(corner[1] - cy)
+        if self.strict and min(dx, dy) < 1e-6:
+            raise CadError(f'this rectangle would be {_n(2 * dx)} x {_n(2 * dy)} mm, so it was not drawn. corner is the place of one corner, not a size: '
+                           f'for width w and height h around this center it is [{_n(cx)} + w/2, {_n(cy)} + h/2]')
         self.line(sketch, [[cx - dx, cy - dy], [cx + dx, cy - dy], [cx + dx, cy + dy], [cx - dx, cy + dy]], closed=True)
 
     def spline(self, sketch, points, tolerance=0.05):
@@ -184,6 +197,10 @@ class Design:
                 f = f.translate(n * (-distance))
             tools.append(cq.Solid.extrudeLinear(f, n * distance))
         tool = tools[0] if len(tools) == 1 else tools[0].fuse(*tools[1:]).clean()
+        if abs(tool.Volume()) <= 1e-6:
+            self.missed = True
+            if self.strict:
+                raise CadError(f'sketch {sketch!r} encloses no area, so there is nothing to extrude')
         if ends:   # 2.77: the piece's start/end face edges rounded on the piece alone, before it is joined
             o = self.plane_of(s).origin
             if direction == 'symmetric':
@@ -254,7 +271,7 @@ class Design:
                 if r.Volume() > 1e-6:
                     out.append(r)
             if not out:
-                raise CadError('the cut removed the whole part')
+                raise CadError(f'the cut removed the whole part, so it was not done. It is {_where(tool)}; the part is {_where(self.shape())}{hint}')
             if before - sum(b.Volume() for b in out) <= 1e-4:
                 self._nothing('removes nothing: it misses the part', tool, hint)
             self.bodies = out
@@ -420,9 +437,19 @@ class Design:
         return {'body_count': len(out), 'bodies': out, 'total': {'volume_mm3': round(sum(b['volume_mm3'] for b in out), 3)}}
 
 
+def _n(v):
+    return f'{round(v, 2) + 0.0:.10g}'
+
+
 def _where(shape):
     b = shape.BoundingBox()
-    return ', '.join(f'{a} {lo:.4g} to {hi:.4g}' for a, lo, hi in (('x', b.xmin, b.xmax), ('y', b.ymin, b.ymax), ('z', b.zmin, b.zmax)))
+    return ', '.join(f'{a} {_n(lo)} to {_n(hi)}' for a, lo, hi in (('x', b.xmin, b.xmax), ('y', b.ymin, b.ymax), ('z', b.zmin, b.zmax)))
+
+
+def _sized(shape):
+    """The size and place of a shape, as a model reads it best: "10 x 90 x 10 mm: x 0 to 10, y -40 to 50, z 0 to 10"."""
+    b = shape.BoundingBox()
+    return f'{_n(b.xlen)} x {_n(b.ylen)} x {_n(b.zlen)} mm: {_where(shape)}'
 
 
 def _edge_try(body, kind, size, picks):

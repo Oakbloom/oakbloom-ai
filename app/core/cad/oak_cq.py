@@ -12,7 +12,7 @@ import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from oak_cq_design import CadError, Design  # noqa: E402
+from oak_cq_design import CadError, Design, _n, _sized  # noqa: E402
 
 VERSION = '1.0.0'
 ALLOWED = []
@@ -390,7 +390,7 @@ class Session:
                 if self.d.missed:                            # 2.200: a hole that a changed size leaves outside the part
                     self.missed.add(i)
                     if i not in missed:
-                        errors.append(f'{c} {p.get("name") or p.get("sketch") or ""}: with these sizes this step does nothing, it misses the part')
+                        errors.append(f'{c} {p.get("name") or p.get("sketch") or ""}: with these sizes this step does nothing: it has no size or misses the part')
             except Exception as e:
                 errors.append(f'{c}: {e}')
         first = {p['name']: strip_units(p.get('expression', p.get('value', ''))) for c, p in steps if c == 'parameters.add'}
@@ -495,6 +495,21 @@ TOOLS = [
 S = Session()
 
 
+def made(cmds):
+    """2.201: what the steps came to: the part's size and place now, or that of the rectangle just drawn. A wrong size is seen at
+    once, and not steps later. Only for a model's steps: Oakbloom's own builds do not read it."""
+    if S.clean or not S.d.bodies and not S.d.sketches:
+        return {}
+    if S.d.bodies and any(c.startswith('solid.') or c == 'parameters.change' for c in cmds):
+        return {'part': _sized(S.d.shape())}
+    c, p = S.steps[-1] if S.steps else ('', {})
+    if cmds and cmds[-1] == c == 'sketch.rectangle.center':
+        pts = S.d.sketches[p.get('sketch') or p.get('name')]['items'][-1][1]['points']
+        (x0, y0), (x1, y1) = pts[0], pts[2]
+        return {'drawn': f'{_n(x1 - x0)} x {_n(y1 - y0)} mm: x {_n(x0)} to {_n(x1)}, y {_n(y0)} to {_n(y1)}'}
+    return {}
+
+
 def call_tool(name, a):
     a = a or {}
     S.d.strict = not a.get('own')          # 2.200, own: a step of Oakbloom's own build, where a cut may well find nothing left to cut
@@ -502,17 +517,18 @@ def call_tool(name, a):
         cmd, prm = a.get('id') or a.get('command'), a.get('params') or {}
         if cmd not in COMMANDS and isinstance(prm, dict) and prm.get('command') in COMMANDS:   # {id: anything, params: {command, params}}: meant as that command
             cmd, prm = prm['command'], prm.get('params') or {k: v for k, v in prm.items() if k != 'command'}
-        return S.run(cmd, prm)
+        r = S.run(cmd, prm)
+        return r if a.get('own') else {**r, **made([str(cmd)])}
     if name == 'batch':
         out = []
         for i, c in enumerate(a.get('commands') or []):
             S.d.strict = True              # a file.new in the batch makes another design
             try:
-                out.append({'command': c.get('command'), 'result': S.run(c.get('command') or c.get('id'), c.get('params') or {})})
+                out.append({'command': c.get('command') or c.get('id'), 'result': S.run(c.get('command') or c.get('id'), c.get('params') or {})})
             except CadError as e:
                 raise CadError(f'step {i + 1} ({c.get("command")}) failed: {e}. Steps before it were done.')
         notes = [f'step {i + 1} ({r["command"]}): {r["result"]["note"]}' for i, r in enumerate(out) if isinstance(r['result'], dict) and r['result'].get('note') and str(r['command']).startswith('solid.')]
-        return {'done': len(out), 'results': out} if S.clean else {'done': len(out), **({'notes': notes} if notes else {})}   # the built part's sizes can be read in a batch too
+        return {'done': len(out), 'results': out} if S.clean else {'done': len(out), **made([str(r['command']) for r in out]), **({'notes': notes} if notes else {})}   # the built part's sizes can be read in a batch too
     if name == 'find_commands':
         q = str(a.get('query') or '').lower()
         return {k: v for k, v in COMMANDS.items() if q in k.lower() or not q}

@@ -120,6 +120,23 @@ print(abs(D._swept(b, 'round', 2, e).Volume() - b.fillet(2, [e]).Volume()) < 1e-
   await batch([['parameters.add', { name: 'at', expression: '25' }], ['sketch.create', { name: 'h', plane: 'YZ' }], ['sketch.circle.center', { sketch: 'h', center: [0, 'at'], diameter: 3 }], ['solid.extrude', { sketch: 'h', operation: 'cut', through_all: true, direction: 'symmetric', name: 'hole' }]]);
   let ch = JSON.parse((await call('parameters.change', { changes: { at: '30' } })).text); ok(ch.errors.length === 0, 'a size that fits, with an own step that never cut: ' + ch.errors);
   ch = JSON.parse((await call('parameters.change', { changes: { at: '70' } })).text); ok(ch.errors.length === 1 && /hole: with these sizes this step does nothing/.test(ch.errors[0]), 'told: ' + ch.errors);
+  // 2.201: a shape with no size is an error, and a step says what it came to (seen: "corner" read as a size, a 10 x 90 plate and one of no width, both "ok")
+  await call('file.new', {}); await call('sketch.create', { name: 'r', plane: 'XY' });
+  let z = await call('sketch.rectangle.center', { sketch: 'r', center: [5, 5], corner: [5, 25] }); ok(!z.ok && /would be 0 x 40 mm.*not a size.*\[5 \+ w\/2, 5 \+ h\/2\]/.test(z.text), z.text);
+  z = await call('solid.extrude', { sketch: 'r', distance: 10 }); ok(!z.ok && /sketch is empty/.test(z.text), 'and nothing was drawn: ' + z.text);
+  z = await call('sketch.line', { sketch: 'r', points: [[0, 0], [5, 5], [9, 9]], closed: true }); ok(!z.ok && /no width/.test(z.text), z.text);
+  await call('sketch.create', { name: 'f', plane: 'XY' }); await call('sketch.line', { sketch: 'f', points: [[0, 0], [9, 0]] }); await call('sketch.line', { sketch: 'f', points: [[9, 0], [0, 0]] });
+  z = await call('solid.extrude', { sketch: 'f', distance: 10 }); ok(!z.ok, 'open lines there and back: ' + z.text);
+  z = await call('sketch.rectangle.center', { sketch: 'r', center: [5, 5], corner: [10, 50] }); ok(z.ok && JSON.parse(z.text).drawn === '10 x 90 mm: x 0 to 10, y -40 to 50', z.text);
+  z = await call('solid.extrude', { sketch: 'r', distance: 10 }); ok(z.ok && JSON.parse(z.text).part === '10 x 90 x 10 mm: x 0 to 10, y -40 to 50, z 0 to 10', z.text);
+  await call('sketch.create', { name: 'all', plane: 'XY' }); await call('sketch.circle.center', { sketch: 'all', center: [0, 0], diameter: 300 });
+  z = await call('solid.extrude', { sketch: 'all', distance: 10, operation: 'cut' }); ok(!z.ok && /removed the whole part, so it was not done.*x -150 to 150.*the part is x 0 to 10/.test(z.text), z.text);
+  z = await batch(box); ok(z.ok && JSON.parse(z.text).part === '10 x 10 x 50 mm: x -5 to 5, y -5 to 5, z 0 to 50', 'a batch says it once: ' + z.text);
+  z = await batch(box.slice(0, 3)); ok(z.ok && /"drawn": "10 x 10 mm/.test(z.text), z.text);
+  await batch([['file.new', {}], ['parameters.add', { name: 'w', expression: '5' }], ['sketch.create', { name: 'b', plane: 'XY' }], ['sketch.rectangle.center', { sketch: 'b', center: [0, 0], corner: ['w', 5] }], ['solid.extrude', { sketch: 'b', distance: 50 }]]);
+  z = JSON.parse((await call('parameters.change', { changes: { w: '8' } })).text); ok(/^16 x 10 x 50 mm/.test(z.part) && !z.errors.length, 'after a changed size: ' + z.part);
+  z = JSON.parse((await call('parameters.change', { changes: { w: '0' } })).text); ok(z.errors.length >= 1, 'a size of 0 is told: ' + JSON.stringify(z));
+  const mine = await rpc('tools/call', { name: 'call_command', arguments: { id: 'solid.extrude', params: { sketch: 'b', distance: 5, operation: 'new' }, own: true } }); ok(!/"part"/.test(mine.result.content[0].text), "Oakbloom's own steps answer as before: " + mine.result.content[0].text);
   const u = await call('solid.revolve', {});
   ok(!u.ok && /unknown command/.test(u.text), 'unknown command lists the commands');
   p.kill();
