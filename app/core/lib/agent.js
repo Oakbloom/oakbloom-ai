@@ -1142,7 +1142,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       return score ? { ran: 0, failed: [], edges: 0, slabs: 0, step, stl, compare: c, score, design: info.design || null, names: info.names || [], program: cadName(), method: 'levels', levels: info } : null;
     };
     // for the user's status line only: no model text
-    function firstNote(sc, file) { return sc ? `; first version ready: ${Math.round(sc.w05)} % within 0.5 mm, ${path.basename(file)}` : ''; }
+    // (2.203: after the build from the sides it is the second, better version that is ready, and the line says so)
+    function firstNote(sc, file, second) { return sc ? `; ${second ? 'a better version' : 'first version'} ready: ${Math.round(sc.w05)} % within 0.5 mm, ${path.basename(file)}` : ''; }
     const drop = b => { for (const x of b ? [b.step, b.stl, b.design, b.design && b.method === 'skin' && b.design.replace(/\.py$/, '.npz'), b.levels && b.levels.features && b.levels.features.file] : []) { try { if (x) require('fs').unlinkSync(x); } catch {} } };
     const L = await levels();
     if (L && BP.levelsDone(L.score)) {
@@ -1150,7 +1151,9 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       appFiles.add(L.step); if (L.design) appFiles.add(L.design); if (L.levels && L.levels.features) appFiles.add(L.levels.features.file);
       return L;
     }
-    if (L) jobNote = firstNote(L.score, L.step);
+    // 2.203: Stop pressed during the own build: nothing more is built, shown as built or written to the log as built
+    if (signal.aborted) { console.log(`[levels] ${id}: stopped by the user; nothing more is built`); if (L) { appFiles.add(L.step); if (L.design) appFiles.add(L.design); } return L || null; }
+    if (L) jobNote = firstNote(L.score, L.step, !!(L.levels && L.levels.sides));
     const other = await buildOther();
     jobNote = '';
     if (!L) return other;
@@ -1194,6 +1197,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   };
   const buildPiecesNow = async (scan, data, call) => {
     // 2.81: say which stage the build is at (a cast cover took 13 minutes with nothing new on screen)
+    if (signal.aborted) return null;                        // (2.203: stopped: no stage line, no commands, no "built" in the log)
     let cmds = BP.commands(data, { named: !String(process.env.OAK_OFF || '').split(',').includes('named') });
     stage(`${cmds.filter(c => c.command === 'solid.extrude').length} pieces and cuts`);
     await call('file.new', {});
@@ -1916,6 +1920,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           emit({ type: 'step', id: call.id, name: call.name, status: 'running', progress: 'building the pieces…' });
           const b = await buildPieces(result.scan).catch(() => null);
           emit({ type: 'status', text: '' });
+          // 2.203: Stop pressed during the own build: the step says so (it showed "done, 9 pieces along z" for a job that built nothing)
+          if (signal.aborted && !(b && b.step)) { result.summary = 'stopped'; result.text += '\n\nThe user pressed Stop while Oakbloom was building the part from these sketches: no part was built.'; }
           if (b && b.step && b.compare) {
             shot(() => b.compare.image, `Kept${b.method === 'levels' ? ' (real faces, easiest to change)' : b.method === 'skin' ? ' (the skin)' : ' (the pieces)'}, against the scan: green on it, yellow close, orange off, red far`);
             usedConnector = true; builtDesign = b;

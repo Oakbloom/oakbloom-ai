@@ -66,7 +66,8 @@ const D = fs.mkdtempSync(path.join(os.tmpdir(), 't203a-'));
 const scan = path.join(D, 'scan-plate.stl');
 stl(scan, extrude(rect(-30, -20, 30, 20, 1), [circ(0, 0, 4, 32, true)], 5, 1));
 const ptools = p3.tools(p => p);
-async function job(words, script, { attached = true, before = false, named = false, cadquery = true, list = ['scan-plate.stl'] } = {}) {
+async function job(words, script, { attached = true, before = false, named = false, cadquery = true, list = ['scan-plate.stl'], stopIn = null } = {}) {
+  const stopper = new AbortController();
   const stored = [], events = [], cad = [], reqs = [], ran = []; let id = 0;
   const store = { messages: () => stored, addMessage: (c, role, content, d) => { stored.push({ id: ++id, role, content, data: d || {} }); return id; }, getChat: () => null };
   if (before) stored.push({ id: ++id, role: 'user', content: 'Make a CAD part of this scan.', data: { files: [{ name: 'scan-plate.stl' }] } }, { id: ++id, role: 'assistant', content: 'The part is built.', data: { partFiles: ['scan-plate-levels.step'] } });
@@ -79,6 +80,7 @@ async function job(words, script, { attached = true, before = false, named = fal
     if (args.id === 'file.export_stl') fs.copyFileSync(scan, p.path);
     if (args.id === 'file.export_step') fs.writeFileSync(p.path, 'ISO-10303-21;');
     if (args.id === 'scan.pick') return { ok: true, text: JSON.stringify({ share: [0.5, 0.5, 0.5], first: 'pieces' }), summary: 'done' };
+    if (stopIn && args.id === stopIn) { stopper.abort(); return { ok: false, text: 'Error: stopped', summary: 'stopped' }; }
     if (args.id === 'scan.levels' || args.id === 'scan.sides') {
       const k = args.id.slice(5); fs.copyFileSync(scan, p.stl); fs.writeFileSync(p.step, 'ISO-10303-21; ' + k); fs.writeFileSync(p.design, `# made by ${k}\n`);
       return { ok: true, text: JSON.stringify({ valid: true, faces: 9, volume: 1000, levels: [2, 1], regions: 3, seconds: 1, design: p.design, names: ['top_1'], round_holes: [], ...(k === 'sides' ? { sides: 3 } : {}) }), summary: 'done' };
@@ -98,7 +100,7 @@ async function job(words, script, { attached = true, before = false, named = fal
     const calls = typeof next === 'string' ? [] : next.map((c, i) => ({ id: `c${reqs.length}-${i}`, name: c[0], arguments: JSON.stringify(c[1]) }));
     return { content: typeof next === 'string' ? next : '', thinking: '', toolCalls: calls, finishReason: calls.length ? 'tool_calls' : 'stop', stats: { wrote: 5, tokensPerSecond: 10 }, requestChars: 1000, promptTokens: 300 };
   } };
-  await agent.run({ llama, store, tools, connectors, chatId: 'c' + Math.random(), model: 'test-model', signal: new AbortController().signal, emit: e => events.push(e), dataUrl: null });
+  await agent.run({ llama, store, tools, connectors, chatId: 'c' + Math.random(), model: 'test-model', signal: stopper.signal, emit: e => events.push(e), dataUrl: null }).catch(e => { if (!stopper.signal.aborted) throw e; });
   const answer = stored.filter(r => r.role === 'assistant').pop();
   return { stored, events, cad, reqs, ran, answer: answer ? answer.content : '', traced: stored.filter(m => m.role === 'tool' && m.data.name === 'part_sketches') };
 }
@@ -135,6 +137,14 @@ async function job(words, script, { attached = true, before = false, named = fal
   ok(r.ran[0] === 'suggest_tool' && r.stored.filter(m => m.role === 'tool' && m.data.suggest && m.data.suggest.id === 'cadquery').length === 1, 'the Add CadQuery card is shown first: ' + r.ran.join(' '));
   ok(!r.ran.includes('cad__call_command') && !r.cad.length, 'the other program is not started while the card is shown: ' + r.ran.join(' '));
   ok(r.answer === 'Please press Add.', r.answer);
+
+  // Stop pressed while the levels are built: nothing more is built or shown as built, and the step says it was stopped
+  r = await job('Make a CAD part as a STEP file from this scan.', ['Never asked for.'], { stopIn: 'scan.levels' });
+  const after = r.cad.slice(r.cad.findIndex(c => c.id === 'scan.levels') + 1).map(c => c.id);
+  ok(!after.some(c => /^(file\.new|sketch\.|solid\.|file\.export|scan\.sides)/.test(c)), 'after Stop no pieces are drawn and nothing is exported: ' + after.join(' '));
+  ok(!r.events.some(e => e.type === 'status' && /pieces and cuts|saving and checking/.test(e.text)), 'no status line of a build that does not run');
+  ok(r.traced.length === 1 && /pressed Stop .* no part was built/.test(r.traced[0].content) && r.traced[0].data.summary === 'stopped', 'the step says it was stopped: ' + JSON.stringify(r.traced[0] && r.traced[0].data.summary));
+  ok(!/^The part is built/.test(r.answer), 'and no answer claims a part: ' + r.answer.slice(0, 80));
 
   // ---- 3. the chat counts as a CAD chat ----
   const core = fs.readFileSync(path.join(__dirname, '..', 'app', 'core', 'core.js'), 'utf8');
