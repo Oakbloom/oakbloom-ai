@@ -3,6 +3,8 @@
 // the program up in the system's own package list (dnf or Flathub on Linux, winget on Windows), and the chat shows a card:
 // install it, and go on with the job in "This computer". Nothing is installed by this file; it only looks.
 //   - 2.194: "make a logo in Blender" gets the card before the model does a step (early; the sentence is read by lib/appnames.js).
+//   - 2.198: "make a box in SolidCraft" with no SolidCraft here: Oakbloom's own CAD program is offered instead (cad). "Help me install X":
+//     the install card, or for a program no list has, a card that goes on in "This computer", where the model can look up how.
 //   - Only for a program the user wrote the name of, so a word the model came up with never leads to a card.
 //   - The lists are read on the computer itself; the system's own tool fetches them, as it does for its updates.
 'use strict';
@@ -10,7 +12,7 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const platform = require('./platform');
-const { norm, wordsOf, NOT, generic, menu, menuDirs, askedFor } = require('./appnames');
+const { norm, wordsOf, NOT, generic, menu, menuDirs, askedFor, CAD, cadWish, installWish } = require('./appnames');
 
 const SAFE = /^[A-Za-z0-9][A-Za-z0-9+._-]{1,100}$/, KEEP_MS = 60 * 60e3;
 const ALSO = { obs: 'obsstudio', bpy: 'blender', vscode: 'visualstudiocode' };      // short names, and a program's own Python module
@@ -34,26 +36,26 @@ function wingetRows(out) {
 // Small packages mostly bring others along, so their own size would say nothing.
 const mb = n => (n > 20 * 1048576 ? `${Math.round(n / 1048576)} MB, plus what it needs` : '');
 
-async function linux(wants, exec) {
+async function linux(wants, exec, quick) {
   const args = [...wants.values()].map(t => t.toLowerCase().split(' ')).flatMap(w => [w.join('-'), w.join('')]).filter(x => SAFE.test(x));
   if (!args.length) return null;
   const ask = c => exec('dnf', ['-q', ...c, 'repoquery', '--latest-limit=1', '--qf', '%{name}|%{downloadsize}|%{summary}\n', ...new Set(args)], c.length ? 15000 : 60000);
   const pick = out => out.split('\n').map(l => l.split('|')).find(p => p.length > 2 && args.includes(p[0]));
-  const hit = pick((await ask(['-C'])).out) || pick((await ask([])).out);      // first the list that is already here
+  const hit = pick((await ask(['-C'])).out) || (!quick && pick((await ask([])).out));      // first the list that is already here
   if (hit) return { what: hit.slice(2).join('|').trim(), source: "your system's own packages", size: mb(Number(hit[1])), command: `sudo dnf install -y ${hit[0]}`, start: hit[0],
     installed: (await exec('rpm', ['-q', hit[0]], 15000)).code === 0 };
   for (const [key, t] of wants) {
-    const r = await exec('flatpak', ['search', '--columns=name,application,description,remotes', t], 45000);
+    const r = await exec('flatpak', ['search', '--columns=name,application,description,remotes', t], quick ? 8000 : 45000);
     const p = r.out.split('\n').map(l => l.split('\t')).find(c => c.length > 3 && norm(c[0]) === key && SAFE.test(c[1]) && SAFE.test(c[3].split(',')[0]));
     if (p) return { what: p[2].trim(), source: p[3].split(',')[0] === 'flathub' ? 'Flathub' : p[3].split(',')[0], size: '', command: `flatpak install -y ${p[3].split(',')[0]} ${p[1]}`, start: `flatpak run ${p[1]}`,
       installed: (await exec('flatpak', ['info', p[1]], 15000)).code === 0 };
   }
   return null;
 }
-async function windows(wants, exec) {
+async function windows(wants, exec, quick) {
   const common = ['--source', 'winget', '--accept-source-agreements', '--disable-interactivity'];
   for (const [key, t] of wants) {
-    const rows = wingetRows((await exec('winget.exe', ['search', '--query', t, ...common], 60000)).out).sort((a, b) => a.id.length - b.id.length);   // the program itself before its older lines
+    const rows = wingetRows((await exec('winget.exe', ['search', '--query', t, ...common], quick ? 12000 : 60000)).out).sort((a, b) => a.id.length - b.id.length);   // the program itself before its older lines
     const p = rows.find(r => norm(r.name) === key) || rows.find(r => norm(r.id.split('.').slice(1).join('')) === key) || rows.find(r => r.id.split('.').length === 2 && norm(r.id) === key);
     if (p) return { what: `${p.name}, version ${p.version}`, source: "winget, Windows' own package list", size: '', command: `winget install --id ${p.id} -e --source winget --silent --accept-package-agreements --accept-source-agreements`, start: '',
       installed: (await exec('winget.exe', ['list', '--id', p.id, '-e', ...common], 60000)).code === 0 };
@@ -81,14 +83,15 @@ function make({ win = platform.WIN, exec = run, has = onPath, dirs = null, log =
     return hit ? look(new Map([hit])) : null;
   }
   // names: Map of plain name -> as it was written. { name, what, source, size, command, start, installed } or null.
-  async function look(wants) {
+  // quick: only the lists that are already on the computer, for a card before the first step (the full look may take a minute).
+  async function look(wants, quick = false) {
     wants = new Map([...wants].slice(0, 4)); if (!wants.size) return null;
     const key = [...wants.keys()].join(' '), old = known.get(key);
     if (old && Date.now() - old.at < KEEP_MS && !(old.r && !old.r.installed)) return old.r;      // one that was missing may be there by now
     const here = onMenu(wants); if (here) return here;
-    let r = null; try { r = await (win ? windows : linux)(wants, exec); } catch (e) { log(`[programs] ${e.message}`); }
+    let r = null; try { r = await (win ? windows : linux)(wants, exec, quick); } catch (e) { log(`[programs] ${e.message}`); }
     if (r) { const t = [...wants].find(([k]) => norm(r.command).includes(k)) || [...wants][0], n = t[1]; r.name = n === n.toLowerCase() ? n[0].toUpperCase() + n.slice(1) : n; }
-    known.set(key, { at: Date.now(), r });
+    if (r || !quick) known.set(key, { at: Date.now(), r });
     return r;
   }
   const also = (k, t) => (ALSO[k] ? [ALSO[k], { obsstudio: 'OBS Studio', blender: 'Blender', visualstudiocode: 'Visual Studio Code' }[ALSO[k]]] : [k, t]);
@@ -127,8 +130,27 @@ function make({ win = platform.WIN, exec = run, has = onPath, dirs = null, log =
   // Fedora has programs called Grass and Links, and "a cat in grass" is no wish for one.
   async function early(about = {}) {
     fedoraApps();
+    const install = installWish(about.last); if (install.size) return installing(install, about);
     const wants = wished(about), p = onMenu(wants) || await fedoraApp(new Map([...wants].filter(([, t]) => /^\p{Lu}/u.test(t))));
-    return p && card(p, [...wants.keys()].filter(k => norm(p.name + ' ' + p.command + ' ' + p.start).includes(k)));
+    if (!p) return cad(about);
+    return card(p, [...wants.keys()].filter(k => norm(p.name + ' ' + p.command + ' ' + p.start).includes(k)));
+  }
+  // 2.198: a part wanted in a CAD program that is not here. { cad: its name, '' when they asked for CadQuery itself }, or a card for a program
+  // the system's lists do have (FreeCAD), or null. about.cadOpen: CadQuery can be added and was not offered in this chat before.
+  async function cad(about = {}, text = about.last) {
+    const k = cadWish(text); if (!k || !wished({ ...about, last: text }).has(k)) return null;
+    if (k === 'cadquery') return about.cadOpen ? { cad: '' } : null;
+    const p = has(k) ? null : await look(new Map([[k, CAD.get(k)]]), true);
+    return p ? card(p, [k]) : about.cadOpen && !has(k) ? { cad: CAD.get(k) } : null;
+  }
+  async function installing(wants, { said = '', worked = false, cadOpen = false } = {}) {
+    const [k, t] = [...wants][0]; if (k === 'cadquery') return cadOpen ? { cad: '' } : null;
+    if (onMenu(wants)) return null;                                                 // it is there: the model answers
+    const p = await look(wants, true); if (p) return p.installed ? null : card({ ...p, only: true }, [k]);
+    if (worked) return null;                                                        // may be meant for the workspace the chat works in
+    const as = CAD.get(k) || names(said).get(k) || t, name = as === as.toLowerCase() ? as[0].toUpperCase() + as.slice(1) : as;
+    return { ok: true, sources: [], summary: 'needs This computer', install: { name, what: '', source: '', size: '', command: '', start: '', installed: false, turnOn: true, keys: [k] },
+      text: `Installing ${name} works in "This computer", which is off in this chat. A card with a button now offers the user to turn it on and go on there.` };
   }
   // 2.194: a step that would build a copy of a program the user named inside the workspace ("pip install bpy"). null: another step.
   async function copying(a = {}, about = {}) {
@@ -152,7 +174,7 @@ function make({ win = platform.WIN, exec = run, has = onPath, dirs = null, log =
     return p.installed ? (p.start && p.start.includes(' ') ? `\n[Oakbloom: ${p.name} is installed. Start it with: ${p.start}]` : '')
       : `\n[Oakbloom: ${p.name} is not installed. If the job needs it, install it with: ${p.command}\nThe user is asked before it runs. Do not do the job another way without telling them.]`;
   }
-  return { look, named, missing, offer, hint, early, copying, note };
+  return { look, named, missing, offer, hint, early, cad, copying, note };
 }
 
 module.exports = { make, wingetRows, names, norm };

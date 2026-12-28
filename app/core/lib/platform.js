@@ -168,4 +168,10 @@ function accentColor() {
     { windowsHide: true, timeout: 4000 }, (err, out) => { accentAt = Date.now(); accentLast = err ? null : parseAccentPalette(out); resolve(accentLast); }));
 }
 
-module.exports = { accentColor, parseAccentPalette, WIN, LINUX, bgOptions, children, killTree, killKept, isProgram, pathKey, alive, withFront, openPath, showInFolder, trash, documentsFolderNow, zenityPick, names };
+// 2.198: the system's name and version as the user knows it ("Fedora Linux 45", "Windows 11"), for the model's instructions.
+function systemName(file = '/etc/os-release') {
+  if (WIN) return `Windows ${Number(os.release().split('.')[2]) >= 22000 ? 11 : 10}`;
+  try { const t = fs.readFileSync(file, 'utf8'), get = k => (new RegExp(`^${k}="?([^"\n]*)`, 'm').exec(t) || [])[1] || ''; return `${get('NAME')} ${get('VERSION_ID')}`.trim().slice(0, 40) || 'Linux'; } catch { return LINUX ? 'Linux' : ''; }
+}
+
+module.exports = { systemName, accentColor, parseAccentPalette, WIN, LINUX, bgOptions, children, killTree, killKept, isProgram, pathKey, alive, withFront, openPath, showInFolder, trash, documentsFolderNow, zenityPick, names };

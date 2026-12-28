@@ -45,6 +45,7 @@ const CADQUERY_STEPS = SOLIDCRAFT_STEPS.replace('Using SolidCraft:', 'Using CadQ
   .replace(' (timeline.delete leaves the sketches)', '');
 const CQ_SKIP = /^(trame|numba|scipy)/i;   // CadQuery's viewer and optional maths: not needed to build and export parts
 const cqPython = dir => (process.platform === 'win32' ? path.join(dir, 'env', 'Scripts', 'python.exe') : path.join(dir, 'env', 'bin', 'python'));
+const CQ_SIZE = process.platform === 'linux' ? '1.3 GB' : '800 MB';      // 2.198: measured on both (VTK alone is 0.6 GB on Linux)
 async function setupCadQuery(h) {
   const into = path.join(h.dir, h.version), py = cqPython(into);
   const uvx = h.uvx(), uv = /uvx(\.exe)?$/i.test(uvx) ? uvx.replace(/uvx(\.exe)?$/i, m => m.replace('uvx', 'uv')) : 'uv';
@@ -59,7 +60,7 @@ async function setupCadQuery(h) {
   // CadQuery's own needs from PyPI, without its viewer (trame, about 1 GB with what it pulls in) and optional maths
   let deps = [];
   try { deps = ((await getJson(`${SOURCES.pypi}/pypi/cadquery/${h.version}/json`)).info.requires_dist || []).filter(d => !/;\s*extra\s*==/.test(d) && !CQ_SKIP.test(d)).map(d => d.split(';')[0].replace(/\s+/g, '')); } catch {}
-  h.tell('Downloading CadQuery and OpenCascade (about 800 MB once installed)…');
+  h.tell(`Downloading CadQuery (${CQ_SIZE})…`);
   if (deps.length) { r = await h.run(uv, ['pip', 'install', '--no-cache', '--python', py, ...deps], { timeout: 1800000 }); if (r.code) return { ok: false, text: `CadQuery's parts could not be installed (${r.out.trim().split('\n').pop().trim()}).${await require('./appcontrol').hint('it', r.out)}` }; }
   r = await h.run(uv, ['pip', 'install', '--no-cache', '--python', py, '--no-deps', `cadquery==${h.version}`], { timeout: 600000 });
   if (r.code || !(await ok())) return { ok: false, text: `CadQuery could not be installed (${r.out.trim().split('\n').pop().trim()}).${await require('./appcontrol').hint('it', r.out)}` };
@@ -67,7 +68,7 @@ async function setupCadQuery(h) {
 }
 const CATALOG = [
   {
-    id: 'cadquery', name: 'CadQuery', licence: 'Apache-2.0 (CadQuery, OpenCascade: LGPL-2.1)', size: 'about 800 MB (Python, CadQuery, OpenCascade)',
+    id: 'cadquery', name: 'CadQuery', licence: 'Apache-2.0 (CadQuery, OpenCascade: LGPL-2.1)', size: `about ${CQ_SIZE} (Python, CadQuery, OpenCascade)`,
     short: 'CAD in Python', parts: true,
     what: 'The CAD program Oakbloom builds parts with: a CAD kernel (OpenCascade) driven by Python. Oakbloom and the model build solid parts and export STEP and STL; the design is saved as a CadQuery script with its named sizes at the top.',
     home: 'https://cadquery.readthedocs.io', kind: 'uvx', needs: ['uv'], source: { type: 'pypi', pkg: 'cadquery' }, fallback: '2.8.0',
@@ -485,4 +486,4 @@ function suggestDefs(open) {
   return [SUGGEST, FIND];
 }
 
-module.exports = { make, suggestDefs, CATALOG, findIn, newer, SCAN_STEPS, SOLIDCRAFT_STEPS, CADQUERY_STEPS, livePage };
+module.exports = { make, suggestDefs, CATALOG, findIn, newer, SCAN_STEPS, SOLIDCRAFT_STEPS, CADQUERY_STEPS, CQ_SIZE, livePage };

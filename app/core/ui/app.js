@@ -1123,9 +1123,16 @@ function suggestCard(sg) {
   } else card.append(el('div', 'quiet small suggest-meta', [sg.licence, sg.size, sg.registry ? 'from the MCP Registry, set up by Oakbloom' : 'built into Oakbloom', sg.note].filter(Boolean).join(' · ')));
   const row = el('div', 'actions-row approve-actions');
   const done = (text, good) => { row.textContent = ''; row.append(el('span', `small ${good ? 'good-text' : 'quiet'}`, text)); };
-  const add = el('button', sg.unchecked ? 'btn-quiet' : 'btn-main', sg.unchecked ? `Add ${sg.name} (unchecked)` : `Add ${sg.name}`); add.type = 'button';
-  const no = el('button', sg.unchecked ? 'btn-main' : 'btn-quiet', 'Not now'); no.type = 'button';
-  no.addEventListener('click', () => done(`Not added. You can add ${sg.name} later in Setup → Connectors.`, false));
+  const add = el('button', sg.unchecked ? 'btn-quiet' : 'btn-main', sg.unchecked ? `Add ${sg.name} (unchecked)` : `Add ${sg.name}${sg.goOn ? ' and go on' : ''}`); add.type = 'button';
+  const no = el('button', sg.unchecked ? 'btn-main' : 'btn-quiet', sg.goOn ? 'Go on without it' : 'Not now'); no.type = 'button';
+  // 2.198, sg.goOn: the answer stopped at this card, so its buttons go on with the job, unless the user has written something since.
+  const newer = () => !card.isConnected || [...log.querySelectorAll('.msg.user')].some(m => card.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const goOn = () => {
+    const send = () => { if (say(`${sg.name} is added. Use ${sg.name} for what I asked.`)) done(`${sg.name} is added. Going on with it.`, true); };
+    if (newer()) return done(`${sg.name} is added. It works from your next message.`, true);
+    done(`${sg.name} is added.`, true); const b = el('button', 'btn-main', `Go on with ${sg.name}`); b.type = 'button'; b.addEventListener('click', send); row.append(b);
+  };
+  no.addEventListener('click', () => { if (!sg.goOn || newer()) done(`Not added. You can add ${sg.name} later in Setup → Connectors.`, false); else if (say('Go on without it.')) done('Going on without it.', false); });
   add.addEventListener('click', async () => {
     no.remove();
     const here = inlineJob(add); here.set('Starting…', null);
@@ -1138,11 +1145,12 @@ function suggestCard(sg) {
       });
     } catch (e) { failed = e.message; }
     if (failed) here.done(failed, true);
+    else if (sg.goOn) { goOn(); const b = row.querySelector('button'); if (b && !state.busy) b.click(); }
     else done(`${sg.name} is added. ${after ? after + ' Then it' : 'It'} works from your next message.`, true);
   });
   row.append(add, no); card.append(row);
   if (sg.unchecked) getJson('/api/connectors').then(r => { if (r.connectors.some(c => c.unchecked === sg.registry) && row.contains(add)) done(`${sg.name} is added (unchecked).`, true); }).catch(() => {});
-  else getJson('/api/tools').then(r => { const t = r.tools.find(x => x.id === sg.id); if (t && t.added && row.contains(add)) done(`${sg.name} is added.${t.setupNote ? ' ' + t.setupNote : ''}`, true); }).catch(() => {});
+  else getJson('/api/tools').then(r => { const t = r.tools.find(x => x.id === sg.id); if (t && t.added && row.contains(add) && sg.goOn) goOn(); else if (t && t.added && row.contains(add)) done(`${sg.name} is added.${t.setupNote ? ' ' + t.setupNote : ''}`, true); }).catch(() => {});
   return card;
 }
 // 2.72: the standard workspace has no terminal (git, npm, pip). The Full workspace has, so the chat offers it: set it
@@ -1176,30 +1184,31 @@ function fullCard() {
   }).catch(() => {});
   return card;
 }
+// A message sent by a button on a card.
+function say(text, extra) {
+  if (state.busy || !$('model').value) { flashHint('Wait until the answer is finished.'); return false; }
+  const typed = input.value, items = pending;                     // what is being typed stays in the box
+  input.value = text; pending = []; sendExtra = extra; $('ask').requestSubmit();
+  input.value = typed; pending = items; drawAttachments(); autosize(); updateSend();
+  return true;
+}
 // 2.182: the user named a program that this chat cannot reach. The button goes on in "This computer": the model installs it
 // with the command shown here (that is the yes to it, once; the system still asks for the password) and does the job with it.
 function installCard(p) {
   const card = el('div', 'approve-card suggest-card install-card'); card.setAttribute('role', 'group');
-  const q = el('div', 'approve-q'); q.append(el('span', 'ico', '\u{1F4E6}'), el('span', null, p.installed ? `Use ${p.name} on this computer?` : `${p.name} is not installed. Install it?`));
-  card.append(q, el('div', 'approve-what', p.what));
-  if (!p.installed) {
+  const q = el('div', 'approve-q'); q.append(el('span', 'ico', '\u{1F4E6}'), el('span', null, p.installed ? `Use ${p.name} on this computer?` : p.turnOn ? `Install ${p.name} on this computer?` : `${p.name} is not installed. Install it?`));
+  card.append(q, el('div', 'approve-what', p.turnOn ? 'It was not found in the system\'s own package lists, so Oakbloom first looks up how it is installed.' : p.what));
+  if (!p.installed && !p.turnOn) {
     card.append(el('div', 'quiet small suggest-meta', [`From ${p.source}`, p.size].filter(Boolean).join(' · ')), el('pre', 'install-cmd', p.command));
   }
-  card.append(el('div', 'quiet small suggest-meta', (p.installed ? '' : /^sudo dnf /.test(p.command) ? 'Your yes covers the whole install, with any library it turns out to lack. The system asks for your password once. ' : 'Your yes covers the install. ') + 'The chat then goes on in "This computer", outside the sealed workspace, where you allow each change.'));
+  card.append(el('div', 'quiet small suggest-meta', (p.installed || p.turnOn ? '' : /^sudo dnf /.test(p.command) ? 'Your yes covers the whole install, with any library it turns out to lack. The system asks for your password once. ' : 'Your yes covers the install. ') + 'The chat then goes on in "This computer", outside the sealed workspace, where you allow each change.'));
   const row = el('div', 'actions-row approve-actions');
   const done = text => { row.textContent = ''; row.append(el('span', 'small quiet', text)); };
-  const go = el('button', 'btn-main', p.installed ? `Use ${p.name}` : 'Install and go on'), no = el('button', 'btn-quiet', 'Go on without it'); go.type = no.type = 'button';
-  const say = (text, extra) => {
-    if (state.busy || !$('model').value) { flashHint('Wait until the answer is finished.'); return false; }
-    const typed = input.value, items = pending;                     // what is being typed stays in the box
-    input.value = text; pending = []; sendExtra = extra; $('ask').requestSubmit();
-    input.value = typed; pending = items; drawAttachments(); autosize(); updateSend();
-    return true;
-  };
+  const go = el('button', 'btn-main', p.installed ? `Use ${p.name}` : p.turnOn ? 'Turn on This computer' : p.only ? `Install ${p.name}` : 'Install and go on'), no = el('button', 'btn-quiet', 'Go on without it'); go.type = no.type = 'button';
   go.addEventListener('click', () => {
     if (state.busy) { flashHint('Wait until the answer is finished.'); return; }
     if (!pcOn()) { $('research').checked = false; syncResearch(); syncPc(true); }
-    if (say(p.installed ? `Use ${p.name} on this computer for what I asked.${p.start.includes(' ') ? ` It starts with: ${p.start}` : ''}` : `Yes, install ${p.name} with this command, then use it for what I asked: ${p.command}`, p.installed ? null : { install: p.command })) done(p.installed ? 'Going on in "This computer".' : 'You said yes to installing it.');
+    if (say(p.installed ? `Use ${p.name} on this computer for what I asked.${p.start.includes(' ') ? ` It starts with: ${p.start}` : ''}` : p.turnOn ? `Install ${p.name} on this computer. First look up its maker's own way to install it here.` : `Yes, install ${p.name} with this command${p.only ? '' : ', then use it for what I asked'}: ${p.command}`, p.installed || p.turnOn ? null : { install: p.command })) done(p.installed || p.turnOn ? 'Going on in "This computer".' : 'You said yes to installing it.');
   });
   no.addEventListener('click', () => { if (say('Go on without it.')) done(p.installed ? 'Going on without it.' : 'Not installed.'); });
   row.append(go, no); card.append(row);
