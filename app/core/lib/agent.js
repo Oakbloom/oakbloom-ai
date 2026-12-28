@@ -889,7 +889,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     // asks), Oakbloom's own export and build go ahead without another question.
     const who = n && connectors.connectorOf(n);
     if (!n || (connectors.needsApproval(n) && !(who && allowedHere.has(who.id)))) return null;
-    return (command, params) => connectors.execute(n, { id: command, params, ...(/cadquery/i.test(who.name) ? { own: true } : {}) }, signal);   // own (2.199): a cut that finds nothing left to cut is no error here
+    return (command, params) => connectors.execute(n, { id: command, params, ...(/cadquery/i.test(who.name) ? { own: true } : {}) }, signal);   // own (2.200): a cut that finds nothing left to cut is no error here
   };
   const saveBest = async score => {
     const call = cadCall(); if (!call || !score.model) return;

@@ -387,7 +387,7 @@ class Session:
             try:
                 self.d.missed = False
                 self.run(c, p)
-                if self.d.missed:                            # 2.199: a hole that a changed size leaves outside the part
+                if self.d.missed:                            # 2.200: a hole that a changed size leaves outside the part
                     self.missed.add(i)
                     if i not in missed:
                         errors.append(f'{c} {p.get("name") or p.get("sketch") or ""}: with these sizes this step does nothing, it misses the part')
@@ -497,7 +497,7 @@ S = Session()
 
 def call_tool(name, a):
     a = a or {}
-    S.d.strict = not a.get('own')          # 2.199, own: a step of Oakbloom's own build, where a cut may well find nothing left to cut
+    S.d.strict = not a.get('own')          # 2.200, own: a step of Oakbloom's own build, where a cut may well find nothing left to cut
     if name == 'call_command':
         cmd, prm = a.get('id') or a.get('command'), a.get('params') or {}
         if cmd not in COMMANDS and isinstance(prm, dict) and prm.get('command') in COMMANDS:   # {id: anything, params: {command, params}}: meant as that command

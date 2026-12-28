@@ -100,7 +100,7 @@ b = cq.Workplane().box(20, 20, 10).val(); e = min(b.Edges(), key=lambda x: x.dis
 L = cq.Workplane().box(20, 20, 10).union(cq.Workplane().box(20, 5, 20).translate((0, -7.5, 5))).val(); f = min(L.Edges(), key=lambda x: x.distance(cq.Vertex.makeVertex(0, -5, 5)))
 print(abs(D._swept(b, 'round', 2, e).Volume() - b.fillet(2, [e]).Volume()) < 1e-6, abs(D._swept(L, 'round', 2, f).Volume() - L.fillet(2, [f]).Volume()) < 1e-6, D._swept(b, 'round', 12, e) is None)`]).toString().trim();
   ok(hand === 'True True True', 'hand-built rounds match the kernel, and one too big is refused: ' + hand);
-  // 2.199: the box of a real chat, 10 x 10 x 50 with two crossing 3 mm holes. A small model put a hole outside the part, and was told "done".
+  // 2.200: the box of a real chat, 10 x 10 x 50 with two crossing 3 mm holes. A small model put a hole outside the part, and was told "done".
   const batch = async commands => { const m = await rpc('tools/call', { name: 'batch', arguments: { commands: commands.map(([command, params]) => ({ command, params })) } }); return { ok: !m.result.isError, text: m.result.content[0].text }; };
   const box = [['file.new', {}], ['sketch.create', { name: 'b', plane: 'XY' }], ['sketch.rectangle.center', { sketch: 'b', center: [0, 0], corner: [5, 5] }], ['solid.extrude', { sketch: 'b', distance: 50, operation: 'new' }]];
   const drill = (name, plane, y, more) => [['sketch.create', { name, plane }], ['sketch.circle.center', { sketch: name, center: [0, y], diameter: 3 }], ['solid.extrude', { sketch: name, operation: 'cut', through_all: true, direction: 'symmetric', name, ...more }]];

@@ -40,7 +40,7 @@ class Design:
         self.sketches = {}   # name -> {plane, offset, items: [(kind, data)]}
         self.bodies = []     # cq.Shape solids
         self.features = {}   # name -> {tools: [shapes], op}
-        # 2.199: a step that does nothing is an error when a model draws (strict), and only noted (missed) when Oakbloom builds or a
+        # 2.200: a step that does nothing is an error when a model draws (strict), and only noted (missed) when Oakbloom builds or a
         # saved script runs; notes: what a step did only in part.
         self.strict, self.missed, self.notes = False, False, []
 
@@ -217,7 +217,7 @@ class Design:
         self.features[name or sketch] = {'tools': [tool], 'op': operation}
 
     def _partly(self, tools, tool, behind, hint):
-        """2.199: notes for a cut of which only some outlines meet the part, or that goes one way only and leaves the other side."""
+        """2.200: notes for a cut of which only some outlines meet the part, or that goes one way only and leaves the other side."""
         if 1 < len(tools) <= 24:
             off = [t for t in tools if all(t.distance(b) > 1e-6 for b in self.bodies)]
             if off and len(off) < len(tools):
