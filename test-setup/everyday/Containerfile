@@ -1,0 +1,8 @@
+# The throw-away computer the everyday jobs run on: Fedora with one person ("alex"), a browser and nothing private in it.
+# build.sh adds ca.pem (only needed behind a proxy; may be empty).
+FROM registry.fedoraproject.org/fedora:45
+COPY ca.pem /etc/pki/ca-trust/source/anchors/extra.pem
+RUN update-ca-trust
+RUN dnf -y install --setopt=install_weak_deps=False chromium python3 git-core util-linux procps-ng iproute findutils tar xz unzip which sudo less man-db diffutils file \
+    libatomic passwd systemd fontconfig google-noto-sans-fonts google-noto-emoji-fonts hostname pciutils bzip2 && dnf clean all
+RUN useradd -m -G wheel alex && echo 'alex ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/alex

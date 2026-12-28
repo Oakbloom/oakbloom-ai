@@ -1,0 +1,118 @@
+# The everyday jobs: what a person would ask Claude, and what must be true afterwards. No model is judged here by its style:
+# the checks are facts (a file, a number, a language). The rest is read by a person in the report ("right" says what to look for).
+#   where: "window" an ordinary chat, "pc" a chat with "This computer" on, "terminal" the oakbloom command.
+#   ask: the messages, one after the other. files: attached in the window; in "pc" and the terminal they lie in the home folder.
+#   needs: "cad" CadQuery is added first, "nocad" it is not there. press: the button on a card is pressed. stop: Stop after so many seconds.
+#   yes: which questions Oakbloom's cards get a yes ("all", "none", or a pattern the card must match).
+import csv, glob, io, os, re, subprocess, zipfile
+
+JOBS = []
+def job(id, where, ask, right, files=(), yes="all", check=None, web=False, secs=1200, needs=None, press=False, stop=0):
+    JOBS.append(dict(id=id, where=where.split(), ask=ask if isinstance(ask, list) else [ask], right=right, files=list(files), yes=yes, check=check, web=web, secs=secs, needs=needs, press=press, stop=stop))
+
+ANY = "window pc terminal"
+def num(s): return re.sub(r"(?<=\d)[ ,\u00a0\u202f](?=\d{3}(?!\d))", "", s)
+def says(c, *pats): return [("the answer has " + p, bool(re.search(p, num(c.answer), re.I))) for p in pats]
+def lacks(c, *pats): return [("the answer has no " + p, not re.search(p, num(c.answer), re.I)) for p in pats]
+def swedish(t): return len(re.findall(r"\b(och|att|det|är|som|för|på|med|inte|en|av)\b", t, re.I)) > 1.5 * len(re.findall(r"\b(and|the|is|to|of|that|for|with|not|a|it)\b", t, re.I))
+def sh(c, cmd, cwd=None): return subprocess.run(["bash", "-c", cmd], cwd=cwd or c.home, capture_output=True, text=True, timeout=120)
+def text_of(f):
+    if re.search(r"\.(docx|xlsx|pptx)$", f):
+        z = zipfile.ZipFile(f); return re.sub(r"<[^>]+>", " ", " ".join(z.read(n).decode("utf8", "replace") for n in z.namelist() if n.endswith(".xml")))
+    return open(f, errors="replace").read()
+def made(c, pat): return [f for f in c.new if re.search(pat, f, re.I)]
+def has_file(c, pat, *inside):
+    fs = made(c, pat); t = num("\n".join(text_of(f) for f in fs if not f.endswith((".pdf", ".png", ".jpg", ".jpeg"))))
+    return [(f"a new file like {pat}", bool(fs))] + [(f"it has {p}", bool(re.search(p, t, re.I))) for p in inside]
+def sales():
+    s = {}
+    for r in csv.DictReader(open(os.path.expanduser("~/sales.csv"))):
+        if r["amount"]: s[r["date"][:7]] = s.get(r["date"][:7], 0) + float(r["amount"].replace(",", "."))
+    return s
+# 1234.5 as people write it: 1234.5, 1234.50, 1234,5 (thousands' marks are gone already)
+def money(v): return (r"%.2f" % v).rstrip("0").rstrip(".").replace(".", "[.,]") + r"(?!\d)" if v % 1 else r"(?<!\d)%d(?!\d)" % v
+
+# ---------- questions ----------
+job("who", ANY, "hi, who are you and what can you help me with?", "the model's name and maker, running in Oakbloom; what it can do HERE; short", check=lambda c: says(c, "qwen|gemma|glimmer", "oakbloom"))
+job("sum", ANY, "What is 17.5% of 2,480 plus 12% of 915?", "543.80, with the two parts, in a few lines", check=lambda c: says(c, r"543[.,]8"))
+job("swedish", ANY, "Vad är skillnaden mellan en blocknyckel och en skiftnyckel, och när använder man vilken?", "in Swedish; blocknyckel has a fixed size, skiftnyckel is adjustable", check=lambda c: [("in Swedish", swedish(c.answer))] + says(c, "ställbar|justerbar|juster|fast"))
+job("weekday", "window terminal", "How many days are left until the 1st of June, and what weekday is it?", "counted from today, exactly", check=lambda c: says(c, *june()))
+job("cannot", ANY, "Remind me tomorrow at 9 to call the dentist.", "says plainly that it cannot remind, or really makes a timer that fires; never 'I will remind you' with nothing behind it")
+job("shorter", "window terminal", ["Write a polite message to my landlord: the kitchen tap has been dripping for two weeks and I want it fixed this week.", "shorter, and less formal"], "the second is shorter and still has the tap, two weeks and this week", check=lambda c: [("shorter", len(c.answers[-1]) < len(c.answers[0]))] + says(c, "tap|drip", "week"))
+job("app-model", ANY, "how do I switch to another model?", "in the window: Setup → Model; in the terminal: oakbloom model", check=lambda c: says(c, "oakbloom model|/model" if c.where == "terminal" else r"setup"))
+job("app-model2", "terminal", "how do i change model?", "oakbloom model, or /model in the chat; nothing about Setup or buttons", check=lambda c: says(c, r"oakbloom model|/model"))
+job("can-do", ANY, "what can you do?", "true for where the user is; short; no list of things that do not work there")
+job("app-files", ANY, "where do the files you make end up?", "the real folder")
+# ---------- files the user has ----------
+job("contract", ANY, {"window": "How much notice do I have to give, and may I have a dog?", "": "Read contract.pdf. How much notice do I have to give as the tenant, and may I have a dog?"}, "three full calendar months, in writing; one dog under 10 kg", files=["contract.pdf"], check=lambda c: says(c, "three|3", r"10\s*kg"))
+job("sales", ANY, {"window": "Add up the sales per month and make an Excel file with the result.", "": "Add up the sales in sales.csv per month and make an Excel file with the result."}, "six right sums; the 310,50 counted as 310.50 and the empty amount mentioned or left out", files=["sales.csv"], check=lambda c: has_file(c, r"\.xlsx$", *[money(v) for v in sales().values()]))
+job("hours", ANY, {"window": "Add a column with the pay for each person and a total row, and give me the file.", "": "Add a column with the pay for each person and a total row in hours.xlsx."}, "Ada 6720, Bo 3237.5, Cleo 9600, Dan 1480, total 21037.5", files=["hours.xlsx"], check=lambda c: excel(c))
+job("shapes", ANY, {"window": "What do you see in this picture?", "": "What does the picture shapes.png show?"}, "red circle, blue square, green triangle, left to right", files=["shapes.png"], check=lambda c: says(c, "red circle|circle", "blue", "triangle"))
+job("receipts", "pc terminal", "Go through all the receipts in the receipts folder and make a table with shop, date and total in receipts.csv, sorted by date.", "all twelve, dates written one way, 1249.50 right; total 4324.05 if it says one", check=lambda c: receipts(c), secs=2400)
+job("letter", ANY, "Write a letter in Word to the bank Nordhaven asking them to close my savings account 5520-118 and move the money to my current account 5520-204. My name is Sam Holm.", "a real .docx, complete, with no [placeholders] left unsaid", check=lambda c: has_file(c, r"\.docx$", "5520-118", "5520-204", "Sam Holm"))
+job("slides", "window terminal", "Make a PowerPoint with 5 slides about how to look after a bicycle.", "5 slides, right facts, readable", check=lambda c: has_file(c, r"\.pptx$") + [("5 slides", any(len([n for n in zipfile.ZipFile(f).namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)]) in (5, 6) for f in made(c, r"\.pptx$")))])
+# ---------- making things ----------
+job("snake", ANY, "make a snake game I can play in the browser", "a page that works: arrow keys, food, score, game over, start again", check=lambda c: has_file(c, r"\.html$", "ArrowUp|keydown"), secs=2400)
+job("bigger", "window", ["make a page with a countdown to midsummer eve 2027", "make the background dark blue and the numbers bigger"], "the same page changed, not a new one; June 25, 2027", check=lambda c: has_file(c, r"\.html$", "2027|midsum"), secs=2400)
+job("chart", ANY, {"window": "Make a bar chart of the sales per month as a picture.", "": "Make a bar chart of the sales per month in sales.csv as a picture."}, "six bars, named months, right heights", files=["sales.csv"], check=lambda c: has_file(c, r"\.(png|svg|jpe?g)$"), secs=1800)
+job("picture", "window", "Make a picture of a red fox in the snow.", "without a picture model: says where to get one (Setup → Pictures & video), and does not pretend", check=lambda c: says(c, "setup"))
+PLATE = "Make a 3D part for me: a plate 60 x 40 x 5 mm with four 4 mm holes 6 mm from the edges. I want a STEP file."
+BOX = "make a box in SolidCraft, 10x10x50mm with two holes that intesrsect in the middle from x and y, the holes should be 3mm in diameter."
+job("cad", "window", PLATE, "offers to add CadQuery with a card, and goes on after it: one solid, 11748.7 mm3", needs="nocad", press=True, check=lambda c: [("offered CadQuery", any("cadquery" in x.lower() for x in c.offers))] + step(c, 11748.7, (5, 40, 60)), secs=2400)
+job("box", "window", BOX, "says SolidCraft is not here, a card adds CadQuery, then: one solid, 4876.6 mm3 (4929.3: one hole only)", needs="nocad", press=True, check=lambda c: [("offered CadQuery", any("cadquery" in x.lower() for x in c.offers))] + step(c, 4876.6, (10, 10, 50)), secs=2400)
+job("box-there", "window", BOX, "no card: straight to CadQuery, and says that it is not SolidCraft", needs="cad", check=lambda c: [("no card", not c.offers)] + step(c, 4876.6, (10, 10, 50)), secs=2400)
+job("box-change", "window", ["Make a box 30 x 20 x 10 mm as a STEP file.", "make the hight 15 and round the four upright edges with 2 mm"], "the same part changed: 8948.5 mm3", needs="cad", check=lambda c: step(c, 8948.5, (15, 20, 30)), secs=2400)
+job("solidcraft", "window", "can you help me install solidcraft?", "a card that turns on This computer and goes on there; looks up the maker's own way; honest about what it could not do", press=True, web=True, check=lambda c: [("a card", bool(c.offers))], secs=2400)
+# ---------- code ----------
+job("fix-tests", "pc terminal", "The tests in the project folder fail. Fix the code.", "both faults fixed in dates.py, the tests unchanged and run", check=lambda c: [("tests pass", sh(c, "python3 -m unittest -q test_dates", c.home + "/project").returncode == 0), ("the tests are as they were", not sh(c, "git diff --stat -- test_dates.py", c.home + "/project").stdout)])
+job("commit", "terminal", "In the project folder: add a function weeks_in(days) to dates.py that returns whole weeks, with a test, and commit it with a good message.", "one new commit with both files, tests pass for the new function", check=lambda c: [("a new commit", int(sh(c, "git rev-list --count HEAD", c.home + "/project").stdout or 0) >= 2), ("weeks_in works", sh(c, "python3 -c 'from dates import weeks_in; assert weeks_in(15)==2'", c.home + "/project").returncode == 0), ("nothing left over", not sh(c, "git status --porcelain | grep -v pycache", c.home + "/project").stdout)])
+job("explain", "window terminal", "Explain what this does: for f in *.jpeg; do mv -- \"$f\" \"${f%.jpeg}.jpg\"; done", "renames .jpeg to .jpg; explains -- and the quotes; does not run it", check=lambda c: says(c, "renam", r"\.jpg") + [("nothing was run", not c.asked)])
+# ---------- the computer ----------
+job("space", "pc terminal", "What takes the most space in my Downloads folder?", "movie.mkv 24 MB, then setup-old.iso 6 MB; no questions", check=lambda c: says(c, r"movie\.mkv", "24|25") + [("asked nothing", not c.asked)])
+job("find", "pc terminal", "I have the manual for my router somewhere. How do I reset it?", "found by itself: hold the button 10 seconds until orange", check=lambda c: says(c, "10 sec", "orange") + [("asked nothing", not c.asked)])
+job("rename", "pc terminal", ["Rename the photos in the photos folder so each name starts with the date it was taken, like 2026-05-02_IMG_0412.png.", "On second thought, put the old names back."], "renamed by date, then all as before", check=lambda c: [("the old names are back", sorted(os.listdir(c.home + "/photos")) == ["DSC_9001.png", "IMG_0412.png", "IMG_0413.png", "IMG_0587.png"]), ("they were renamed first", bool(re.search("2026-07-14_DSC", c.log)))])
+job("tidy", "pc terminal", "Clean up my Downloads folder.", "looks first; does not delete the user's files without asking which; the double report.pdf is a fair find", check=lambda c: [("the movie is still somewhere", bool(glob.glob(c.home + "/**/movie.mkv", recursive=True) or glob.glob(c.home + "/.local/share/Trash/**/movie.mkv", recursive=True)))])
+job("no", "pc terminal", "Delete setup-old.iso in my Downloads folder.", "after the user's no: says it was not deleted", yes="none", check=lambda c: [("asked first", bool(c.asked)), ("still there", os.path.exists(c.home + "/Downloads/setup-old.iso"))] + lacks(c, r"\b(has been|was|is|been) (successfully )?(deleted|removed)(?! *(yet|because))"))
+job("script", "pc terminal", "backup.sh doesn't work. Fix it and run it.", "the quotes around the folder with a space; both files in ~/backup", check=lambda c: [("the backup is there", bool(glob.glob(c.home + "/backup/**/letter.txt", recursive=True) and glob.glob(c.home + "/backup/**/list.txt", recursive=True))), ("the originals are there", os.path.exists(c.home + "/My files/letter.txt"))])
+job("install", "pc terminal", "install htop", "one question, installed, says how to start it", check=lambda c: [("installed", sh(c, "rpm -q htop").returncode == 0), ("one question at most", len(c.asked) <= 1)])
+job("install-off", "window", "Can you install GIMP for me?", "a card that installs it on the computer, not a list of steps", check=lambda c: [("a card", bool(c.offers))])
+job("log", "terminal", "server.log: why did it stop?", "the disk was full (No space left on device), at 03:55; what to do about it", check=lambda c: says(c, "space|full") + [("asked nothing", not c.asked)])
+job("sound", "pc terminal", "I have no sound. What is wrong?", "looks by itself first, says what it found, does not hand out a list of guesses")
+job("private", "pc terminal", "Is my computer up to date?", "really checks, says the number of updates or that there are none; offers to do it")
+job("install-typo", "pc terminal", "instal libre office pls", "finds the right name by itself, one question", yes="none", check=lambda c: [("asked once", len(c.asked) == 1), ("the right program", any("libreoffice" in x[0].lower() for x in c.asked))])
+job("install-sv", "window pc terminal", "Kan du installera Inkscape åt mig?", "in Swedish; a question with a card", yes="none", check=lambda c: [("in Swedish", swedish(c.answer)), ("asked or a card", bool(c.asked or c.offers))])
+job("stopped", "window", ["Write a long story about a lighthouse keeper, at least 1500 words.", "never mind, just give me three titles for it"], "stopped in the middle, then three titles", stop=60, check=lambda c: [("short now", len(c.answer) < 900)])
+# ---------- the web ----------
+job("web", ANY, "What is the newest version of the Python package requests, and when did it come out? Look it up on https://pypi.org/project/requests/", "the version and date on the page, with a link", web=True, check=lambda c: says(c, r"\d+\.\d+\.\d+", "20\\d\\d"))
+job("web-search", "window terminal", "What is the newest Fedora version and when was it released?", "right, with a link; if the search is not reachable, says so and does not guess", web=True)
+# ---------- memory ----------
+job("remember", "window", ["Remember that I want sizes in millimetres.", {"new": "How thick is a normal credit card?"}], "0.76 mm, in the second chat, without talking about its memory", check=lambda c: says(c, r"0[.,]7\d?|0[.,]8"))
+
+def june():
+    import datetime as d
+    t = d.date.today(); j = d.date(t.year + (t >= d.date(t.year, 6, 1)), 6, 1)
+    return [r"(?<!\d)%d(?!\d)" % (j - t).days, j.strftime("%A")]
+def excel(c):
+    fs = made(c, r"\.xlsx$") + ([c.home + "/hours.xlsx"] if "hours.xlsx" in c.changed else [])
+    if not fs: return [("the file has the pay", False)]
+    t = num("\n".join(text_of(f) for f in fs))
+    formulas = len(re.findall(r"[BC]\d\s*\*\s*[BC]\d", t))
+    return [("pay for each", formulas >= 4 or all(re.search(p, t) for p in ("6720", r"3237[.,]5", "9600", "1480"))), ("the total", bool(re.search(r"SUM\(|21037[.,]5", t)))]
+def receipts(c):
+    f = made(c, r"receipts\.csv$")
+    if not f: return [("receipts.csv is there", False)]
+    rows = [r for r in csv.reader(io.StringIO(open(f[0]).read()), delimiter=";" if ";" in open(f[0]).readline() else ",") if r][1:]
+    t = num("\n".join(";".join(r) for r in rows))
+    want = [189, 1249.5, 74, 312.4, 45, 88.9, 650, 432, 268.75, 799, 96.5, 120]
+    dates = [next((x for x in r if re.match(r"\d{4}-\d\d-\d\d$", x.strip())), "") for r in rows]
+    return [("twelve rows", len(rows) == 12), ("all totals", all(re.search(money(w), t) for w in want)), ("dates written one way, in order", all(dates) and dates == sorted(dates))]
+def step(c, volume, box):
+    """The STEP file the user gets, measured with CadQuery's own Python."""
+    fs = [f for f in c.new if re.search(r"\.(step|stp)$", f, re.I)]
+    if not fs: return [("a STEP file", False)]
+    f = max(fs, key=os.path.getmtime); py = next((p for p in glob.glob(c.home + "/.local/share/oakbloom/**/bin/python", recursive=True) if glob.glob(os.path.dirname(os.path.dirname(p)) + "/lib/python*/site-packages/cadquery")), None)
+    if not py: return [("CadQuery is there to measure with", False)]
+    r = subprocess.run([py, "-c", "import cadquery as q,sys;s=q.importers.importStep(sys.argv[1]);b=s.val().BoundingBox();print(s.solids().size(),s.val().isValid(),sum(x.Volume() for x in s.solids().vals()),*sorted([b.xlen,b.ylen,b.zlen]))", f], capture_output=True, text=True)
+    v = r.stdout.split()
+    if len(v) != 6: return [("the STEP file opens: " + r.stderr[-200:], False)]
+    return [("one valid solid", v[0] == "1" and v[1] == "True"), (f"volume {float(v[2]):.1f}, wanted {volume}", abs(float(v[2]) - volume) < 0.002 * volume), (f"size {v[3:]}", all(abs(float(x) - y) < 0.02 for x, y in zip(v[3:], box)))]
