@@ -75,7 +75,7 @@ let edgeFile = null, rounded = false, fakeBuilds = null, slowMs = 0;
 async function job(script, { approval = false, choice = 'once', chat = 'x', before = false, pics = null } = {}) {
   const stored = [], events = [], cad = [], reqs = []; let id = 0;
   const store = { messages: () => stored, addMessage: (c, role, content, d) => { stored.push({ id: ++id, role, content, data: d || {} }); return id; }, getChat: () => null };
-  stored.push({ id: ++id, role: 'user', content: 'This is a 3D scan of a part. Make a clean CAD model of it as a STEP file.', data: { files: [{ name: 'scan-plate.stl' }] } });
+  stored.push({ id: ++id, role: 'user', content: 'This is a 3D scan of a part.', data: { files: [{ name: 'scan-plate.stl' }] } });   // (2.203: words that ask for a CAD part start Oakbloom's own build without the model: t203_scan_ask_unit.js; here the model asks)
   if (before) stored.push({ id: ++id, role: 'assistant', content: 'The part is built.', data: { partFiles: ['scan-plate-levels.step'] } }, { id: ++id, role: 'user', content: 'What sizes does it have?', data: {} });
   const cadDef = { type: 'function', function: { name: 'cad__call_command', description: '[CAD] Run one command.', parameters: { type: 'object', properties: { id: { type: 'string' }, params: { type: 'object' } } } } };
   const cadRun = async args => {

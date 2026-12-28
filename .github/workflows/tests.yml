@@ -190,6 +190,7 @@ jobs:
           node test-setup/t193_arc_flats_unit.js
           node test-setup/t196_small_slope_unit.js
           node test-setup/t203_slit_unit.js
+          node test-setup/t203_scan_ask_unit.js
           node test-setup/t203_attached_unit.js
           node test-setup/t203_formulas_unit.js
           node test-setup/t203_sheetfix_unit.js

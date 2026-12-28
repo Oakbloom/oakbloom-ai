@@ -1305,6 +1305,24 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   let ownLooks = 0;                        // 2.188: pages Oakbloom opened itself, because the model was about to answer without
   const head = headway.make();             // 2.194: does the job get anywhere? Then it has more steps, else it is asked to finish
   let more = 0, stale = false, early = tools.early && !continuesText(rowsNow()) ? await tools.early().catch(() => null) : null;
+  // 2.203: a scan job in plain words ("make a CAD part from the scan bracket.stl in my Parts folder", or with the scan
+  // attached): Oakbloom reads the scan's outlines itself as the first step of the answer, as if the model had asked, and
+  // its own build follows from that. Not when the user named another program for the job, and not once a part of
+  // this chat's scan has been traced or built (lib/scanask.js; no words for the model).
+  let scanFirst = null;
+  if (!early && appFirst() && !OFF.has('scanask') && toolNames.includes('part_sketches') && !research && !talk) {
+    try {
+      const all = store.messages(chatId), mine = all.filter(r => r.role === 'user' && !(r.data && r.data.hidden));
+      const lastU = mine[mine.length - 1];
+      const filesOf = r => (r.data && Array.isArray(r.data.files) ? r.data.files.map(f => String((f && f.name) || '')) : []);
+      const before = all.some(r => (r.role === 'tool' && r.data && (r.data.name === 'part_sketches' || /^This step was not run\. A part is built from a scan/.test(String(r.content || '')))) || (r.role === 'assistant' && r.data && Array.isArray(r.data.partFiles) && r.data.partFiles.length));
+      const other = !!(connectors && connectors.namedAny && connectors.namedAny()) && !/cad[- ]?query/i.test(String((lastU || {}).content || ''));
+      if (lastU && all[all.length - 1] === lastU && !before && !other) {
+        const j = require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: mine.slice(0, -1).flatMap(filesOf), parts: tools.partsList ? tools.partsList() : [] });
+        if (j) { scanFirst = j; console.log(`[first] ${String(chatId).slice(0, 8)}: a scan job in plain words; Oakbloom reads ${j.file} itself as the first step`); }
+      }
+    } catch {}
+  }
   const nos = new Map();                   // 2.174: what the user said no to in this answer (This computer)
   const seen = new Map();                  // 2.39.2: tool call + arguments → its result, to notice repeated steps
   // 2.203: how many new steps have changed something so far. A step is only "the same again" when nothing changed since (seen: a part saved
@@ -1437,7 +1455,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     let looped = false, sinceCheck = 0, overthought = false;
     const hurryNow = hurry; hurry = false;
     // 2.188: the install the user just said yes to on its card is run as it was shown there; the model starts with its result.
-    const first = rounds === 1 && early ? { name: 'find_tool', args: { query: early.query || (early.install || early.suggest).name } } : rounds === 1 && !finalRound && tools.computer && tools.computer.first || (endLook ? { name: 'look_at_page', args: { file: tools.computer.unseen } } : null);
+    const first = rounds === 1 && early ? { name: 'find_tool', args: { query: early.query || (early.install || early.suggest).name } } : rounds === 1 && !finalRound && scanFirst ? { name: 'part_sketches', args: { path: connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir ? path.join(connectorNotes[0].partsDir, scanFirst.file) : scanFirst.file } } : rounds === 1 && !finalRound && tools.computer && tools.computer.first || (endLook ? { name: 'look_at_page', args: { file: tools.computer.unseen } } : null);
     try {
       last = first ? { content: '', thinking: '', toolCalls: [{ id: require('crypto').randomUUID(), name: first.name, arguments: JSON.stringify(first.args) }], finishReason: 'tool_calls', stats: {} } : await llama.streamChat({
         model, messages, tools: bare ? [] : toolDefs, signal: round.signal,
@@ -1719,10 +1737,13 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (!refused && args !== null && !namedJob && toolNames.includes('suggest_tool') && !/cadquery/i.test(cadName() || '') &&
           (call.name === 'part_sketches' || (connectors && connectors.has(call.name) && /__(call_command|batch)$/.test(call.name)))) {
         const all = store.messages(chatId);
-        const hasScan = all.some(r => r.role === 'user' && r.data && Array.isArray(r.data.files) && r.data.files.some(f => /\.(stl|obj)$/i.test(String(f.name || ''))));
+        const hasScan = all.some(r => r.role === 'user' && r.data && Array.isArray(r.data.files) && r.data.files.some(f => /\.(stl|obj)$/i.test(String(f.name || '')))) || !!scanFirst;
         const offered = all.some(r => r.role === 'tool' && r.data && r.data.suggest && r.data.suggest.id === 'cadquery');
         const sd = ((fullByName && fullByName.get('suggest_tool')) || allDefs.find(d => d.function.name === 'suggest_tool') || {}).function;
         const open = sd && sd.parameters && sd.parameters.properties && sd.parameters.properties.id && (sd.parameters.properties.id.enum || []).includes('cadquery');
+        // 2.203: the card is on the screen since a step of this same answer: nothing is started in another program meanwhile
+        if (hasScan && offered && open && rowsNow().slice(rowsNow().map(r => r.role).lastIndexOf('user') + 1).some(r => r.role === 'tool' && r.data && r.data.suggest && r.data.suggest.id === 'cadquery'))
+          refused = { ok: false, notWritten: true, summary: 'not run', text: 'This step was not run: the "Add CadQuery" card is shown to the user. Tell them in one or two sentences to press Add, and stop there.' };
         if (hasScan && !offered && open) {
           const r = await tools.execute('suggest_tool', { id: 'cadquery', reason: 'Oakbloom builds a clean, editable part from a scan with CadQuery.' }, signal).catch(() => null);
           if (r && r.suggest) {
