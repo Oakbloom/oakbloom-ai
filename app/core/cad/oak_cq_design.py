@@ -35,11 +35,22 @@ def _area(poly):
     return 0.5 * sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1] for i in range(len(poly)))
 
 
+def _flat(pts):
+    """Do the points all lie on one line (or in one place)? Then they enclose nothing."""
+    a = pts[0]
+    b = max(pts, key=lambda p: math.dist(a, p))
+    d = math.dist(a, b)
+    return d < 1e-6 or max(abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) for p in pts) / d < 1e-6
+
+
 class Design:
     def __init__(self):
         self.sketches = {}   # name -> {plane, offset, items: [(kind, data)]}
         self.bodies = []     # cq.Shape solids
         self.features = {}   # name -> {tools: [shapes], op}
+        # 2.200: a step that does nothing is an error when a model draws (strict), and only noted (missed) when Oakbloom builds or a
+        # saved script runs; notes: what a step did only in part.
+        self.strict, self.missed, self.notes = False, False, []
 
     # ---- sketches -------------------------------------------------------------------------------------------------
     def sketch(self, name, plane='XY', offset=0.0):
@@ -56,6 +67,8 @@ class Design:
         pts = [[float(p[0]), float(p[1])] for p in points]
         if len(pts) < 2:
             raise CadError('a line needs at least 2 points')
+        if self.strict and closed and _flat(pts):
+            raise CadError('this outline has no width: all its points lie on one line, so nothing was drawn')
         self._sk(sketch)['items'].append(('line', {'points': pts, 'closed': bool(closed)}))
 
     def circle(self, sketch, center, diameter):
@@ -66,6 +79,9 @@ class Design:
     def rectangle(self, sketch, center, corner):
         cx, cy = center
         dx, dy = abs(corner[0] - cx), abs(corner[1] - cy)
+        if self.strict and min(dx, dy) < 1e-6:
+            raise CadError(f'this rectangle would be {_n(2 * dx)} x {_n(2 * dy)} mm, so it was not drawn. corner is the place of one corner, not a size: '
+                           f'for width w and height h around this center it is [{_n(cx)} + w/2, {_n(cy)} + h/2]')
         self.line(sketch, [[cx - dx, cy - dy], [cx + dx, cy - dy], [cx + dx, cy + dy], [cx - dx, cy + dy]], closed=True)
 
     def spline(self, sketch, points, tolerance=0.05):
@@ -181,6 +197,10 @@ class Design:
                 f = f.translate(n * (-distance))
             tools.append(cq.Solid.extrudeLinear(f, n * distance))
         tool = tools[0] if len(tools) == 1 else tools[0].fuse(*tools[1:]).clean()
+        if abs(tool.Volume()) <= 1e-6:
+            self.missed = True
+            if self.strict:
+                raise CadError(f'sketch {sketch!r} encloses no area, so there is nothing to extrude')
         if ends:   # 2.77: the piece's start/end face edges rounded on the piece alone, before it is joined
             o = self.plane_of(s).origin
             if direction == 'symmetric':
@@ -207,10 +227,26 @@ class Design:
             tool = _valid(lambda tol: tool.intersect(other, tol=tol), 'ramp')
             if tool.Volume() <= 1e-6:
                 raise CadError(f'nothing of sketch {sketch!r} lies within sketch {within[0]!r}')
-        self.apply(tool, operation)
+        hint = " (on XZ the sketch's y points down: y = 5 is at z = -5)" if s['plane'] == 'XZ' else ''
+        if self.strict and operation == 'cut' and self.bodies:
+            self._partly(tools, tool, n * (distance if direction == 'negative' else -distance) if through_all and direction != 'symmetric' else None, hint)
+        self.apply(tool, operation, hint)
         self.features[name or sketch] = {'tools': [tool], 'op': operation}
 
-    def apply(self, tool, operation):
+    def _partly(self, tools, tool, behind, hint):
+        """2.200: notes for a cut of which only some outlines meet the part, or that goes one way only and leaves the other side."""
+        if 1 < len(tools) <= 24:
+            off = [t for t in tools if all(t.distance(b) > 1e-6 for b in self.bodies)]
+            if off and len(off) < len(tools):
+                self.notes.append(f'{len(off)} of the {len(tools)} outlines of this cut miss the part: ' + '; '.join(_where(t) for t in off[:4]) + f'. The part is {_where(self.shape())}{hint}')
+        if behind is not None:
+            back = tool.translate(behind)
+            left = sum(b.intersect(back).Volume() for b in self.bodies)
+            if left > 1e-3:
+                self.notes.append('this cut goes one way only, from the sketch plane; the part goes on behind the plane and is not cut there. For a hole right through use direction "symmetric"')
+
+    def apply(self, tool, operation, hint=''):
+        before = sum(b.Volume() for b in self.bodies)
         if operation == 'new' or not self.bodies:
             if operation == 'cut':
                 raise CadError('nothing to cut yet: make a body first (operation "new")')
@@ -223,6 +259,10 @@ class Design:
             va, vb, vr = self.bodies[k].Volume(), tool.Volume(), r.Volume()
             if vr < max(va, vb) - 1e-3 * max(1.0, va) or vr > va + vb + 1e-3 * max(1.0, va + vb):
                 raise CadError('the join did not give a valid solid, so it was left out')
+            if self.strict and vr > va + vb - 1e-6 * max(1.0, vb) and len(r.Solids()) > len(self.bodies[k].Solids()):
+                self.notes.append(f'the new piece does not touch the part, so there are now separate bodies: the piece is {_where(tool)}, the part {_where(self.bodies[k])}{hint}')
+            elif vr <= va + 1e-4:
+                self._nothing('adds nothing: it lies inside the part already', tool, hint)
             self.bodies[k] = r
         elif operation == 'cut':
             out = []
@@ -231,10 +271,17 @@ class Design:
                 if r.Volume() > 1e-6:
                     out.append(r)
             if not out:
-                raise CadError('the cut removed the whole part')
+                raise CadError(f'the cut removed the whole part, so it was not done. It is {_where(tool)}; the part is {_where(self.shape())}{hint}')
+            if before - sum(b.Volume() for b in out) <= 1e-4:
+                self._nothing('removes nothing: it misses the part', tool, hint)
             self.bodies = out
         else:
             raise CadError(f'operation must be new, join or cut, not {operation!r}')
+
+    def _nothing(self, what, tool, hint):
+        self.missed = True
+        if self.strict:
+            raise CadError(f'this step {what}, so it was not done. It is {_where(tool)}; the part is {_where(self.shape())}{hint}')
 
     def zone(self, plan, plan_distance, side, side_distance, box):
         """2.77: what the part has inside the box is replaced by sketch plan's extrusion kept within sketch side's."""
@@ -388,6 +435,21 @@ class Design:
             out.append({'name': f'Body{i + 1}', 'volume_mm3': round(b.Volume(), 3), 'area_mm2': round(b.Area(), 3), 'closed': bool(b.isValid()),
                         'bbox_mm': [[round(bb.xmin, 3), round(bb.ymin, 3), round(bb.zmin, 3)], [round(bb.xmax, 3), round(bb.ymax, 3), round(bb.zmax, 3)]]})
         return {'body_count': len(out), 'bodies': out, 'total': {'volume_mm3': round(sum(b['volume_mm3'] for b in out), 3)}}
+
+
+def _n(v):
+    return f'{round(v, 2) + 0.0:.10g}'
+
+
+def _where(shape):
+    b = shape.BoundingBox()
+    return ', '.join(f'{a} {_n(lo)} to {_n(hi)}' for a, lo, hi in (('x', b.xmin, b.xmax), ('y', b.ymin, b.ymax), ('z', b.zmin, b.zmax)))
+
+
+def _sized(shape):
+    """The size and place of a shape, as a model reads it best: "10 x 90 x 10 mm: x 0 to 10, y -40 to 50, z 0 to 10"."""
+    b = shape.BoundingBox()
+    return f'{_n(b.xlen)} x {_n(b.ylen)} x {_n(b.zlen)} mm: {_where(shape)}'
 
 
 def _edge_try(body, kind, size, picks):

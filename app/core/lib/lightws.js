@@ -152,7 +152,7 @@ async function setup(onStatus = () => {}) {
   }
   onStatus('Checking that Python runs…');
   const t = await runPython({ code: 'import sys\nprint(sys.version.split()[0])' });
-  if (!t.ok) throw new Error(`Python did not start: ${t.output || t.text}`.slice(0, 400));
+  if (!t.ok) throw new Error(`Python did not start: …${String(t.output || t.text).trim().slice(-350)}`);        // the end says what is wrong, the start quotes the code
   const readme = path.join(state.folder, 'README.txt');
   if (!fs.existsSync(readme)) fs.writeFileSync(readme, 'This is the Oakbloom workspace. Files the AI writes and runs are kept here.\r\nThe programs it runs can only see this folder.\r\n');
   return status();

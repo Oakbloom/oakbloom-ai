@@ -174,12 +174,14 @@ jobs:
           node test-setup/t185_syslibs_unit.js
           node test-setup/t188_ask_less_unit.js
           node test-setup/t190_same_command_unit.js
+          node test-setup/t198_offers_unit.js
           node test-setup/t197_same_job_unit.js
           node test-setup/t194_programs_first_unit.js
           node test-setup/t194_folder_unit.js
           node test-setup/t195_projects_unit.js
           node test-setup/t186_mic_unit.js
           node test-setup/t179_markdown_unit.js
+          node test-setup/t201_termtext_unit.js
           node test-setup/t41_addons_unit.js
           node test-setup/t173_leaning_rounds_unit.js
           node test-setup/t183_side_direction_unit.js

@@ -42,6 +42,32 @@ const Markdown = (() => {
   const fenceOf = l => /^\s*(`{3,}|~{3,})\s*([\w+#.-]*)([^`]*)$/.exec(l);
   const closes = (l, mark) => { const m = /^\s*(`{3,}|~{3,})\s*$/.exec(l); return !!m && m[1][0] === mark[0] && m[1].length >= mark.length; };
 
+  // 2.201: colours in code: comments, strings, numbers, keywords and calls. Works on text that is already escaped and only
+  // puts spans round it, so what is copied is the same as before. A language it does not know stays in one colour.
+  const LANGS = {};
+  const family = (names, f) => names.split(' ').forEach(n => { LANGS[n] = f; });
+  const S2 = '&quot;(?:\\\\[^\\n]|(?!&quot;)[^\\n\\\\])*&quot;', S1 = '&#39;(?:\\\\[^\\n]|(?!&#39;)[^\\n\\\\])*&#39;', HASH = '(?:^|(?<=[\\s;(]))#[^\\n]*', SLASH = '\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?(?:\\*\\/|$)';
+  const code = (comment, string, words, any) => ({ words: new Set(words.split(' ')), any, re: new RegExp(`(${comment})|(${string})|(&(?:[a-z]+|#\\d+);)|(\\b\\d[\\w.]*)|([A-Za-z_$][\\w$]*)(?=(\\s*\\()?)`, 'gm') });
+  family('python py', code(HASH, `&quot;&quot;&quot;[\\s\\S]*?(?:&quot;&quot;&quot;|$(?![\\s\\S]))|${S2}|${S1}`, 'and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield True False None match case self'));
+  family('bash sh shell zsh console', code(HASH, `${S2}|${S1}`, 'if then else elif fi for in do done while until case esac function return export local set unset source sudo exit'));
+  family('powershell ps1 pwsh', code(HASH, `${S2}|${S1}`, 'if else elseif foreach for while do switch function param return try catch finally throw in begin process end', true));
+  family('yaml yml toml ini conf ruby rb r perl dockerfile makefile', code(HASH, `${S2}|${S1}`, 'true false null yes no def end do class module require if else elsif unless while return FROM RUN COPY CMD WORKDIR ENV'));
+  const C_WORDS = 'as async await break case catch class const continue default delete do else enum export extends false final finally for from function get if implements import in instanceof interface let new null of package private protected public return set static super switch this throw true try type typeof undefined var void while yield';
+  family('javascript js jsx typescript ts tsx mjs json jsonc json5', code(SLASH, `${S2}|${S1}|\`(?:\\\\[\\s\\S]|[^\`\\\\])*\``, C_WORDS));
+  family('c h cpp c++ cs csharp java go rust rs php swift kotlin kt scala dart arduino', code(SLASH, `${S2}|${S1}`, `${C_WORDS} auto bool byte char double float fn func impl int long match mod mut namespace nil override pub ref short signed sizeof string struct template trait typedef uint union unsigned use using val virtual where nullptr include define`));
+  family('css scss less', code('\\/\\*[\\s\\S]*?(?:\\*\\/|$)', `${S2}|${S1}`, 'important media keyframes import supports from to'));
+  family('sql', code('--[^\\n]*|\\/\\*[\\s\\S]*?(?:\\*\\/|$)', `${S2}|${S1}`, 'select from where and or not insert into values update set delete create table alter drop join left right inner outer on as order by group having limit union distinct null primary key foreign references index view case when then else end in is like between exists', true));
+  const span = (c, t) => `<span class="${c}">${t}</span>`;
+  function colours(text, lang) {
+    const l = lang.toLowerCase();
+    if (text.length > 60000) return text;
+    if (l === 'diff' || l === 'patch') return text.replace(/^(\+.*)|^(-.*)|^(@@.*)/gm, (m, a, d) => span(a ? 'c-add' : d ? 'c-del' : 'c-com', m));
+    if (/^(html?|xml|svg|vue)$/.test(l)) return text.replace(/(&lt;!--[\s\S]*?(?:--&gt;|$(?![\s\S])))|(&lt;\/?)([\w:-]+)|(&quot;(?:(?!&quot;)[^\n])*&quot;)/g, (m, com, lt, tag) => (com ? span('c-com', m) : tag ? lt + span('c-key', tag) : span('c-str', m)));
+    const f = LANGS[l]; if (!f) return text;
+    return text.replace(f.re, (m, com, str, ent, num, word, call) => (com ? span('c-com', m) : str ? span('c-str', m) : num ? span('c-num', m) : !word ? m
+      : f.words.has(f.any ? word.toLowerCase() : word) ? span('c-key', m) : call ? span('c-fn', m) : m));
+  }
+
   function render(src) {
     const lines = esc(String(src || '').replace(/\r\n?/g, '\n')).split('\n');
     const out = [];
@@ -56,7 +82,7 @@ const Markdown = (() => {
         const open = i >= lines.length;       // still streaming
         i++;
         const lang = fence[2] || '';
-        out.push(`<div class="code${open ? ' open' : ''}"><div class="code-bar"><span>${lang || 'code'}</span><button type="button" class="copy">Copy</button></div><pre><code>${body.join('\n')}</code></pre></div>`);
+        out.push(`<div class="code${open ? ' open' : ''}"><div class="code-bar"><span>${lang || 'code'}</span><button type="button" class="copy">Copy</button></div><pre><code>${colours(body.join('\n'), lang)}</code></pre></div>`);
         continue;
       }
       if (/^\s*$/.test(line)) { i++; continue; }

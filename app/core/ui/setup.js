@@ -586,7 +586,7 @@ function showWelcome(s) {
   wl.tiny = s.listener || null;   // listening (whisper.cpp, 2.81)
   const nvidia = ((h.gpus || []).concat(h.gpu ? [h.gpu] : [])).some(g => g && g.vendor === 'nvidia');
   const plan = $('wl-plan'); plan.textContent = '';
-  const row = (k, v) => { const r = el('div', 'row'); r.append(el('span', 'k', k), el('span', 'v', v)); plan.append(r); };
+  const row = (k, v) => { const r = el('div', 'row'); r.append(el('span', 'k', k), el('span', 'v', v)); plan.append(r); return r; };
   if (!h.error && wl.pick && wl.pick.fits === false) {
     // 2.71: Oakbloom runs one model; on a computer without room for it, say so instead of offering a smaller one.
     row('This computer', `${h.gpu ? `${h.gpu.name} (${fmtGB(h.gpu.vram)})` : 'No separate graphics card'} · ${fmtGB(h.ram)} memory`);
@@ -599,7 +599,7 @@ function showWelcome(s) {
     $('wl-foot').textContent = 'Use "I\'ll set it up myself" to set it up under Setup.';
   } else {
     row('This computer', `${h.gpu ? `${h.gpu.name} (${fmtGB(h.gpu.vram)})` : 'No separate graphics card'} · ${fmtGB(h.ram)} memory`);
-    row('AI model', `${wl.pick.name} ${wl.pick.quant}${wl.pick.vision ? ', sees images' : ''} · ${wl.pick.installed ? 'downloaded' : fmtGB(wl.pick.bytes)}`);
+    row('AI model', `${wl.pick.name.replace(/ E?\d+B\S*$/, '')}${wl.pick.vision ? ', sees images' : ''} · ${wl.pick.installed ? 'downloaded' : fmtGB(wl.pick.bytes)}`).title = `${wl.pick.name} ${wl.pick.quant}`;
     row('Engine', LINUX ? 'llama.cpp, the official build from llama.app' : `llama.cpp, signed by Hugging Face${nvidia ? ' + Nvidia CUDA (about 3 GB; Windows asks once)' : ''}`);
     updateWelcomeSizes();
   }
@@ -1240,7 +1240,7 @@ function drawGithub(gh, note) {
   const l = gh.last || {};
   const rows = [['Repository', gh.repo]];
   if (!gh.auto) rows.push(['Automatic checks', 'Off. Oakbloom only looks when you press Check now.']);
-  if (l.error) rows.push(['Last check', `${l.error} (${fmtWhen(l.at)})`, 'bad']);
+  if (l.error) rows.push(['Last check', `${l.error} (${fmtWhen(l.at)})`, /tries again later/.test(l.error) ? 'quiet' : 'bad']);
   // 2.32.4: a check from before an update named an older version as "the newest"; say it needs a new look instead.
   else if (l.version && !l.newer && installedVersion && olderVersion(l.version, installedVersion)) rows.push(['Newest there', gh.auto ? 'Not checked since this version was installed. Oakbloom looks shortly after it starts, or press Check now.' : 'Not checked since this version was installed. Press Check now.']);
   else if (l.version) rows.push(['Newest there', l.newer ? `Oakbloom ${l.version}, newer than this one (checked ${fmtWhen(l.at)})` : `Oakbloom ${l.version}: you have the newest (checked ${fmtWhen(l.at)})`, l.newer ? 'good' : '']);
@@ -1316,7 +1316,7 @@ async function refreshHome(note) {
   const row = el('div', 'folder-row'), info = el('div', 'folder-info'), path = el('div', 'folder-path', r.home); path.title = r.home; info.append(path);
   const open = el('button', 'btn-quiet small-btn', 'Open'); open.type = 'button'; open.title = 'Open the folder';
   open.addEventListener('click', async () => { const o = await getJson('/api/home/open', { method: 'POST' }).catch(() => ({})); flashButton(open, o.opened ? 'Opened' : 'Could not open'); });
-  row.append(el('span', 'folder-ico', '\u{1F4C1}'), info, open); box.append(row);
+  row.append(lineIcon('folder', 'folder-ico', 18), info, open); box.append(row);
   if (r.missing) box.append(el('p', 'small bad-text', `${r.missing} was not found when Oakbloom started, so files are saved in the standard folder for now. Connect the disk and restart Oakbloom, or choose a folder again.`));
   const pick = $('home-pick'), std = $('home-standard'), gb = n => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
   std.hidden = !r.chosen || !!r.moving; pick.disabled = !!r.moving;
@@ -1339,7 +1339,7 @@ for (const [id, what, busy] of [['home-pick', 'pick', 'Pick a folder in the wind
 async function refreshModelFolder(note) {
   let r; try { r = await getJson('/api/model-folder'); } catch (e) { $('mf-info').textContent = e.message; return; }
   const box = $('mf-info'), m = r.moving, gb = n => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`); box.textContent = '';
-  const line = (p, what) => { const row = el('div', 'folder-row'), info = el('div', 'folder-info'), at = el('div', 'folder-path', p); at.title = p; info.append(at); if (what) info.append(el('div', 'quiet small', what)); row.append(el('span', 'folder-ico', '\u{1F4C1}'), info); box.append(row); return row; };
+  const line = (p, what) => { const row = el('div', 'folder-row'), info = el('div', 'folder-info'), at = el('div', 'folder-path', p); at.title = p; info.append(at); if (what) info.append(el('div', 'quiet small', what)); row.append(lineIcon('folder', 'folder-ico', 18), info); box.append(row); return row; };
   const size = r.bytes ? `${gb(r.bytes)} of models` : '';
   const first = line(r.chosen ? r.folder : r.standard.chat, r.chosen ? size : 'Chat models and the natural voice, in the folder other AI programs share');
   if (!r.chosen) line(r.standard.other, `Picture, video, voice and listening models${size ? `. ${size} in both` : ''}`);
@@ -1394,7 +1394,7 @@ async function refreshFolders(note) {
       del.disabled = true; del.textContent = 'Removing…';
       await api(`/api/folders/${encodeURIComponent(f.name)}`, { method: 'DELETE' }); refreshFolders();
     });
-    row.append(el('span', 'folder-ico', '\u{1F4C1}'), info, del);
+    row.append(lineIcon('folder', 'folder-ico', 18), info, del);
     box.append(row);
   }
   if (note) box.append(el('p', 'small ' + (note.bad ? 'bad-text' : 'good-text'), note.text));
@@ -1483,7 +1483,7 @@ async function refreshConnectors(note) {
       del.disabled = true; del.textContent = 'Removing…';
       await api(`/api/connectors/${encodeURIComponent(c.id)}`, { method: 'DELETE' }); refreshConnectors();
     });
-    row.append(el('span', 'folder-ico', '\u{1F9E9}'), info, on, ask, test, ...(c.tool ? [] : [edit]), stepsBtn, del, result, stepsBox);
+    row.append(lineIcon('puzzle', 'folder-ico', 18), info, on, ask, test, ...(c.tool ? [] : [edit]), stepsBtn, del, result, stepsBox);
     box.append(row);
   }
   if (note) box.append(el('p', 'small ' + (note.bad ? 'bad-text' : 'good-text'), note.text));
@@ -1540,7 +1540,7 @@ async function refreshTools(check) {
       add.addEventListener('click', e => toolJob(t, `Adding ${t.name}`, e.currentTarget));
       act.append(add);
     }
-    row.append(el('span', 'folder-ico', '\u{1F9F0}'), info, act);
+    row.append(lineIcon('tool', 'folder-ico', 18), info, act);
     box.append(row);
   }
 }
@@ -1573,7 +1573,7 @@ async function searchRegistry() {
         { quiet: true, onFail: m => { regErr[t.name] = m; searchRegistry(); } }); });
       act.append(add);
     }
-    row.append(el('span', 'folder-ico', '\u{1F50E}'), info, act);
+    row.append(lineIcon('search', 'folder-ico', 18), info, act);
     box.append(row);
   }
 }

@@ -53,12 +53,12 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ $# -gt 0 ] || { echo "sudo: give the command to run" >&2; exit 1; }
-command -v pkexec >/dev/null || { echo "sudo: pkexec is missing (sudo dnf install polkit); use the oakbloom command in a terminal instead" >&2; exit 1; }
+command -v pkexec >/dev/null || { echo "sudo: this computer has no password window (polkit is not installed), and you cannot install it. The user does that once, in a terminal of their own: /usr/bin/sudo dnf install polkit. Tell them, and stop here" >&2; exit 1; }
 case "$1" in [A-Za-z_]*=*) set -- env "$@" ;; esac
 [ "$shell" = 1 ] && set -- /bin/bash -c "$*"
 pkexec --user "$user" --keep-cwd "$@"; rc=$?
-[ $rc = 126 ] && echo "sudo: the user closed the password window, so this was not done" >&2
-[ $rc = 127 ] && echo "sudo: the password was not given, or there is no password window here (then: the oakbloom command in a terminal)" >&2
+[ $rc = 126 ] && echo "sudo: the user closed the password window, so this was not done. That is a no: do not do it another way, ask them" >&2
+[ $rc = 127 ] && echo "sudo: the password was not given, or there is no password window here (then it works from the oakbloom command in a terminal). Tell the user, and stop here: do not do it another way" >&2
 exit $rc
 `;
 // umask: Oakbloom itself runs with 077, and a settings file made that way could not be read by the programs it is for.
@@ -592,7 +592,7 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       get unseen() { return dirty ? page : null; },
       // At the end of an answer: what is still wrong with the page. One that nobody looked at is opened now.
       async pageFaults(signal) { if (dirty && page) { const r = await lookAt({ file: page }, signal); if (!r.ok) return null; } return page && faults.length ? { page, faults } : null; },
-      rules: () => RULES, question, allow, allowAll, execute, label, writeBytes,
+      terminal: !!terminal, rules: () => RULES, question, allow, allowAll, execute, label, writeBytes,
       get documents() { return documents; }, get version() { return version; }, wantDocuments() { if (!documents) { documents = true; version++; } } };
   }
 

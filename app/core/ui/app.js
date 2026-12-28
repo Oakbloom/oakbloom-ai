@@ -80,6 +80,7 @@ if (GNOMEWIN) {   // the header bar follows Oakbloom's own light or dark choice,
   window.addEventListener('resize', side); side();
 }
 const $ = id => document.getElementById(id);
+const HINT = $('hint').innerHTML;   // the fixed line from index.html
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 const state = { chats: [], current: null, settings: {}, models: [], busy: false, poll: null, stream: null };
@@ -98,7 +99,19 @@ function speedLine(s) {
 }
 // 2.37: 3D and CAD files a message can carry (saved in the Parts folder; the model gets their path).
 const CAD_EXT = /\.(stl|step|stp|3mf|obj|iges|igs|ply|glb|gltf|dxf)$/i;
-const ICON = { web_search: '\u{1F50D}', read_web_page: '\u{1F4C4}', run_command: '\u25B6', write_file: '\u270E', read_file: '\u{1F4C2}', run_python: '\u25B6', run_javascript: '\u25B6', list_files: '\u{1F4C2}', look_at_page: '\u{1F441}', edit_file: '\u270E', remember: '\u{1F9E0}', forget: '\u{1F9E0}', search_document: '\u{1F50E}', read_document: '\u{1F4D6}', create_document: '\u{1F4C4}', make_speech: '\u{1F50A}', make_picture: '\u{1F5BC}', edit_picture: '\u{1F5BC}', make_video: '\u{1F3AC}', search_chats: '\u{1F4AC}', read_chat: '\u{1F4AC}', list_folder: '\u{1F4C1}', search_folders: '\u{1F50E}', read_local_file: '\u{1F4C4}', suggest_tool: '\u{1F9F0}', find_tool: '\u{1F50E}', view_part: '\u{1F441}', find_features: '\u{1F4D0}', part_sketches: '\u270F', compare_to_scan: '\u{1F4CF}', read_result: '\u{1F4C4}', tool_help: '\u{1F4D6}' };
+// 2.201: line icons in the text colour, for the steps, files, folders and cards (emoji had each system's own colours and sizes).
+const LINE = {
+  search: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>', page: '<path d="M7 3.5h7l4.5 4.5v12.5H7zM14 3.5V8h4.5M10 12.5h5.5M10 16h5.5"/>',
+  run: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7.5 9.5l3 2.5-3 2.5M12.5 15h4"/>', pen: '<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>', eye: '<path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+  keep: '<path d="M6.5 4h11v16L12 15.8 6.5 20z"/>', book: '<path d="M12 6.5C10 5 7 4.6 3.5 5v13.5c3.5-.4 6.5 0 8.5 1.5 2-1.5 5-1.9 8.5-1.5V5C17 4.6 14 5 12 6.5zM12 6.5V20"/>',
+  sound: '<path d="M4 10v4h4l5 4V6L8 10zM16.5 8.5a5 5 0 0 1 0 7"/>', picture: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-4 3.5 2.5 3.5-3.5 4.5 4"/>',
+  film: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M10 9.2v5.6l4.8-2.8z"/>', chat: '<path d="M4 5.5h16v11h-9L7 20v-3.5H4z"/>', ruler: '<path d="M3.5 15.5l12-12 5 5-12 12zM7 12l2 2M10 9l2 2M13 6l2 2"/>',
+  puzzle: '<path d="M4 8.5h4.2a2.3 2.3 0 1 1 4.4 0H17v4.2a2.3 2.3 0 1 1 0 4.4V20H4z"/>', box: '<path d="M12 3.2l7.8 4.4v8.8L12 20.8l-7.8-4.4V7.6zM4.2 7.6L12 12l7.8-4.4M12 12v8.8"/>', globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c4.8 5.2 4.8 11.8 0 17M12 3.5c-4.8 5.2-4.8 11.8 0 17"/>',
+  tool: '<rect x="3.5" y="8" width="17" height="11.5" rx="2"/><path d="M9 8V5.5h6V8M3.5 13h17M12 11.5v3"/>', step: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8.5"/>',
+};
+const lineIcon = (name, cls = 'ico', size = 16) => { const e = el('span', cls); e.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${LINE[name] || LINE.step}</g></svg>`; return e; };   // fixed icons, no user content
+const ICON = { web_search: 'search', read_web_page: 'globe', run_command: 'run', write_file: 'pen', read_file: 'page', run_python: 'run', run_javascript: 'run', list_files: 'folder', look_at_page: 'eye', edit_file: 'pen', remember: 'keep', forget: 'keep', search_document: 'search', read_document: 'book', create_document: 'page', make_speech: 'sound', make_picture: 'picture', edit_picture: 'picture', make_video: 'film', search_chats: 'chat', read_chat: 'chat', list_folder: 'folder', search_folders: 'search', read_local_file: 'page', suggest_tool: 'tool', find_tool: 'search', view_part: 'eye', find_features: 'ruler', part_sketches: 'pen', compare_to_scan: 'ruler', read_result: 'page', tool_help: 'book' };
 
 const PART_STEPS = /^(view_part|compare_to_scan|find_features|part_sketches)$/;
 
@@ -113,7 +126,8 @@ function makeTurn() {
   const status = el('div', 'status');
   const speed = el('div', 'speed');
   const actions = el('div', 'actions');
-  root.append(status, speed, actions);
+  const foot = el('div', 'msg-foot'); foot.append(actions, speed);   // 2.201: one row: the buttons, and how fast it went
+  root.append(status, foot);
   const turn = { root, status, speed, steps: new Map(), text: null, textSrc: '', think: null, drawing: 0, thinkNew: '', thinkTimer: 0 };
 
   turn.setStatus = t => { status.textContent = t || ''; status.hidden = !t; };
@@ -188,7 +202,7 @@ function makeTurn() {
     if (!s) {
       s = el('details', 'step running');
       const sum = el('summary');
-      sum.append(el('span', 'ico', ICON[ev.name] || (/__/.test(ev.name) ? '\u{1F9E9}' : '⚙')), el('span', 'lbl', ev.label || ev.name), el('span', 'res'));
+      sum.append(lineIcon(ICON[ev.name] || (/__/.test(ev.name) ? 'puzzle' : 'step')), el('span', 'lbl', ev.label || ev.name), el('span', 'res'));
       s.append(sum, el('div', 'sources'));
       // Steps with nothing inside (such as a written file) do not unfold.
       sum.addEventListener('click', e => { if (!s.querySelector('.sources').childElementCount) e.preventDefault(); });
@@ -314,7 +328,7 @@ function makeTurn() {
     const card = el('div', 'approve-card'); card.setAttribute('role', 'group');
     const q = el('div', 'approve-q');
     if (ev.computer) { const ic = el('span', 'chip-ico'); ic.innerHTML = TOOL_ICONS.pc; q.append(ic, el('span', null, ev.title)); }
-    else q.append(el('span', 'ico', ev.web ? '\u{1F310}' : '\u{1F9E9}'), el('span', null, ev.web ? (ev.once ? 'Allow this click? It may pay, order, sign in or delete.' : `Let the model click and write on ${ev.connector}?`) : `Allow ${ev.connector} to do this?`));
+    else q.append(lineIcon(ev.web ? 'globe' : 'puzzle'), el('span', null, ev.web ? (ev.once ? 'Allow this click? It may pay, order, sign in or delete.' : `Let the model click and write on ${ev.connector}?`) : `Allow ${ev.connector} to do this?`));
     const what = el('div', 'approve-what', ev.label || ev.tool);
     const args = Object.keys(ev.args || {}).length ? JSON.stringify(ev.args, null, 1) : '';
     if (ev.computer) {   // 2.174: the whole command, or the lines that change, and what it can break
@@ -347,15 +361,15 @@ function makeTurn() {
     row.append(yes, ...(ev.once && !ev.all && !ev.each ? [] : [all]), no); card.append(row);
     const s = turn.steps.get(ev.id);
     root.insertBefore(card, s ? s.nextSibling : status);
-    turn.approvals.set(ev.id, card);
+    turn.approvals.set(ev.id, card); root.classList.add('asking');
     turn.setStatus('');
     keepScrolled();
   };
-  turn.approved = ev => { const c = turn.approvals.get(ev.id); if (c) c.remove(); turn.approvals.delete(ev.id); };
+  turn.approved = ev => { const c = turn.approvals.get(ev.id); if (c) c.remove(); turn.approvals.delete(ev.id); root.classList.toggle('asking', turn.approvals.size > 0); };
   // Stopped while a picture was being made: its empty frame goes.
   turn.dropPictures = () => { for (const s of turn.steps.values()) if (s._pic && !s._pic._done) { s._pic.remove(); s._pic = null; if (s.classList.contains('running')) s.className = 'step failed'; } };
-  turn.error = msg => {
-    const e = el('div', 'error', msg);
+  turn.error = (msg, byUser) => {
+    const e = el('div', 'error' + (byUser ? ' by-user' : ''), msg);
     // 2.30.1: a model whose files are gone: one click to where it can be downloaded again.
     if (/not on this computer any more/.test(msg)) {
       const b = el('button', 'btn-quiet small err-act', 'Open Setup'); b.type = 'button';
@@ -368,7 +382,7 @@ function makeTurn() {
   turn.stopLive = () => {
     if (!speed.classList.contains('live')) return;
     const l = turn.lastLive;
-    speed.textContent = l ? `Stopped after ${l.tokens} tokens · ${l.tokensPerSecond} tok/s` : '';
+    speed.textContent = l ? `${l.tokensPerSecond} tok/s · wrote ${l.tokens}` : '';
     speed.classList.remove('live');
   };
   turn.setSpeed = (s, live) => { if (live) turn.lastLive = s; speed.textContent = live ? `Writing… ${s.tokensPerSecond} tok/s · ${s.tokens} so far` : speedLine(s); speed.classList.toggle('live', !!live); };
@@ -987,7 +1001,7 @@ const PASTED = /^Pasted text( \d+)?\.txt$/;
 function fileChip(name, chars, label, onOpen) {
   const c = el(onOpen ? 'button' : 'div', 'file' + (onOpen ? ' file-open' : ''));
   if (onOpen) { c.type = 'button'; c.title = `Show ${PASTED.test(name) ? 'the pasted text' : name}`; c.addEventListener('click', onOpen); }
-  c.append(el('span', 'file-ico', '\u{1F4C4}'), el('span', 'file-name', PASTED.test(name) ? name.replace(/\.txt$/, '') : name));
+  c.append(lineIcon('page', 'file-ico'), el('span', 'file-name', PASTED.test(name) ? name.replace(/\.txt$/, '') : name));
   if (label) c.append(el('span', 'file-size', label));
   else if (chars != null) c.append(el('span', 'file-size', chars >= 1000 ? `${Math.round(chars / 100) / 10}k chars` : `${chars} chars`));
   return c;
@@ -1098,7 +1112,7 @@ function renderChat(messages, chat) {
     }
     for (const c of d.toolCalls || []) { const r = results.get(c.id); for (const b of (r && r.data && r.data.buildShots) || []) turn.buildShot({ image: b.id, text: b.text }); }
     if (d.partFiles) turn.partFiles(d.partFiles);
-    if (d.stopped) turn.error('Stopped.');
+    if (d.stopped) turn.error('Stopped.', true);
     if (d.stats) turn.setSpeed(d.stats);
   }
   const cards = [...log.querySelectorAll('.install-card')], users = log.querySelectorAll('.msg.user'), newest = users[users.length - 1];
@@ -1111,7 +1125,7 @@ function renderChat(messages, chat) {
 // button turns into the download's progress. The card also shows when the chat is opened again.
 function suggestCard(sg) {
   const card = el('div', 'approve-card suggest-card'); card.setAttribute('role', 'group');
-  const q = el('div', 'approve-q'); q.append(el('span', 'ico', '\u{1F9F0}'), el('span', null, `Add ${sg.name}?`));
+  const q = el('div', 'approve-q'); q.append(lineIcon('tool'), el('span', null, `Add ${sg.name}?`));
   card.append(q, el('div', 'approve-what', sg.what));
   if (sg.reason) card.append(el('div', 'small suggest-why', `Why: ${sg.reason}`));
   if (sg.unchecked) {
@@ -1123,9 +1137,16 @@ function suggestCard(sg) {
   } else card.append(el('div', 'quiet small suggest-meta', [sg.licence, sg.size, sg.registry ? 'from the MCP Registry, set up by Oakbloom' : 'built into Oakbloom', sg.note].filter(Boolean).join(' · ')));
   const row = el('div', 'actions-row approve-actions');
   const done = (text, good) => { row.textContent = ''; row.append(el('span', `small ${good ? 'good-text' : 'quiet'}`, text)); };
-  const add = el('button', sg.unchecked ? 'btn-quiet' : 'btn-main', sg.unchecked ? `Add ${sg.name} (unchecked)` : `Add ${sg.name}`); add.type = 'button';
-  const no = el('button', sg.unchecked ? 'btn-main' : 'btn-quiet', 'Not now'); no.type = 'button';
-  no.addEventListener('click', () => done(`Not added. You can add ${sg.name} later in Setup → Connectors.`, false));
+  const add = el('button', sg.unchecked ? 'btn-quiet' : 'btn-main', sg.unchecked ? `Add ${sg.name} (unchecked)` : `Add ${sg.name}${sg.goOn ? ' and go on' : ''}`); add.type = 'button';
+  const no = el('button', sg.unchecked ? 'btn-main' : 'btn-quiet', sg.goOn ? 'Go on without it' : 'Not now'); no.type = 'button';
+  // 2.198, sg.goOn: the answer stopped at this card, so its buttons go on with the job, unless the user has written something since.
+  const newer = () => !card.isConnected || [...log.querySelectorAll('.msg.user')].some(m => card.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const goOn = () => {
+    const send = () => { if (say(sg.says ? sg.says.go : `${sg.name} is added. Use ${sg.name} for what I asked.`)) done(`${sg.name} is added. Going on with it.`, true); };
+    if (newer()) return done(`${sg.name} is added. It works from your next message.`, true);
+    done(`${sg.name} is added.`, true); const b = el('button', 'btn-main', `Go on with ${sg.name}`); b.type = 'button'; b.addEventListener('click', send); row.append(b);
+  };
+  no.addEventListener('click', () => { if (!sg.goOn || newer()) done(`Not added. You can add ${sg.name} later in Setup → Connectors.`, false); else if (say(sg.says ? sg.says.no : 'Go on without it.')) done('Going on without it.', false); });
   add.addEventListener('click', async () => {
     no.remove();
     const here = inlineJob(add); here.set('Starting…', null);
@@ -1138,11 +1159,12 @@ function suggestCard(sg) {
       });
     } catch (e) { failed = e.message; }
     if (failed) here.done(failed, true);
+    else if (sg.goOn) { goOn(); const b = row.querySelector('button'); if (b && !state.busy) b.click(); }
     else done(`${sg.name} is added. ${after ? after + ' Then it' : 'It'} works from your next message.`, true);
   });
   row.append(add, no); card.append(row);
   if (sg.unchecked) getJson('/api/connectors').then(r => { if (r.connectors.some(c => c.unchecked === sg.registry) && row.contains(add)) done(`${sg.name} is added (unchecked).`, true); }).catch(() => {});
-  else getJson('/api/tools').then(r => { const t = r.tools.find(x => x.id === sg.id); if (t && t.added && row.contains(add)) done(`${sg.name} is added.${t.setupNote ? ' ' + t.setupNote : ''}`, true); }).catch(() => {});
+  else getJson('/api/tools').then(r => { const t = r.tools.find(x => x.id === sg.id); if (t && t.added && row.contains(add) && sg.goOn) goOn(); else if (t && t.added && row.contains(add)) done(`${sg.name} is added.${t.setupNote ? ' ' + t.setupNote : ''}`, true); }).catch(() => {});
   return card;
 }
 // 2.72: the standard workspace has no terminal (git, npm, pip). The Full workspace has, so the chat offers it: set it
@@ -1150,7 +1172,7 @@ function suggestCard(sg) {
 // The card also shows when the chat is opened again.
 function fullCard() {
   const card = el('div', 'approve-card suggest-card full-card'); card.setAttribute('role', 'group');
-  const q = el('div', 'approve-q'); q.append(el('span', 'ico', '\u{1F427}'), el('span', null, 'This needs the Full workspace'));
+  const q = el('div', 'approve-q'); q.append(lineIcon('run'), el('span', null, 'This needs the Full workspace'));
   card.append(q, el('div', 'approve-what', LINUX ? 'A sealed Linux container with a terminal, git, npm and pip. It sees only the workspace folder, none of your other files.'
     : 'A sealed Linux computer inside Windows with a terminal, git, npm and pip. It cannot see your Windows drives or programs.'));
   const meta = el('div', 'quiet small suggest-meta', LINUX ? 'About 150 MB, once. No administrator rights needed.' : 'About 400 MB, once. Needs administrator permission once, and some PCs a restart.');
@@ -1176,32 +1198,33 @@ function fullCard() {
   }).catch(() => {});
   return card;
 }
+// A message sent by a button on a card.
+function say(text, extra) {
+  if (state.busy || !$('model').value) { flashHint('Wait until the answer is finished.'); return false; }
+  const typed = input.value, items = pending;                     // what is being typed stays in the box
+  input.value = text; pending = []; sendExtra = extra; $('ask').requestSubmit();
+  input.value = typed; pending = items; drawAttachments(); autosize(); updateSend();
+  return true;
+}
 // 2.182: the user named a program that this chat cannot reach. The button goes on in "This computer": the model installs it
 // with the command shown here (that is the yes to it, once; the system still asks for the password) and does the job with it.
 function installCard(p) {
   const card = el('div', 'approve-card suggest-card install-card'); card.setAttribute('role', 'group');
-  const q = el('div', 'approve-q'); q.append(el('span', 'ico', '\u{1F4E6}'), el('span', null, p.installed ? `Use ${p.name} on this computer?` : `${p.name} is not installed. Install it?`));
-  card.append(q, el('div', 'approve-what', p.what));
-  if (!p.installed) {
+  const q = el('div', 'approve-q'); q.append(lineIcon('box'), el('span', null, p.installed ? `Use ${p.name} on this computer?` : p.turnOn ? `Install ${p.name} on this computer?` : `${p.name} is not installed. Install it?`));
+  card.append(q, el('div', 'approve-what', p.turnOn ? 'It was not found in the system\'s own package lists, so Oakbloom first looks up how it is installed.' : p.what));
+  if (!p.installed && !p.turnOn) {
     card.append(el('div', 'quiet small suggest-meta', [`From ${p.source}`, p.size].filter(Boolean).join(' · ')), el('pre', 'install-cmd', p.command));
   }
-  card.append(el('div', 'quiet small suggest-meta', (p.installed ? '' : /^sudo dnf /.test(p.command) ? 'Your yes covers the whole install, with any library it turns out to lack. The system asks for your password once. ' : 'Your yes covers the install. ') + 'The chat then goes on in "This computer", outside the sealed workspace, where you allow each change.'));
+  card.append(el('div', 'quiet small suggest-meta', (p.installed || p.turnOn ? '' : /^sudo dnf /.test(p.command) ? 'Your yes covers the whole install, with any library it turns out to lack. The system asks for your password once. ' : 'Your yes covers the install. ') + 'The chat then goes on in "This computer", outside the sealed workspace, where you allow each change.'));
   const row = el('div', 'actions-row approve-actions');
   const done = text => { row.textContent = ''; row.append(el('span', 'small quiet', text)); };
-  const go = el('button', 'btn-main', p.installed ? `Use ${p.name}` : 'Install and go on'), no = el('button', 'btn-quiet', 'Go on without it'); go.type = no.type = 'button';
-  const say = (text, extra) => {
-    if (state.busy || !$('model').value) { flashHint('Wait until the answer is finished.'); return false; }
-    const typed = input.value, items = pending;                     // what is being typed stays in the box
-    input.value = text; pending = []; sendExtra = extra; $('ask').requestSubmit();
-    input.value = typed; pending = items; drawAttachments(); autosize(); updateSend();
-    return true;
-  };
+  const go = el('button', 'btn-main', p.installed ? `Use ${p.name}` : p.turnOn ? 'Turn on This computer' : p.only ? `Install ${p.name}` : 'Install and go on'), no = el('button', 'btn-quiet', 'Go on without it'); go.type = no.type = 'button';
   go.addEventListener('click', () => {
     if (state.busy) { flashHint('Wait until the answer is finished.'); return; }
     if (!pcOn()) { $('research').checked = false; syncResearch(); syncPc(true); }
-    if (say(p.installed ? `Use ${p.name} on this computer for what I asked.${p.start.includes(' ') ? ` It starts with: ${p.start}` : ''}` : `Yes, install ${p.name} with this command, then use it for what I asked: ${p.command}`, p.installed ? null : { install: p.command })) done(p.installed ? 'Going on in "This computer".' : 'You said yes to installing it.');
+    if (say(p.says ? p.says.go : p.installed ? `Use ${p.name} on this computer for what I asked.${p.start.includes(' ') ? ` It starts with: ${p.start}` : ''}` : p.turnOn ? `Install ${p.name} on this computer. First look up its maker's own way to install it here.` : `Yes, install ${p.name} with this command${p.only ? '' : ', then use it for what I asked'}: ${p.command}`, p.installed || p.turnOn ? null : { install: p.command })) done(p.installed || p.turnOn ? 'Going on in "This computer".' : 'You said yes to installing it.');
   });
-  no.addEventListener('click', () => { if (say('Go on without it.')) done(p.installed ? 'Going on without it.' : 'Not installed.'); });
+  no.addEventListener('click', () => { if (say(p.says ? p.says.no : 'Go on without it.')) done(p.installed ? 'Going on without it.' : 'Not installed.'); });
   row.append(go, no); card.append(row);
   card.answered = () => { if (row.contains(go)) done('Answered.'); };
   return card;
@@ -1271,7 +1294,7 @@ const toolsMenu = $('tools-menu');
 function setMenu(open) { toolsMenu.hidden = !open; $('tools').setAttribute('aria-expanded', String(open)); $('tools').classList.toggle('open', open); }
 $('tools').addEventListener('click', e => { e.stopPropagation(); setMenu(toolsMenu.hidden); });
 document.addEventListener('click', e => { if (!toolsMenu.hidden && !e.target.closest('.tools-wrap')) setMenu(false); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !toolsMenu.hidden) setMenu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !toolsMenu.hidden) { setMenu(false); $('input').focus(); } });
 // The tools that are on show as small chips next to the button; clicking a chip turns it off.
 // Line icons for the tools (instead of emoji), shared by the chips and the Tools menu.
 const TOOL_ICONS = {
@@ -1293,7 +1316,7 @@ function renderChips() {
     c.title = id === 'think' ? 'Click to go back to the model\'s own setting' : `${name} is on: click to turn it off`;
     const ic = el('span', 'chip-ico'); ic.innerHTML = TOOL_ICONS[id];   // fixed icons, no user content
     c.setAttribute('aria-label', name);
-    c.append(ic, el('span', 'chip-name', name), el('span', 'chip-x', '×'));
+    c.append(ic, el('span', 'chip-name', name));   // the icon turns into a cross under the mouse (style.css)
     c.addEventListener('click', () => {
       if (id === 'think') return setThinking('default');
       const b = $(id); b.checked = false; b.dispatchEvent(new Event('change'));
@@ -1446,7 +1469,7 @@ function appendChat(nav, c, q) {
     row.append(box);
   }
   const pr = q && c.project && (state.projects || []).find(p => p.id === c.project);
-  const name = el('button', 'name', (pr ? `\u{1F4C1} ${pr.name} · ` : '') + c.title); name.type = 'button'; name.title = c.title;
+  const name = el('button', 'name', (pr ? `${pr.name} › ` : '') + c.title); name.type = 'button'; name.title = c.title;
   name.addEventListener('click', () => {
     if (selecting) { const b = row.querySelector('.pick'); b.checked = !b.checked; b.dispatchEvent(new Event('change')); return; }
     leaveSetup(); pickChat(c.id);
@@ -1584,7 +1607,7 @@ function showProjectLabel() {
   const pr = id && (state.projects || []).find(p => p.id === id);
   const lab = $('proj-label');
   lab.hidden = !pr;
-  if (pr) { lab.textContent = `\u{1F4C1} ${pr.name} \u203A`; lab.onclick = () => openProject(pr.id); }
+  if (pr) { lab.textContent = ''; lab.append(lineIcon('folder', 'p-ico'), el('span', 'p-name', pr.name)); lab.onclick = () => openProject(pr.id); }
 }
 let projectOpen = null;
 $('pd-folder').addEventListener('click', () => { if (projectOpen) getJson(`/api/projects/${projectOpen.id}/open`, { method: 'POST' }).catch(e => flashHint(e.message)); });
@@ -1606,7 +1629,7 @@ function drawProjectFiles(pr) {
   if (!pr.files.length) box.append(el('div', 'quiet small', 'No files yet.'));
   pr.files.forEach((f, i) => {
     const row = el('div', 'pd-file');
-    row.append(el('span', 'file-ico', '\u{1F4C4}'), el('span', 'pd-fname', f.name), el('span', 'quiet small', f.doc ? 'large: searched' : `${Math.round(f.chars / 100) / 10}k chars`));
+    row.append(lineIcon('page', 'file-ico'), el('span', 'pd-fname', f.name), el('span', 'quiet small', f.doc ? 'large: searched' : `${Math.round(f.chars / 100) / 10}k chars`));
     const x = el('button', 'pv-btn', 'Remove'); x.type = 'button';
     x.addEventListener('click', async () => { await api(`/api/projects/${pr.id}/files/${i}`, { method: 'DELETE' }); openProjectRefresh(); });
     row.append(x); box.append(row);
@@ -1663,7 +1686,7 @@ $('pd-file').addEventListener('change', async () => {
 // Select: tick several chats and delete them together.
 function setSelecting(on) {
   selecting = on; selected.clear();
-  $('select-mode').textContent = on ? 'Cancel' : 'Select';
+  $('select-mode').hidden = $('new-project').hidden = on;   // Done, in the bar below, ends it
   $('select-bar').hidden = !on;
   loadChats();
 }
@@ -1724,7 +1747,7 @@ let opening = 0;   // the newest chat asked for: a slower, older answer from the
 // 2.127: a chat picked in the list opened behind Setup, as if nothing happened.
 const leaveSetup = () => { if (!$('setup').hidden) closeSetup(); };
 function newChat(project = null) {
-  opening++; stopPolling(); detachStream(); dropMedia();
+  opening++; stopPolling(); detachStream(); dropMedia(); clearHint();
   state.current = null;
   state.newProject = typeof project === 'string' ? project : null;   // (a click event is not a project)
   syncPc(false);
@@ -1737,6 +1760,7 @@ function newChat(project = null) {
 const pickChat = id => openChat(id).catch(e => { flashHint(`Could not open the chat: ${e.message}`); loadChats(); });
 async function openChat(id) {
   const mine = ++opening;
+  if (state.current && state.current.id !== id) clearHint();
   stopPolling(); detachStream();
   const c = await getJson(`/api/chats/${id}`);
   if (mine !== opening) return;
@@ -2088,11 +2112,11 @@ function drawAttachments() {
 function flashHint(text, ms = 4000) {
   // 2.127: Setup lies over the line under the message box, so what happened there was never seen.
   if (!$('setup').hidden) { const n = $('setup-note'); n.textContent = n.title = text; clearTimeout(flashHint.s); flashHint.s = setTimeout(() => { n.textContent = n.title = ''; }, Math.max(ms, 5000)); return; }
-  const h = $('hint'); const old = h.dataset.text || h.textContent; h.dataset.text = old;
+  const h = $('hint');
   h.textContent = text; h.classList.add('warn');
   clearTimeout(flashHint.t); flashHint.t = setTimeout(clearHint, ms);
 }
-function clearHint() { const h = $('hint'); clearTimeout(flashHint.t); if (h.dataset.text) h.textContent = h.dataset.text; h.classList.remove('warn'); }
+function clearHint() { const h = $('hint'); clearTimeout(flashHint.t); h.innerHTML = HINT; h.classList.remove('warn'); }
 
 $('attach').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; input.focus(); });
@@ -2427,7 +2451,7 @@ function handle(turn, ev, chatId) {
     case 'approve': turn.approve(ev, chatId); break;
     case 'approved': turn.approved(ev); break;
     case 'step': if (!ev.progress) turn.setStatus(ev.status === 'running' && !isPicture(ev.name) ? ev.label + '…' : ''); turn.step(ev); break;
-    case 'stopped': turn.dropPictures(); turn.flush(); turn.setStatus(''); turn.endThinking(); turn.stopLive(); turn.error('Stopped.'); break;
+    case 'stopped': turn.dropPictures(); turn.flush(); turn.setStatus(''); turn.endThinking(); turn.stopLive(); turn.error('Stopped.', true); break;
     case 'error': turn.dropPictures(); turn.setStatus(''); turn.endThinking(); turn.stopLive(); turn.error(ev.message); if (/not a chat model|not on this computer any more/.test(ev.message)) loadModels(); break;
     case 'done': turn.flush(); turn.setStatus(''); turn.setSpeed(ev.stats); break;
     case 'answered': state.answeredAt = Date.now(); break;
@@ -2479,7 +2503,7 @@ function handle(turn, ev, chatId) {
 const MAX_REC = 180;   // seconds per recording
 const mic = { rec: null, stream: null, chunks: [], started: 0, timer: 0, cancelled: false, busy: false };
 function micHint(text, kind) { const h = $('hint'); h.textContent = text; h.className = 'hint' + (kind ? ' ' + kind : ''); }
-function micReset() { $('mic').classList.remove('on', 'working'); $('mic').disabled = false; micHint('Shift+Enter for a new line · Ctrl+V pastes a screenshot · Runs on this computer'); }
+function micReset() { $('mic').classList.remove('on', 'working'); $('mic').disabled = false; $('hint').className = 'hint'; clearHint(); }
 $('mic').addEventListener('click', () => (mic.rec ? stopRecording(false) : startRecording()));
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && mic.rec) stopRecording(true); });
 

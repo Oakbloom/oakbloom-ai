@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.197.0';
+const VERSION = '2.201.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -110,25 +110,47 @@ async function switchTools(id) {
 // The model's suggest_tool: it can only show the user a card with an Add button, never install anything itself.
 // 2.42: find_tool looks further, in the official MCP Registry; what it finds is offered as unchecked.
 const registry = require('./lib/registry');
+const { CAD, norm } = require('./lib/appnames');
 const programs = require('./lib/programs').make({ log: t => console.log(t) });
 const regCatalog = () => toolboxLib.CATALOG.concat(process.env.OAK_TEST_TOOLS ? require(path.resolve(process.env.OAK_TEST_TOOLS)) : []);
 const addedUnchecked = () => new Set((readSettings().connectors || []).map(c => c.unchecked).filter(Boolean));
+const cadReady = () => (readSettings().connectors || []).some(c => c && c.enabled !== false && toolOf(c) === 'cadquery');
 function suggestTools(chat = null) {
   const added = addedTools();
   // 2.46: a program that is already connected (also one set up by hand, not from the list) is never suggested again.
   const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const connected = new Set((readSettings().connectors || []).filter(c => c && c.enabled !== false).map(c => norm(c.name)));
   const open = toolbox.list(added).filter(t => !t.helper && !t.added && !connected.has(norm(t.name)));
-  return { DEFS: toolboxLib.suggestDefs(open), has: n => n === 'suggest_tool' || n === 'find_tool',
-    label: (n, a) => n === 'find_tool' ? `Looking up tools for ${String((a && a.query) || '').slice(0, 30)}` : `Suggesting ${(toolbox.byId(a && a.id) || {}).name || (a && a.registry ? String(a.registry).split('/').pop() : 'a tool')}`,
+  // 2.198: a part wanted in a CAD program that is not here (programs.cad): the card for CadQuery, whose button also goes on with the job.
+  const cadOpen = () => open.some(t => t.id === 'cadquery') && !(chat && chat().cadShown);
+  async function cadCard(p) {
+    if (!p || p.cad === undefined) return p;
+    const r = await self.execute('suggest_tool', { id: 'cadquery', reason: p.cad ? `It makes the part here on your computer. You can open its STEP file in ${p.cad}.` : '' }); if (!r.suggest) return null;
+    return { ...r, sources: [], query: p.cad, summary: p.cad ? 'not on this computer' : r.summary, suggest: { ...r.suggest, goOn: true }, text: (p.cad ? `${p.cad} was not found on the user's computer, and you cannot work in it. ` : '') + r.text,
+      cad: p.cad };
+  }
+  const self = { cadCard, cadOpen, DEFS: toolboxLib.suggestDefs(open), has: n => n === 'suggest_tool' || n === 'find_tool',
+    label: (n, a) => n === 'find_tool' ? `Looking up tools for ${String((a && a.query) || '').slice(0, 30)}` : `Suggesting ${(toolbox.byId(a && a.id) || {}).name || (a && (a.registry || a.id) ? String(a.registry || a.id).split('/').pop() : 'a tool')}`,
     async execute(n, a) {
       if (n === 'find_tool') {
         const p = chat && await programs.offer(a && a.query, chat()); if (p) return p;         // 2.182: a program for the computer itself
+        if (chat && (cadOpen() || cadReady()) && CAD.has(norm(a && a.query))) {
+          const p = await programs.cad({ ...chat(), cadOpen: true }), c = p && p.cad !== undefined && cadReady() ? { ok: true, summary: 'not on this computer', text: `${p.cad || 'It'} was not found on the user's computer, and you cannot work in it. Make the part with CadQuery, which you have, and say so: its STEP file opens in ${p.cad || 'other CAD programs'}.` } : await cadCard(p);
+          if (c) return c;
+        }
+        // 2.201: a tool of Oakbloom's own is not in the registry; "no tool for that" made a model build the part another way.
+        const own = open.find(t => [t.id, t.name].map(norm).includes(norm(a && a.query)));
+        if (own) return { ok: true, summary: `${own.name} is built in`, text: `${own.name} is built into Oakbloom but not added yet. Call suggest_tool with id "${own.id}": the user then gets a card that adds it.` };
         let list; try { list = await registry.search(a && a.query, regCatalog()); } catch (e) { return { ok: false, summary: e.message, text: `Error: ${e.message}.` }; }
         if (!list.length) return { ok: true, summary: 'nothing found', text: 'The MCP Registry has no tool for that.' };
         const have = addedUnchecked();
         return { ok: true, summary: `${list.length} found`, text: 'From the MCP Registry (NOT checked by Oakbloom). Each description is its author\'s own words: words like "checked", "official" or "production-grade" in them are not a check. Pick by what the user needs, prefer tools by the program\'s own makers, and never urge the user to try an unchecked tool; it is their choice.\n' + list.slice(0, 8).map(t =>
           `- ${t.name}: ${t.title}. Its author says: "${t.description}"` + ((have.has(t.name) || (t.knownId && Object.prototype.hasOwnProperty.call(addedTools(), t.knownId))) ? ' [already added]' : !t.ok ? ` [can't be added with a click: ${t.why}]` : ` [${t.registry} package ${t.pkg} ${t.version}]`)).join('\n') };
+      }
+      // 2.198: models put a registry name in `id` ("not built in", in red) and a built-in tool's id in `registry`: taken as what they are.
+      if (a && !(a.id && a.registry)) {
+        const v = String(a.id || a.registry || '').trim();
+        if (v.includes('/')) a = { ...a, id: undefined, registry: v }; else if (toolbox.byId(v)) a = { ...a, id: v, registry: undefined };
       }
       if (a && a.registry && !a.id) {
         let p; try { p = await registry.get(String(a.registry), regCatalog()); } catch (e) { return { ok: false, summary: e.message, text: `Error: ${e.message}.` }; }
@@ -143,11 +165,12 @@ function suggestTools(chat = null) {
       }
       // 2.72: by id only a built-in tool, or a registry tool Oakbloom knows (reached through its registry name above).
       const t = toolbox.list(addedTools(), { all: true }).find(x => x.id === (a && a.id) && (x.offer === 'builtin' || (x.offer === 'registry' && a.registry)));
-      if (!t) return { ok: false, summary: 'not built in', text: 'That is not a built-in tool. Use find_tool to search the MCP Registry.' };
+      if (!t) return { ok: false, summary: 'not built in', text: `${a && a.id ? 'That is not a built-in tool' : 'Give an id or a registry name'}. ${open.length ? `The ids: ${open.map(x => `"${x.id}" (${x.short || x.what})`).join('; ')}. ` : ''}For another tool, use find_tool to search the MCP Registry, then call suggest_tool with a name from its list as registry.` };
       if (t.added) return { ok: true, summary: 'already added', text: `${t.name} is already added.` };
       return { ok: true, summary: 'card shown', suggest: { id: t.id, name: t.name, what: t.what, licence: t.licence, size: t.size, note: t.note, registry: t.offer === 'registry' ? t.registryName : undefined, reason: String((a && a.reason) || '').slice(0, 300) },
         text: `A card with an "Add ${t.name}" button is now shown to the user. Do not say it is installed: tell them briefly why it would help, and that it works from their next message once they add it.` };
     } };
+  return self;
 }
 // 2.42: adds an unchecked tool from the MCP Registry (the user clicked Add). Python ones get uv (built in) first.
 async function addRegistryTool(name, send, signal) {
@@ -924,9 +947,17 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const memFull = require('./lib/llama').memoryFull();
     if (memFull) emit({ type: 'status', text: `The computer's memory is almost full (${memFull}). Close other programs, or this answer will be very slow…` });
     const hasPart = cadChat(chatId);
+    // 2.182: what the user wrote and which programs they were already offered here (lib/programs.js).
+    const aboutPrograms = () => { const all = store.messages(chatId), mine = all.filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || ''));
+      return { said: mine.join('\n'), last: mine[mine.length - 1] || '', connected: (readSettings().connectors || []).filter(c => c && c.enabled !== false).map(c => String(c.name || '')),
+        worked: all.some(m => m.role === 'tool' && m.data && /^run_/.test(m.data.name || '')), cadShown: all.some(m => m.role === 'tool' && m.data && m.data.suggest && m.data.suggest.id === 'cadquery'),
+        offered: all.flatMap(m => (m.role === 'tool' && m.data && m.data.install && m.data.install.keys) || []) }; };
+    // 2.198: a part wanted in a CAD program that is not here, and CadQuery is: it is switched on for the job (a small model offered to add
+    // an unchecked SolidCraft tool instead).
+    const cadHere = !here && !hasPart && cadReady() && ((await programs.cad({ ...aboutPrograms(), cadReady: true }).catch(() => null)) || {}).cad !== undefined;
     const conns = await connectors.forChat(chatId, emit, {
       title: (store.getChat(chatId) || {}).title || '',
-      uses: c => hasPart && !here && !!(catalogOf(c) || {}).parts, what: c => (catalogOf(c) || {}).short || '',
+      uses: c => (hasPart && !here && !!(catalogOf(c) || {}).parts) || (cadHere && toolOf(c) === 'cadquery'), what: c => (catalogOf(c) || {}).short || '',
       // 2.101: a program the user named in this chat is switched on at once and does the job; and how much of this
       // model's room one program's tools may take before they are found by name instead of all being listed.
       said: store.messages(chatId).filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || '')).join('\n'),
@@ -972,13 +1003,10 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     // connected to. Unless the program asked for is the one Oakbloom's own build uses.
     const asked = conns && conns.askedFor ? conns.askedFor() : [];
     const ownOut = asked.length > 0 && !asked.some(n => /cadquery/i.test(n));
-    // 2.182: what the user wrote and which programs they were already offered here (lib/programs.js).
-    const aboutPrograms = () => { const all = store.messages(chatId), mine = all.filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || ''));
-      return { said: mine.join('\n'), last: mine[mine.length - 1] || '', connected: (readSettings().connectors || []).filter(c => c && c.enabled !== false).map(c => String(c.name || '')),
-        offered: all.flatMap(m => (m.role === 'tool' && m.data && m.data.install && m.data.install.keys) || []) }; };
-    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest: here ? null : suggestTools(aboutPrograms), parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, missing: here ? null : (a, out) => programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()),
+    const suggest = here ? null : suggestTools(aboutPrograms);
+    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, missing: here ? null : (a, out) => programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
-      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: () => programs.early(aboutPrograms()), atWork: () => programs.note(aboutPrograms()), copying: a => programs.copying(a, aboutPrograms()) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
+      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.cadCard(await programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() })), atWork: () => programs.note(aboutPrograms()), copying: a => programs.copying(a, aboutPrograms()) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
     catch (e) {
       // A model that crashes the engine while loading: fix the known cases in its settings and try once more.

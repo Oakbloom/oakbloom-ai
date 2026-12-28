@@ -17,13 +17,19 @@ kids = [subprocess.Popen(["python3", "-B", HERE + "/fake_llama.py", EP], env=env
         subprocess.Popen([NODE, "-r", HERE + "/mock.js", REPO + "/app/core/core.js"], env=env, stdout=open(T + "/core.log", "w"), stderr=open(T + "/core.err", "w"))]
 def steps(*l): return "pc test\n" + "\n".join(json.dumps(x, separators=(",", ":")) for x in l)
 def run(c, **k): return ["run_command", {"command": c, **k}]
+# 2.199: started as the "oakbloom" command does it, by the end of the starter that start.sh writes.
+START = open(REPO + "/app/linux/start.sh").read(); START = START[START.index('export OAK_ROOT="$ROOT"\n'):]; START = START[:START.index("EOF\n")]
+open(T + "/oakbloom", "w").write("#!/bin/sh\nROOT='%s'\n" % T + START); os.chmod(T + "/oakbloom", 0o755)
+os.makedirs(T + "/node/bin"); os.symlink(NODE, T + "/node/bin/node"); os.symlink(REPO + "/app/core", T + "/app")
 class Term:
+    wide = 0
     def __init__(self, *args):
         self.seen = ""; self.all = ""; self.dec = codecs.getincrementaldecoder("utf8")("replace")
         self.pid, self.fd = pty.fork()
         if not self.pid:
+            if self.wide: import termios; termios.tcsetwinsize(1, (40, self.wide))
             os.chdir(WORK); e = {k: v for k, v in env.items() if k != "OAK_TOKEN"}
-            os.execvpe(NODE, [NODE, REPO + "/app/core/terminal.js", *args], e)
+            os.execvpe(T + "/oakbloom", ["oakbloom", *args], e)
     def read(self, t):
         if select.select([self.fd], [], [], t)[0]:
             try: d = os.read(self.fd, 65536)
@@ -67,6 +73,8 @@ def main():
     t.send("n"); s = t.wait(YN); assert "size=5" in s and "size=2" in s and not there("work/never")
     t.send("y"); t.wait("PC-OK"); assert "size=5" in open(HOME + "/a.conf").read()
     r = results(); assert r[0].strip().endswith("/home/work") or "/home/work\n" in r[0], r[0]; assert "/home/work/sub" in r[2], r[2]
+    # What Fedora's terminal takes for the tab: a shell in front, so no long path of Node.js is shown after the name.
+    front = open("/proc/%d/cmdline" % os.tcgetpgrp(t.fd)).read().split("\0"); assert front[0].endswith("/sh") and front[1] == T + "/oakbloom", front
     # 2. Same chat: Ctrl+C stops a command, the model hears it; typed-ahead keys are no answer to a question.
     t.ask(steps(run("echo start; sleep 60; echo end > ~/late"))); t.send("yyy"); s = t.wait(YN); time.sleep(.3); assert not there("late")
     t.send("y"); t.wait("start"); time.sleep(.3); a = time.time(); t.send("\x03"); t.wait("PC-OK"); assert time.time() - a < 8

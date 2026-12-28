@@ -11,7 +11,7 @@ fs.writeFileSync(path.join(HOME, 'Projects', '.env'), 'PASS=1'); fs.symlinkSync(
 const { onlyLooks } = require('../app/core/lib/readonly'), C = require('../app/core/lib/computer');
 const at = path.join(HOME, 'Projects');
 
-const looks = ['tree -L 2 -a', 'tree -I node_modules --dirsfirst', 'ss -tulpn', 'ss -tlnp | grep 80', 'lshw -short', 'lshw -C network', 'sensors', 'lspci -nnks 00:02.0', 'grep -A3 -in two a.txt', 'grep -e two -e one a.txt', 'grep --color=never -c two a.txt', 'wc -l a.txt', 'tail -n +2 a.txt', 'tail -5 a.txt', 'head -c 10 a.txt', 'du -sh *', 'file -b a.txt',
+const looks = ['command -v libreoffice || echo none; which dnf', 'command -v sh >/dev/null && type -a sh', 'tree -L 2 -a', 'tree -I node_modules --dirsfirst', 'ss -tulpn', 'ss -tlnp | grep 80', 'lshw -short', 'lshw -C network', 'sensors', 'lspci -nnks 00:02.0', 'grep -A3 -in two a.txt', 'grep -e two -e one a.txt', 'grep --color=never -c two a.txt', 'wc -l a.txt', 'tail -n +2 a.txt', 'tail -5 a.txt', 'head -c 10 a.txt', 'du -sh *', 'file -b a.txt',
   'ls -la', 'lspci -nnk | grep -A3 -i vga', 'uname -r && cat /etc/os-release', 'journalctl -b -p err --no-pager | tail -n 40', 'journalctl -k -b -1 -n 200 --no-pager', 'dmesg | grep -i i915',
   'systemctl status NetworkManager --no-pager', 'systemctl --failed', 'rpm -qa | grep -i nvidia | sort', 'rpm -q kernel', 'dnf list --installed "akmod*"', 'dnf search nvidia 2>/dev/null', 'dnf history list', 'ip -br addr', 'nmcli device wifi list', 'nmcli -f NAME,TYPE connection show',
   'cat a.txt', 'cat ~/Projects/a.txt', 'head -n 5 a.txt', 'grep -n "two" a.txt', 'grep -rn "NVIDIA" /usr/lib/modprobe.d', 'cat /etc/yum.repos.d/*.repo', 'cd /etc && cat fstab', 'find /usr/lib/modules -name "nvidia*"', 'echo hello; pwd', 'cat /etc/hosts 2>&1',
@@ -24,6 +24,7 @@ const asks = ['systemctl --hos=x status', 'systemctl -lH x status', 'timedatectl
 for (const c of looks) assert(onlyLooks(c, at), `should run without asking: ${c}`);
 for (const c of asks) assert(!onlyLooks(c, at), `should be asked about: ${JSON.stringify(c)}`);
 
+for (const c of ['command rm -rf x', 'command -v', 'command -p rm x', 'command -v x; rm y']) assert(!require('../app/core/lib/readonly.js').onlyLooks(c), c);
 for (const c of ['rm -rf /', 'sudo rm -rf /*', 'rm -rf ~', 'rm -rf ~/', 'rm -r -f $HOME', 'rm -rf "$HOME"/*', 'rm --recursive --force /', `rm -fr ${HOME}`, 'cd /; rm -rf /etc', 'sudo rm -rf --no-preserve-root /']) assert(C.hopeless(c), c);
 for (const c of ['rm -rf ~/Projects/build', 'rm -rf /tmp/x', 'rm /etc/x.conf', 'rm -rf ./x', 'sudo rm -rf /etc/yum.repos.d/x', 'rm -rf /var/cache/x']) assert(!C.hopeless(c), c);
 const warn = c => C.warningsFor(c).join(' ');
@@ -84,6 +85,7 @@ assert.strictEqual(C.visible('ls\u202e x\x1b[2K'), 'ls\\u{202e} x\\u{1b}[2K', 'h
     for (const no of [`${F}json\n{"command":"ls"}\n${F}\nThat is how it looks.`, `${F}json\n{"color":"red"}\n${F}`, `${F}json\n{"command":"ls","color":1}\n${F}`, `${F}json\n["ls"]\n${F}`, '{"command":"ls"}', `${F}json\n{"command":\n${F}`]) assert.strictEqual(j(no), null, no); }
   { const { noNote } = require('../app/core/lib/agent');
     assert.strictEqual(noNote(['touch a\ntouch b', 'the change of /etc/x'], 'Done.'), '\n\n**Oakbloom: you said no, so this was not done:**\n- `touch a …`\n- `the change of /etc/x`');
+    assert(/du sa nej/.test(noNote(['x'], '', true)));
     assert.strictEqual(noNote(['echo `id` *'], ''), '**Oakbloom: you said no, so this was not done:**\n- echo \\`id\\` \\*'); }
   console.log(`T174 COMPUTER TEST PASSED (${looks.length} commands that look, ${asks.length} that are asked about)`);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -25,6 +25,9 @@ const run = command => ['run_command', { command, why: 'x' }], write = (p, conte
 const S = path.join(P, 'logo.py'), go = tail => run(`cd "${P}" && blender --background --python logo.py 2>&1 | ${tail}`);
 
 (async () => {
+  // ---- 2.201: a file's content given as a list and not as text is written as JSON, and the card shows it
+  const j = await chat(forChat('json'), [write('list.json', [{ id: 'solid.box', size: [1, 2] }])]); assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(P, 'list.json'), 'utf8')), [{ id: 'solid.box', size: [1, 2] }]); assert(!/object Object/.test(JSON.stringify(j.asked)) && /solid\.box/.test(j.asked[0]), j.asked);
+
   // ---- the picture: new content under the same name is shown; the very same picture is not sent twice
   fs.writeFileSync(path.join(P, 'r.png'), 'one');
   const again = t => run(`echo ${t} > r.png`), pic = read(path.join(P, 'r.png'));
