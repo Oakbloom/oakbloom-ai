@@ -19,6 +19,13 @@ const engine = http.createServer((q, r) => {
   });
 });
 (async () => {
+  // days between two dates over the start of summer time
+  if (process.platform === 'linux') {
+    process.env.TZ = 'Europe/Stockholm'; const pc = require('../app/core/lib/computer').make({ dataDir: path.join(dir, 'pc') }).forChat('c', {});
+    for (const [c, want] of [['echo $(( ($(date -d 2027-06-01 +%s) - $(date -d 2026-12-28 +%s)) / 86400 ))', 155], ['a=$(date -d "2027-06-01" +%s); b=$(date -d "2026-12-28" "+%s"); echo $(( (a - b) / 86400 ))', 155]]) {
+      const a = { command: c }, q = await pc.question('run_command', a); if (q) pc.allow('run_command', a, q); const r = await pc.execute('run_command', a); assert(r.output.trim() === String(want), `${c}: ${r.text}`); }
+    delete process.env.TZ;
+  }
   // what one chat's program is told beside its own notes (a CAD program the user named that is not here)
   const m = require('../app/core/lib/mcp').make({ getConnectors: () => [{ id: 'f', name: 'Fake', command: process.execPath, args: [path.join(__dirname, 'fake_mcp.js')], enabled: true, ask: 'never', notes: 'Steps.' }], log: () => {} });
   let c = await m.forChat('c', () => {}, { also: x => (x.id === 'f' ? ' Other.' : '') }); assert.strictEqual(c.notes()[0].guide, 'Steps. Other.');
