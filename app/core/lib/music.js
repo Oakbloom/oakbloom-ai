@@ -39,7 +39,7 @@ const MODELS = [
     terms: 'Free to use, also to earn money with, on its maker\'s terms: say that the music is made with AI when you share it, do not copy other people\'s songs or voices, and show the name MiniMax-Music3 in a product you sell. Above 20 million dollars a year you need their permission.',
     needs: { ram: 15e9, vram: 11e9, say: '16 GB' },
     build: speech.BUILD, programs: ['llama-tts'], libs: [...speech.ENGINES.linux.libs, 'libvulkan.so.1'], packs: speech.ENGINES,
-    usesMib: 11000,
+    usesMib: 11000, longest: 180,            // it took 11.9 GB of an Arc B580 for 3 to 4 minutes
     files: {
       plan: MINI('MiniMax-Music3.Q5_K_M.gguf', 6149196608, '8084b64091d1f0a5d7bcc64b3f79313438340ee55f5f39df945695f5a661b31d'),
       sound: MINI('MiniMax-Music3.mmproj-Q8_0.gguf', 3706261472, '5a1bfc357047f92e7307ac2fd6fa20227c58e4e7e0271195793ad4adf357eb3e'),
@@ -214,13 +214,15 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
     return { r, seconds: duration, sound: r.code === 0 && fs.existsSync(made) && fs.statSync(made).size > 1000 ? fs.readFileSync(made) : null };
   }
   // The same with MiniMax Music 3, which ends the song itself: the length is only the most it may be.
-  async function minimax(m, { style, lyrics, duration, box }, step, onProgress) {
+  async function minimax(m, { style, lyrics, duration, box, attempt }, step, onProgress) {
     const text = `[Tags]\n${style.replace(/\s+/g, ' ')}\n[Lyrics]\n${lyrics || '[instrumental]'}\n`, frames = duration * FRAMES, made = path.join(box, 'song.wav');
     fs.rmSync(made, { force: true }); fs.writeFileSync(path.join(box, 'song.txt'), text);
+    // The program does not count the sound part (5 GB) when it fits itself to the card, so its memory for the song is kept small, and the
+    // second try leaves a third of the planning to the processor.
     // Two passes share the places, one of them without the description. A token is at least two letters, nearly always.
     const places = Math.ceil((2 * (frames + 64) + text.length) / 1024) * 1024;
     onProgress({ text: 'Making the song' });
-    const r = await step('llama-tts', ['-m', fileOf(m, 'plan'), '-mm', fileOf(m, 'sound'), '-c', String(places), '-n', String(frames), '-f', 'song.txt', '-o', 'song.wav'], l => {
+    const r = await step('llama-tts', ['-m', fileOf(m, 'plan'), '-mm', fileOf(m, 'sound'), '-c', String(places), '-ctk', 'q8_0', '-ctv', 'q8_0', ...(attempt > 1 ? ['-ngl', '24'] : []), '-n', String(frames), '-f', 'song.txt', '-o', 'song.wav'], l => {
       const n = /frames generated: (\d+)/.exec(l);
       if (n) onProgress(+n[1] < frames - 4 ? { text: 'Making the song', done: +n[1], total: frames } : { text: 'Finishing the sound' });
     });
@@ -231,7 +233,7 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
   }
   async function makeNow(m, { style, lyrics, language, seconds }, signal, onProgress) {
     const sung = /[\p{L}]/u.test(String(lyrics || '').replace(/\[[^\]]*\]/g, ''));
-    const duration = Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, Math.round(Number(seconds) || lengthFor(sung ? lyrics : '')))), t0 = Date.now();
+    const duration = Math.min(m.longest || MAX_SECONDS, Math.max(MIN_SECONDS, Math.round(Number(seconds) || lengthFor(sung ? lyrics : '')))), t0 = Date.now();
     fs.mkdirSync(tmp, { recursive: true });
     const box = fs.mkdtempSync(path.join(tmp, 'm-'));
     let card = '';
@@ -244,7 +246,7 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
       onProgress({ text: 'Getting ready' });
       if (await freeChatModel(m.usesMib).catch(() => false)) { log('[music] the chat model made room on the graphics card'); await new Promise(x => setTimeout(x, run ? 20 : 1500)); }
       for (let attempt = 1; ; attempt++) {
-        const { r, sound, seconds: got } = await (m.id === 'minimax' ? minimax : ace)(m, { style, lyrics: sung ? lyrics : '', language, duration, box }, step, onProgress);
+        const { r, sound, seconds: got } = await (m.id === 'minimax' ? minimax : ace)(m, { style, lyrics: sung ? lyrics : '', language, duration, box, attempt }, step, onProgress);
         if (sound) {
           const took = (Date.now() - t0) / 1000;
           writeState({ speeds: { ...readState().speeds, [m.id]: { card, ratio: Math.round(took / got * 100) / 100 } } });

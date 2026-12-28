@@ -52,7 +52,7 @@ const { readWav } = require('../app/core/lib/speech');
   assert(r.ok && r.summary === '20 s', r.text); assert.deepStrictEqual(calls().map(c => [c.name, c.job]), [['llama-tts', { text: `[Tags]\nSwedish folk pop\n[Lyrics]\n${lyrics}\n`, frames: 1500, places: 4096 }]]);
   assert(seen.some(p => p.text === 'Making the song' && p.done === 750 && p.total === 1500) && seen.at(-1).text === 'Finishing the sound'); assert(r.sound.includes('Made with AI') && r.sound.includes('INAM')); assert.strictEqual(r.sound.readUInt32LE(4), r.sound.length - 8);
   const w = readWav(r.sound); assert(w.channels === 2 && w.pcm.length === 20 * 176400); assert(/\.wav$/.test(im.saveSound(r.sound).id));
-  set({}); await t.execute('make_music', { title: 'x', style: 'piano', seconds: 240 }); assert(calls()[0].job.places >= 2 * 6000 + 60 && /\[instrumental\]/.test(calls()[0].job.text));
+  set({}); await t.execute('make_music', { title: 'x', style: 'piano', seconds: 240 }); assert(calls()[0].job.frames === 4500 && calls()[0].job.places >= 2 * 4500 + 60 && /\[instrumental\]/.test(calls()[0].job.text));
   set({ frames: 10 }); r = await t.execute('make_music', { title: 'x', style: 'rock' }); assert(!r.ok && /ended at once/.test(r.text));
   set({}); r = await t.execute('make_music', { title: 'x', style: 'Pop in the style of Abba, 120 bpm' }); assert(!r.ok && /real artist/.test(r.text) && !fs.existsSync(cfg + '.calls'));
   for (const x of ['Swedish folk in the style of Swedish ballads', 'in the style of French chanson', 'sounds like a rainy evening', 'Voice of a young woman', 'Warm pop, Rhodes piano']) assert(!M.NAMED.test(x), x);
