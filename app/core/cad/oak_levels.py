@@ -7264,6 +7264,12 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
             n2 = closeness(b2, mk)
             if n2 > near - 0.005:
                 best = (max(near, n2), dict(r, cuts=list(r.get('cuts') or []) + fs_), mk, b2)
+                near, r, body = best[0], best[1], b2
+        b2, we_ = wide_ends(body, Pf, Nf, log)               # 2.203: round holes that are wider at an end
+        if we_:
+            n2 = closeness(b2, mk)
+            if n2 > near - 0.005:
+                best = (max(near, n2), dict(r, cuts=list(r.get('cuts') or []) + we_), mk, b2)
     except Exception as e:
         log(f"nut seats: {str(e)[:100]}")
     near, rec, m, body = best
@@ -10830,6 +10836,9 @@ def _build_sides(scan, step, stl, frame=None, log=lambda s: None, design=None, f
         b9, fs_ = flat_seats(body, Pf @ np.asarray(last['R'], float), Nf @ np.asarray(last['R'], float), log)
         if fs_ and near_share(b9, pts) > best - 0.005:
             body, slopes = b9, list(slopes) + fs_
+        b9, we_ = wide_ends(body, Pf @ np.asarray(last['R'], float), Nf @ np.asarray(last['R'], float), log)
+        if we_ and near_share(b9, pts) > best - 0.005:
+            body, slopes = b9, list(slopes) + we_
     except Exception as e:
         log(f"nut seats: {str(e)[:100]}")
     # 2.98: rounds last, on the finished part. The edges the scan shows rounded are measured; the kernel rounds those
@@ -11315,6 +11324,126 @@ def flat_seats(body, P, Np, log=lambda s: None):
     return body, kept
 
 
+def wide_ends(body, P, Np, log=lambda s: None):
+    """2.203: a round hole that is wider at an end (a counterbore for a screw head or a nut), along any axis. A ring
+    under a millimetre wide round a hole's mouth is too thin for a level of its own and passed for the rim of a
+    rounded edge, so the hole was drawn with its narrow size over its whole length. On the finished part: for every
+    round hole, the scan's walls (P, the ways they look Np, in the body's axes) that look at the hole's axis from
+    further out than its own wall, where the body is solid. A steady wider radius that starts at an end of the hole and
+    runs at least 0.75 mm is cut as a cylinder down to its shoulder. Holes of one size get one size and one depth.
+    Returns (body, cuts as cut_boxes takes them: {'cyl': ...})."""
+    if 'wideends' in os.environ.get('OAK_OFF', ''):
+        return body, []
+    import cadquery as cq
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    seen, cuts = [], []
+    flat = [(np.array(f.normalAt().toTuple()), np.array(f.Center().toTuple())) for f in body.Faces() if f.geomType() == 'PLANE']
+    ins = lambda q: body.isInside(cq.Vector(*np.asarray(q, float).tolist()))
+    for f in body.Faces():
+        if f.geomType() != 'CYLINDER':
+            continue
+        try:
+            cy = BRepAdaptor_Surface(f.wrapped).Cylinder()
+        except Exception:
+            continue
+        r = float(cy.Radius())
+        if not 0.7 <= r <= 15.0:
+            continue
+        ad, al = cy.Axis().Direction(), cy.Axis().Location()
+        a, o = np.array([ad.X(), ad.Y(), ad.Z()]), np.array([al.X(), al.Y(), al.Z()])
+        if a[int(np.argmax(np.abs(a)))] < 0:
+            a = -a
+        V = np.array([v.toTuple() for v in f.Vertices()])
+        if len(V) < 2:
+            continue
+        o = o - (o @ a) * a
+        t0, t1 = float((V @ a).min()), float((V @ a).max())
+        lev = [float(c_ @ a) for n_, c_ in flat if abs(float(n_ @ a)) > 0.999999]
+        t0, t1 = (min(lev, key=lambda q: abs(q - t)) if lev and min(abs(q - t) for q in lev) < 0.05 else t for t in (t0, t1))
+        if t1 - t0 < 2.0 or ins(o + 0.5 * (t0 + t1) * a):   # (too short to have a wider end, or no hole: a boss, a rounded corner)
+            continue
+        if any(abs(float(a @ a2)) > 0.9999 and np.linalg.norm(o - o2) < 0.05 and abs(r - r2) < 0.02 and t0 < u1 and t1 > u0 for a2, o2, r2, u0, u1 in seen):
+            continue
+        seen.append((a, o, r, t0, t1))
+        e1 = np.eye(3)[int(np.argmin(np.abs(a)))]
+        e1 = e1 - (e1 @ a) * a
+        e1 /= np.linalg.norm(e1)
+        e2 = np.cross(a, e1)
+        d = P - o
+        t = d @ a
+        w = d - np.outer(t, a)
+        rad = np.linalg.norm(w, axis=1)
+        k = (t > t0 - 0.2) & (t < t1 + 0.2) & (np.abs(Np @ a) < 0.2) & (rad > r + 0.25) & (rad < 2.6 * r + 0.5)
+        if k.sum() < 40:
+            continue
+        k[k] = -(w[k] * Np[k]).sum(1) / rad[k] > 0.9         # (a hole's wall looks at its axis)
+        if k.sum() < 40:
+            continue
+        tk, rk, ang = t[k], rad[k], np.arctan2(w[k] @ e2, w[k] @ e1)
+        n = int(math.ceil((t1 - t0) / 0.25))
+        prof = np.full(n, np.nan)
+        b_ = np.clip(np.floor((tk - t0) / 0.25).astype(int), 0, n - 1)
+        for q in range(n):
+            s_ = rk[b_ == q]
+            if len(s_) >= 6 and np.percentile(s_, 90) - np.percentile(s_, 10) < 0.2:
+                prof[q] = float(np.median(s_))
+        for end, order in ((-1, range(n)), (1, range(n - 1, -1, -1))):
+            run, gap = [], 0
+            for q in order:
+                if not np.isfinite(prof[q]):
+                    gap += 1
+                    if run or gap > 2:                       # (two bins at a rounded or chamfered mouth may be missing)
+                        break
+                    continue
+                if not run or abs(prof[q] - np.median(prof[run])) < 0.1:
+                    run.append(q)
+                else:
+                    break
+            if len(run) * 0.25 < 0.75 or len(run) * 0.25 > (t1 - t0) - 0.75:
+                continue
+            rw = float(np.median(prof[run]))
+            sel = np.isin(b_, run) & (np.abs(rk - rw) < 0.1)
+            if sel.sum() < 30 or len(set(np.floor((ang[sel] + math.pi) / (math.pi / 6)).astype(int).tolist())) < 9:
+                continue                                     # (walls three quarters of the way round, at least)
+            te = float(np.percentile(tk[sel], 98) if end < 0 else np.percentile(tk[sel], 2))     # where the wider wall ends
+            sh = (np.abs(Np @ a) > 0.9) & (rad > r + 0.1) & (rad < rw - 0.1) & (np.abs(t - te) < 0.5) & (np.sign(Np @ a) == end)
+            if sh.sum() >= 6:                                # its shoulder: the flat ring between the two radii
+                te = float(np.median(t[sh]))
+            dp = abs((t1 if end > 0 else t0) - te)
+            tm = 0.5 * ((t1 if end > 0 else t0) + te)
+            if dp < 0.75 or sum(1 for q in np.arange(6) * math.pi / 3 + 0.3 if ins(o + tm * a + 0.5 * (r + rw) * (math.cos(q) * e1 + math.sin(q) * e2))) < 5:
+                continue                                     # (the body is wide there already)
+            te_ = t1 if end > 0 else t0
+            ring = [o + (te_ + 0.3 * end) * a + 0.9 * r * (math.cos(q) * e1 + math.sin(q) * e2) for q in np.arange(6) * math.pi / 3 + 0.3]
+            out_ = 0.5 if not any(ins(q) for q in ring) else 0.0     # past an end that opens to the air
+            cuts.append({'end': end, 'at': te_, 'o': o, 'a': a, 'r0': r, 'rw': rw, 'dp': dp, 'out': out_})
+    for g in cuts:                                           # one size, one depth for wider ends that are alike
+        same = [h for h in cuts if abs(h['rw'] - g['rw']) < 0.12 and abs(h['r0'] - g['r0']) < 0.12]
+        g['rw2'] = float(np.mean([h['rw'] for h in same]))
+        same = [h for h in same if abs(h['dp'] - g['dp']) < 0.25]
+        g['dp2'] = float(np.mean([h['dp'] for h in same]))
+    kept = []
+    for g in cuts:
+        rw, dp = round(g['rw2'], 3), g['dp2']
+        if abs(dp - round(dp * 20) / 20) <= 0.03:             # (a sampled face lies a few hundredths off: the depth to the nearest 0.05)
+            dp = round(dp * 20) / 20
+        a, end = g['a'], g['end']
+        p0 = g['o'] + (g['at'] + g['out'] * end) * a
+        c_ = {'p': p0.tolist(), 'a': (-end * a).tolist(), 'r': rw, 'len': float(dp + g['out'])}
+        try:
+            nb = body.cut(cq.Solid.makeCylinder(c_['r'], c_['len'], cq.Vector(*c_['p']), cq.Vector(*c_['a'])))
+            took, most = body.Volume() - nb.Volume(), math.pi * (rw * rw - g['r0'] ** 2) * dp
+            if nb.isValid() and len(nb.Solids()) == 1 and 0.5 * most < took < 1.2 * most + 1.0 and len(nb.Faces()) <= len(body.Faces()) + 3:
+                body = nb.Solids()[0]
+                kept.append({'cyl': c_, 'cut': True})
+                log(f"a round hole of d {2 * g['r0']:.2f} is d {2 * rw:.2f} for {dp:.2f} mm at one end in the scan (a counterbore): cut so")
+            else:
+                log(f"a round hole of d {2 * g['r0']:.2f} that is wider at one end in the scan: its cut not kept (valid {nb.isValid()}, {len(nb.Solids())} solids, {took:.1f} mm3 taken of {most:.1f}, {len(nb.Faces()) - len(body.Faces())} more faces)")
+        except Exception as e:
+            log(f"a round hole of d {2 * g['r0']:.2f} that is wider at one end in the scan: {str(e)[:80]}")
+    return body, kept
+
+
 def slope_cuts(body, P, Np, per, score, log=lambda s: None):
     """2.145: sloping flat faces that the build drew as a square block (the Voron front bed mount: the ramp behind its
     middle boss stood up to 3.7 mm proud). Scan points P (normals Np, each standing for per mm2; all in the body's
@@ -11580,8 +11709,9 @@ def cross_cuts(body, m, log=lambda s: None, only=None):
         Rt = np.array([[c_, s_, 0.0], [-s_, c_, 0.0], [0.0, 0.0, 1.0]])     # (map frame -> the turned one)
         bt = nb.rotate(cq.Vector(0, 0, 0), cq.Vector(0, 0, 1), -turn) if turn else nb
         hs, bx = _cross_frame(bt, P[ins] @ Rt.T, Np[ins] @ Rt.T, per, log, P @ Rt.T, Np @ Rt.T, only)
-        if len(hs) + len(bx) + len(holes) + len(boxes) > 16:  # (no few clean cuts: a body that is not the part's)
-            log(f'cuts from the other sides not kept: {len(hs) + len(bx) + len(holes) + len(boxes)} of them (no few clean cuts)')
+        many_ = sum(1 for h_ in hs + holes if not h_.get('step')) + len(bx) + len(boxes)   # (a hole's wider ends count with their hole)
+        if many_ > 16:                                       # (no few clean cuts: a body that is not the part's)
+            log(f'cuts from the other sides not kept: {many_} of them (no few clean cuts)')
             return body, [], []
         for h in hs:
             h['p'], h['a'] = (np.asarray(h['p'], float) @ Rt).tolist(), (np.asarray(h['a'], float) @ Rt).tolist()
@@ -11614,6 +11744,71 @@ def cross_cuts(body, m, log=lambda s: None, only=None):
     if holes or boxes:
         log(f"cut in from the other sides: {len(holes)} round holes ({', '.join('d %.2f' % (2 * h['r']) + ('' if h['through'] else ' x %.1f' % h['len']) for h in holes)}), {sum(1 for g in boxes if not g.get('round'))} pockets with a flat floor{', ' + str(sum(1 for g in boxes if g.get('round'))) + ' rounded bodies' if any(g.get('round') for g in boxes) else ''}; {len(body.Faces())} -> {len(nb.Faces())} faces")
     return nb, holes, boxes
+
+
+def _hole_steps(Ua, Na, j, a, b, cc, r0, lo, hi):
+    """2.202: a round hole through the part along axis j that is wider at one or both ends (a counterbore for a screw
+    head or a nut). Read from ALL the scan's points: the walls that look at the hole's axis, their distance from it
+    along the hole. Returns (bore radius, [(end +1/-1, wider radius, where it ends along j)]) or None when the hole
+    has one radius. The found radius r0 may be the bore's or the wider part's."""
+    if 'holesteps' in os.environ.get('OAK_OFF', ''):
+        return None
+    w = Ua[:, [a, b]] - cc
+    d = np.hypot(*w.T)
+    dall, tall, flat = d, Ua[:, j], np.abs(Na[:, j]) > 0.9
+    k = (np.abs(Na[:, j]) < 0.2) & (d > 0.35 * r0) & (d < 2.6 * r0 + 0.5) & (d > 0.3)
+    if k.sum() < 60:
+        return None
+    inward = -(w[k] * Na[k][:, [a, b]]).sum(1) / np.maximum(d[k], 1e-9)
+    k[np.where(k)[0][inward < 0.9]] = False                  # (a hole's wall looks at its axis)
+    if k.sum() < 60:
+        return None
+    t, d = Ua[k, j], d[k]
+    bins = np.floor((t - lo) / 0.25).astype(int)
+    n = int(math.ceil((hi - lo) / 0.25))
+    rad = np.full(n, np.nan)
+    for q in range(n):
+        s_ = d[bins == q]
+        if len(s_) >= 4 and np.percentile(s_, 90) - np.percentile(s_, 10) < 0.12:
+            rad[q] = float(np.median(s_))
+    ok = np.isfinite(rad)
+    if ok.sum() < 0.6 * n:
+        return None
+    vals = rad[ok]
+    rb = float(np.median(vals[np.abs(vals - vals.min()) < 0.1]))                     # the narrowest steady radius: the bore
+    if (np.abs(vals - rb) < 0.1).sum() * 0.25 < 1.0 or not (0.5 * r0 < rb < r0 + 0.1):
+        return None
+    out = []
+    for end, order in ((-1, range(n)), (1, range(n - 1, -1, -1))):
+        run = []
+        for q in order:
+            if not ok[q]:
+                if run:
+                    break
+                continue                                    # (the first bins at a rounded or chamfered mouth)
+            if rad[q] > rb + 0.3 and (not run or abs(rad[q] - np.median([rad[x] for x in run])) < 0.1):
+                run.append(q)
+            else:
+                break
+        if len(run) * 0.25 >= 0.75:
+            rw = float(np.median([rad[x] for x in run]))
+            sel = (np.abs(d - rw) < 0.1) & ((t < lo + 0.5 * (hi - lo)) if end < 0 else (t > lo + 0.5 * (hi - lo)))
+            if sel.sum() >= 12:
+                te = float(np.percentile(t[sel], 98) if end < 0 else np.percentile(t[sel], 2))   # where the wider wall ends
+                sh = flat & (dall > rb + 0.1) & (dall < rw - 0.1) & (np.abs(tall - te) < 0.5) & (np.sign(Na[:, j]) == end)
+                if sh.sum() >= 6:                            # its shoulder: the flat ring between the two radii
+                    te = float(np.median(tall[sh]))
+                    dp_ = abs((hi if end > 0 else lo) - te)
+                    if abs(dp_ - round(dp_ * 20) / 20) <= 0.02:      # (a sampled face lies a hundredth off: the depth to the nearest 0.05)
+                        te = (hi - round(dp_ * 20) / 20) if end > 0 else (lo + round(dp_ * 20) / 20)
+                out.append((end, rw, te))
+    if len(out) == 2 and abs(out[0][1] - out[1][1]) < 0.1 and abs((out[0][2] - lo) - (hi - out[1][2])) < 0.2:
+        rw = 0.5 * (out[0][1] + out[1][1])                   # the same at both ends: one size, one depth
+        dp = 0.5 * ((out[0][2] - lo) + (hi - out[1][2]))
+        out = [(-1, rw, lo + dp), (1, rw, hi - dp)]
+    if not out or (hi - lo) - sum(abs((hi if e > 0 else lo) - te) for e, _, te in out) < 1.0:
+        return None
+    return rb, out
 
 
 def _cross_frame(body, U, Nu, per, log, Ua=None, Na=None, only=None):
@@ -11885,6 +12080,22 @@ def _cross_frame(body, U, Nu, per, log, Ua=None, Na=None, only=None):
                         boxes.append({'cyl': {'p': pnt.tolist(), 'a': ax.tolist(), 'r': float(r_), 'len': ends[-1] - ends[1]}})
                     elif floor is None:
                         pnt[j], ax[j] = blo[j] - 0.5, 1.0
+                        wide = [] if arch is not None or Ua is None else _hole_steps(Ua, Na, j, a, b, cc, r_, blo[j], bhi[j])
+                        if wide:                             # 2.202: wider at an end (a counterbore): the narrow bore through, the wider part as a blind hole
+                            r_ = wide[0]
+                            done.append((cc, float(r_), None))
+                            for end_, rw_, t_ in wide[1]:
+                                p2, a2 = pnt.copy(), np.zeros(3)
+                                p2[j], a2[j] = (bhi[j] + 0.5, -1.0) if end_ > 0 else (blo[j] - 0.5, 1.0)
+                                holes.append({'p': p2.tolist(), 'a': a2.tolist(), 'r': float(rw_), 'len': float(abs(p2[j] - t_)), 'through': False, 'step': True})
+                                done.append((cc, float(rw_), t_))
+                            import cadquery as cq_
+                            pm_ = pnt.copy()
+                            pm_[j] = 0.5 * (blo[j] + bhi[j])
+                            if not body.isInside(cq_.Vector(*pm_.tolist())):     # the bore is in the body already (a hole read before): only its wider ends are cut
+                                log(f"a hole from the side is wider at {'both ends' if len(wide[1]) == 2 else 'one end'}: " + ', '.join(f'd {2 * rw_:.2f} to {abs((bhi[j] if end_ > 0 else blo[j]) - t_):.2f} deep' for end_, rw_, t_ in wide[1]))
+                                continue
+                            log(f"a hole from the side is wider at {'both ends' if len(wide[1]) == 2 else 'one end'}: d {2 * r_:.2f} through, " + ', '.join(f'd {2 * rw_:.2f} to {abs((bhi[j] if end_ > 0 else blo[j]) - t_):.2f} deep' for end_, rw_, t_ in wide[1]))
                         holes.append({'p': pnt.tolist(), 'a': ax.tolist(), 'r': float(r_), 'len': float(bhi[j] - blo[j] + 1.0), 'through': True})
                     else:
                         end = (bhi[j] + 0.5) if sgn > 0 else (blo[j] - 0.5)
