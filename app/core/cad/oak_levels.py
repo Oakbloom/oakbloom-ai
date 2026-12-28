@@ -12093,8 +12093,12 @@ def foot_round(body, P, Np, per, log=lambda s: None):
             sect = len(set(np.floor((np.arctan2(w2[:, v_], w2[:, u_]) + math.pi) / (math.pi / 6)).astype(int).tolist()))
             ang = np.degrees(np.arctan2(t2 - (tf + R), rho2 - (rb2 + R)))        # (-180 at the boss, -90 at the face)
             if sect < 10 or np.percentile(ang, 97) - np.percentile(ang, 3) < 30.0 or len(k) * per < 15.0:
+                if os.environ.get('OAK_LDBG'):
+                    log(f'     r {R:.2f}: not all the way round or too little of a rounding ({sect} of 12 sectors, {len(k) * per:.0f} mm2)')
                 continue                                     # (not all the way round, or too little of a rounding to tell it from a slope)
             if near_share(body, P[k], 1500, 0.1) >= 0.8:
+                if os.environ.get('OAK_LDBG'):
+                    log(f'     r {R:.2f}: the part is that rounding there already')
                 continue                                     # (the part is that rounding there already)
             bb_ = f.BoundingBox()
             top = max(float((np.array([bb_.xmin, bb_.ymin, bb_.zmin]) - o) @ a), float((np.array([bb_.xmax, bb_.ymax, bb_.zmax]) - o) @ a)) - tf
@@ -12121,11 +12125,20 @@ def foot_round(body, P, Np, per, log=lambda s: None):
                 ts = [float((np.array(q) - c) @ a) for q in ((b2.xmin, b2.ymin, b2.zmin), (b2.xmax, b2.ymax, b2.zmax))]
                 if dd < 0.05 or dd - rh > rb2 + R or dd + rh < rb2 or max(ts) < -0.05 or min(ts) > 0.05:
                     continue                                 # (the boss itself or its own hole, clear of the rounding, or not reaching the face)
+                try:                                         # only a hole's wall: a rounded outer corner of the part near the boss is none
+                    v2 = f2.Vertices()[0].Center()
+                    m2 = np.array(v2.toTuple()) - h0
+                    m2 = m2 - (m2 @ a) * a
+                    if float(np.array(f2.normalAt(v2).toTuple()) @ m2) > 0.0:
+                        continue
+                except Exception:
+                    continue
                 if dd - rh < rb2 + 0.02:
                     bad = True                               # (it cuts into the boss too: left as it is)
                 elif not any(np.linalg.norm(h0 - np.array(q[:3])) < 0.01 for q in holes):
                     holes.append([float(q) for q in h0] + [rh])   # (as the part has them, to the last digit: the cut lies on the hole's own wall)
             if bad:
+                log(f"a round boss of d {2 * rb2:.2f} with a rounded foot of r {R:.2f} in the scan: a hole cuts into the boss there, left as it is")
                 continue
             if holes:
                 g['foot']['holes'] = holes

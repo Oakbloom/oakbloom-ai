@@ -40,7 +40,7 @@ os.environ['OAK_OFF'] = ''
 # as such a build leaves it, read against the real part's surface
 import numpy as np, oak_skin as S
 def part(foot):
-    p = cq.Workplane('XY').rect(90, 60).extrude(9)
+    p = cq.Workplane('XY').rect(90, 60).extrude(9).intersect(cq.Workplane('XY').center(-14.25, 18.75).rect(91.5, 82.5).extrude(9).edges('|Z').fillet(9.5))   # (a rounded outer corner 14 mm from the boss's axis: no hole)
     if foot:
         p = p.union(cq.Workplane('XY').workplane(offset=-4.6).center(12, -3).circle(12).extrude(4.6))
         p = p.edges(cq.selectors.BoxSelector((-1, -16, -0.1), (25, 10, 0.1))).fillet(3.6)
