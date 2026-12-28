@@ -17,12 +17,15 @@ const EXE = process.platform === 'win32' ? '.exe' : '';
 const HF = 'https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/';
 const file = (name, bytes, sha256) => ({ name, bytes, sha256, url: HF + name });
 const FILES = {
-  plan: file('acestep-5Hz-lm-4B-Q8_0.gguf', 4457323648, '972f91147a167f0c041f1b158d67985a82c0f6a852e68cdf70e46030cf08b1bc'),
+  plan: file('acestep-5Hz-lm-4B-Q5_K_M.gguf', 3025965984, '938ed7067c8897f66acf4c3a86fc1fa8113d5cd1a5f13e6edec2e03207514e2d'),
   sound: file('acestep-v15-turbo-Q8_0.gguf', 2549528000, '288f708a61cfc241013a98a62f98ba331f83fe34d0d3559acdd9b0f6a2f7cd6b'),
   text: file('Qwen3-Embedding-0.6B-Q8_0.gguf', 784144960, '972f23255e46adfe744a0eb9a0039f3c63988f65753b0968d776e8b27168c321'),
   vae: file('vae-BF16.gguf', 337420928, '0599862ac5d15cd308e1d2e368373aea6c02e25ebd1737ad4a4562a0901b0ef8'),
 };
-const USES_MIB = 6500;                       // room to make on the graphics card: an estimate from the largest file (4.3 GB), not measured
+// The program loads one model at a time. Its own defaults (8192 places, sound decoded in pieces of 1024) want more than a 6 GB card has;
+// 4096 places are enough for the longest song here.
+const PLACES = ['--max-seq', '4096'], PIECES = ['--vae-chunk', '256'];
+const USES_MIB = 5000;                       // room to make on the graphics card: an estimate (the plan's 2.9 GB and its memory), not measured
 const MIN_SECONDS = 10, MAX_SECONDS = 240;
 const CODES = 5;                             // the plan has 5 codes for each second of the song
 const MADE_WITH = 'Made with AI in Oakbloom (ACE-Step 1.5)';
@@ -160,14 +163,14 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
       for (let attempt = 1; ; attempt++) {
         let steps = 0;
         const all = duration * CODES;
-        let r = await step('ace-lm', ['--request', ask], l => {
+        let r = await step('ace-lm', ['--request', ask, ...PLACES], l => {
           const m = /\[LM-Phase2\] Step \d+, \d+ active, (\d+) total codes/.exec(l);
           if (m) onProgress({ text: 'Planning the song', done: Math.min(all, +m[1]), total: all }); else if (/\[LM-Phase1\]/.test(l)) onProgress({ text: 'Planning the song' });
         });
         const planned = path.join(box, 'song0.json'), made = path.join(box, 'song00.mp3');
         if (r.code === 0 && fs.existsSync(planned)) {
           onProgress({ text: 'Making the sound' });
-          r = await step('ace-synth', ['--request', planned], l => {
+          r = await step('ace-synth', ['--request', planned, ...PIECES], l => {
             const m = /\[DiT\] Step (\d+)\/(\d+)/.exec(l);
             if (m) { steps = +m[2]; onProgress(+m[1] < steps ? { text: 'Making the sound', done: +m[1], total: steps } : { text: 'Finishing the sound' }); }
           });
@@ -202,7 +205,7 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
         const style = String((a && a.style) || '').trim().slice(0, 1500), title = String((a && a.title) || '').trim().slice(0, 100);
         if (!style) return bad('the style was empty.', 'empty style');
         const lyrics = String(a.lyrics || '').replace(/\r/g, '').trim();
-        if (lyrics.length > 4000) return bad(`the lyrics are too long (${lyrics.length} characters, at most 4000). Shorten them.`, 'too long');
+        if (lyrics.length > 3000) return bad(`the lyrics are too long (${lyrics.length} characters, at most 3000). Shorten them.`, 'too long');
         try {
           const r = await make({ style, lyrics, language: String(a.language || '').slice(0, 2).toLowerCase(), seconds: a.seconds }, signal, onProgress);
           return { ok: true, sound: label(r.mp3, title), summary: `${r.seconds} s`, sources: [],
