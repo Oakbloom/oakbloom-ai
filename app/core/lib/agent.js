@@ -294,7 +294,8 @@ const MAX_SHOTS = 2;
 function touchedHere(rows, p) {
   const norm = x => String(x || '').trim().replace(/\\/g, '/').replace(/^~\/Workspace\/?/i, '').replace(/^\/?workspace\/?/i, '').replace(/^\.\//, '').toLowerCase();
   const want = norm(p);
-  return rows.some(r => r.role === 'tool' && r.data && r.data.ok && !r.data.notWritten && ['write_file', 'edit_file', 'read_file', 'create_document'].includes(r.data.name) && norm(r.data.args && r.data.args.path) === want);
+  return rows.some(r => r.role === 'tool' && r.data && r.data.ok && !r.data.notWritten && ((['write_file', 'edit_file', 'read_file', 'create_document'].includes(r.data.name) && norm(r.data.args && r.data.args.path) === want)
+    || (Array.isArray(r.data.files) && r.data.files.some(f => typeof f === 'string' && norm(f) === want))));   // 2.203: made by a script of this chat
 }
 
 function maxLooks(model) {
