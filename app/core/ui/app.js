@@ -210,6 +210,7 @@ function makeTurn() {
       turn.steps.set(ev.id, s);
       turn.text = null; turn.textSrc = '';        // text after a tool step starts a new block
     }
+    const buttons = () => { let g = s.querySelector('.step-acts'); if (!g) { g = el('span', 'step-acts'); s.querySelector('summary').append(g); } return g; };   // they stay together on a line
     if (ev.label) s.querySelector('.lbl').textContent = ev.label;
     if (ev.status) s.className = 'step ' + ev.status;
     if (ev.progress && ev.progress.line) s.querySelector('.res').textContent = ev.progress.line;   // 2.174: a long command's newest line
@@ -229,7 +230,7 @@ function makeTurn() {
       const b = el('button', 'open-ws', 'Show in folder'); b.type = 'button'; b.title = `Show ${nameOf(made)} in ${whereOf(made)}`;
       b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); b.blur(); openWorkspace(b, null, made); });
       if (made !== ev.file) s.querySelector('.res').textContent += ` · ${made.split('/').pop()}`;   // which file the buttons are for
-      s.querySelector('summary').append(b);
+      buttons().append(b);
       // A PDF can be opened directly (pages and pictures have their own card below).
       if (onPc(made) ? OPENABLE.test(made) : !VIEW_HERE.test(made) && OPENABLE.test(made) && (made !== ev.file || /\.pdf$/i.test(made))) {
         const o = el('button', 'open-ws', 'Open'); o.type = 'button'; o.title = `Open ${nameOf(made)}`;
@@ -239,7 +240,7 @@ function makeTurn() {
           flashButton(o, r.opened ? 'Opened' : 'Could not open');
           if (!r.opened && r.error) flashHint(r.error);
         });
-        s.querySelector('summary').insertBefore(o, b);
+        b.before(o);
       }
     }
     // 2.59.2: a CAD program's export into the Parts folder (STEP, STL, .sc): Show in folder on the step line.
@@ -247,14 +248,14 @@ function makeTurn() {
     if (s._partFile && ev.status === 'done' && !s.querySelector('.open-parts')) {
       const b = el('button', 'open-ws open-parts', 'Show in folder'); b.type = 'button'; b.title = `Show ${s._partFile} in the Parts folder`;
       b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); b.blur(); openPartFile(s._partFile, b); });
-      if (Part3D.VIEW.test(s._partFile)) s.querySelector('summary').append(Part3D.button(s._partFile, { isBuilt: true }));
-      s.querySelector('summary').append(b);
+      if (Part3D.VIEW.test(s._partFile)) buttons().append(Part3D.button(s._partFile, { isBuilt: true }));
+      buttons().append(b);
     }
     // 2.143: a part or scan that was looked at, measured or compared can be turned by hand too.
     if (ev.args && PART_STEPS.test(ev.name)) s._look = ev.args;
     if (s._look && ev.status === 'done' && !s.querySelector('.open-part')) {
       const { path: file, model, scan } = s._look, f = String(model || file || '');
-      if (Part3D.VIEW.test(f)) s.querySelector('summary').append(Part3D.button(f, { scan: model ? String(scan || '') : '', cls: 'open-ws open-part', isBuilt: !!model }));
+      if (Part3D.VIEW.test(f)) buttons().append(Part3D.button(f, { scan: model ? String(scan || '') : '', cls: 'open-ws open-part', isBuilt: !!model }));
     }
     // 2.22: Word and Excel files the model made: a card with Open (in Word/Excel) and Show in folder.
     if (ev.file && ev.status === 'done' && ev.name === 'create_document') {
@@ -329,7 +330,8 @@ function makeTurn() {
     const q = el('div', 'approve-q');
     if (ev.computer) { const ic = el('span', 'chip-ico'); ic.innerHTML = TOOL_ICONS.pc; q.append(ic, el('span', null, ev.title)); }
     else q.append(lineIcon(ev.web ? 'globe' : 'puzzle'), el('span', null, ev.web ? (ev.once ? 'Allow this click? It may pay, order, sign in or delete.' : `Let the model click and write on ${ev.connector}?`) : `Allow ${ev.connector} to do this?`));
-    const what = el('div', 'approve-what', ev.label || ev.tool);
+    const plain = ev.plain || [], what = plain.length > 1 ? el('ul', 'approve-what approve-list') : el('div', 'approve-what', plain[0] || ev.label || ev.tool);   // 2.202: what it does, in plain words
+    if (plain.length > 1) what.append(...plain.map(t => el('li', null, t)));
     const args = Object.keys(ev.args || {}).length ? JSON.stringify(ev.args, null, 1) : '';
     if (ev.computer) {   // 2.174: the whole command, or the lines that change, and what it can break
       card.classList.add('pc-ask'); card.append(q);

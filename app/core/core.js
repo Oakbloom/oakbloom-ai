@@ -130,7 +130,7 @@ function suggestTools(chat = null) {
       cad: p.cad };
   }
   const self = { cadCard, cadOpen, DEFS: toolboxLib.suggestDefs(open), has: n => n === 'suggest_tool' || n === 'find_tool',
-    label: (n, a) => n === 'find_tool' ? `Looking up tools for ${String((a && a.query) || '').slice(0, 30)}` : `Suggesting ${(toolbox.byId(a && a.id) || {}).name || (a && (a.registry || a.id) ? String(a.registry || a.id).split('/').pop() : 'a tool')}`,
+    label: (n, a) => n === 'find_tool' ? `Looking up tools for ${require('./lib/plainsteps').cut(a && a.query, 40)}` : `Suggesting ${(toolbox.byId(a && a.id) || {}).name || (a && (a.registry || a.id) ? String(a.registry || a.id).split('/').pop() : 'a tool')}`,
     async execute(n, a) {
       if (n === 'find_tool') {
         const p = chat && await programs.offer(a && a.query, chat()); if (p) return p;         // 2.182: a program for the computer itself

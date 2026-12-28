@@ -7,6 +7,7 @@
 //   the difference and a list of the places that are off. This is the check after building.
 'use strict';
 const fs = require('node:fs');
+const { cut } = require('./plainsteps');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { crc32 } = require('./office');
@@ -849,7 +850,7 @@ function tools(resolve) {
         // 2.58: the score stays on the result for Oakbloom itself (agent.js keeps the best part so far); it is not sent to the model.
         { const scan = resolve(args.scan), model = resolve(args.model); if (path.resolve(scan) === path.resolve(model)) throw new Error('model and scan are the same file, so there is nothing to compare: give the STL of the built part as model'); const r = compare(model, scan, { sketched: sketched.get(scan), before: compared.get(chatId + '|' + scan) }); if (r.score) { compared.set(chatId + '|' + scan, r.score); r.score = { ...r.score, scan, model }; } return r; }
       } catch (e) {
-        return { ok: false, text: `Error: ${e.message}`, summary: String(e.message).slice(0, 80), sources: [] };
+        return { ok: false, text: `Error: ${e.message}`, summary: cut(e.message, 120), sources: [] };
       }
     },
   };

@@ -2,6 +2,7 @@
 'use strict';
 const thinkOff = require('./thinking').off;
 const ctx = require('./ctx');
+const { plainLines } = require('./plainsteps');
 const LINUX = process.platform === 'linux';   // 2.75: Linux names its own things in the help text (same length)
 const path = require('path');
 const BP = require('./bestpart');
@@ -1733,7 +1734,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       }
       if (!refused && args !== null && connectors && connectors.has(call.name) && connectors.needsApproval(call.name)) {
         const who = connectors.connectorOf(call.name);
-        emit({ type: 'approve', id: call.id, connector: who.name, tool: who.tool, label: tools.label(call.name, args), args });
+        emit({ type: 'approve', id: call.id, connector: who.name, tool: who.tool, label: tools.label(call.name, args), plain: plainLines(who.tool, args), args });
         const choice = await connectors.approve(call.name, call.id, signal);
         emit({ type: 'approved', id: call.id, choice });
         if (choice === 'once' || choice === 'chat') allowedHere.add(who.id);
