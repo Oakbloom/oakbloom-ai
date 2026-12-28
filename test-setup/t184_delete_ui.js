@@ -52,7 +52,7 @@ const OUT = process.env.SHOTS, T = 'a'.repeat(64), wait = ms => new Promise(r =>
     chat('No files here'); await pg.evaluate(() => loadChats()); await menu('No files here'); check(await pg.locator('#del-dialog').isHidden() && await pg.locator('.cm-item.confirm').innerText() === 'Delete this chat?', 'a chat without files asks in the menu, as before'); await pg.locator('.cm-item.confirm').click(); await wait(400); check(!names().includes('No files here'), 'and goes');
 
     // several
-    const many = chat('One more'); file(many, 'more.html'); await pg.evaluate(() => loadChats()); await pg.click('#select-mode'); await pg.click('#sel-all'); await pg.click('#sel-del'); await pg.locator('#del-dialog').waitFor(); await shot('several-dark');
+    const many = chat('One more'); file(many, 'more.html'); await pg.evaluate(() => loadChats()); await pg.locator('.chat:not(.project)').first().hover(); await pg.locator('.chat:not(.project) .more').first().click(); await pg.getByText('Select several…').click(); await pg.click('#sel-all'); await pg.click('#sel-del'); await pg.locator('#del-dialog').waitFor(); await shot('several-dark');
     check(/Delete 2 chats\?/.test(await pg.innerText('#del-title')) && /2 files made in them/.test(await pg.innerText('#del-files-text')), 'several chats', await pg.innerText('.del-dialog')); await pg.click('#del-yes'); await wait(900);
     check(!names().length && !fs.existsSync(path.join(oak, 'Workspace/more.html')) && !there(P[0].files), 'all went with their files');
     // a project without chats: one question, no choices

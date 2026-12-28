@@ -483,7 +483,7 @@ async function earlier(n = 15) {
   }
 }
 async function newChat() { chat = (await json('POST', '/api/chats', {})).id; await json('PATCH', `/api/chats/${chat}`, { computer: true }); }
-// The programs that give the model more tools (MCP servers), as in Setup → Connectors.
+// The programs that give the model more tools (MCP servers), as in Setup → Tools & programs.
 async function programs([what, name, ...cmd]) {
   const list = (await json('GET', '/api/connectors')).connectors, find = () => list.find(c => c.name.toLowerCase() === String(name || '').toLowerCase());
   if (!what) {

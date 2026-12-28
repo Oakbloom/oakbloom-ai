@@ -155,7 +155,7 @@ function make({ dataDir, logDir, toolbox, log = () => {}, platform = process.pla
   async function transcribe(wav, signal, long = false) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const s = await start();
-      if (!s.ok) throw new Error(s.error === 'not set up' ? 'Speaking needs the listening files (about 400 MB). Set them up under Setup → Voice & speech.' : s.error);
+      if (!s.ok) throw new Error(s.error === 'not set up' ? 'Speaking needs the listening files (about 400 MB). Set them up under Setup → Voice.' : s.error);
       let r;
       try {
         r = await fetch(`${url}/transcribe`, { method: 'POST', signal: signal || AbortSignal.timeout(180000),

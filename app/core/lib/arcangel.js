@@ -94,7 +94,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const set = v => v !== undefined && v !== null && v !== 0;
 
 // What ArcAngel takes no notice of, so llama.cpp has to do it. Penalties: Oakbloom sends one to end a loop.
-// strict: a request of another program (Setup > Connectors), which must get what it asked for. Oakbloom's own requests may
+// strict: a request of another program (Setup > Tools & programs), which must get what it asked for. Oakbloom's own requests may
 // also ask for "some tool now" (tool_choice required); that is a nudge, and ArcAngel answers it as a free choice.
 function beyond(b, strict) {
   if (['presence_penalty', 'frequency_penalty'].some(k => set(b[k])) || (set(b.repeat_penalty) && b.repeat_penalty !== 1)) return true;

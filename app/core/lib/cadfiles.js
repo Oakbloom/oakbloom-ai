@@ -58,7 +58,7 @@ function make(dir) {
     // with view_part (2.44); the two now agree.
     lines.push((/^(stl|obj)$/i.test(ext) ? 'Look at it with view_part and measure it with find_features (full path above). ' : 'You cannot look at this kind of file yourself. ') +
       'To change or convert it, use a connected program\'s tool with the full path above (first look for a direct command for what the user asks, such as converting STL to STEP). ' +
-      'If no such program is connected, say so plainly: the user can add one under Setup → Connectors. Do not pretend you converted or changed the file.');
+      'If no such program is connected, say so plainly: the user can add one under Setup → Tools & programs. Do not pretend you converted or changed the file.');
     return { path: full, name: file, text: lines.join('\n') };
   }
   return { dir, save };

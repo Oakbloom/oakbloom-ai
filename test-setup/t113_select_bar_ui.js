@@ -46,7 +46,7 @@ let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', wha
         check(!r.out.length, `${look} ${scheme}, sidebar ${r.w} px, ${what}${r.out.length ? ': ' + r.out.join('; ') : ''}`);
         if (OUT) await pg.locator('#side').screenshot({ path: path.join(OUT, `${look}_${scheme}_${width}_${what.replace(/\W+/g, '-')}.png`) });
       };
-      await pg.click('#select-mode'); await fits('none selected');
+      await pg.locator('.chat:not(.project)').first().hover(); await pg.locator('.chat:not(.project) .more').first().click(); await pg.getByText('Select several…').click(); await pg.locator('.pick').first().uncheck(); await fits('none selected');
       check(await pg.evaluate(() => ['sel-title', 'sel-del'].every(i => getComputedStyle(document.getElementById(i)).opacity === '0.5')), `${look} ${scheme} ${width}: with none selected, Short titles and Delete look switched off`);
       await pg.click('#sel-all'); await pg.waitForFunction(() => /^1000 /.test(document.getElementById('sel-count').textContent)); await fits('all selected');
       await pg.click('#sel-del'); await fits('delete asks');

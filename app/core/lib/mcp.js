@@ -1,5 +1,5 @@
 // Oakbloom Core - connectors (2.37): programs that offer tools through the Model Context Protocol (MCP), such as
-// SolidCraft's `solidcraft-cli mcp`. The user adds them in Setup → Connectors (name, program, arguments); the model
+// SolidCraft's `solidcraft-cli mcp`. The user adds them in Setup → Tools & programs (name, program, arguments); the model
 // gets their tools, and Oakbloom asks the user in the chat before each action unless they chose otherwise.
 // Only the stdio transport: Oakbloom starts the program itself and talks to it over its standard input and output
 // (one JSON-RPC message per line). Nothing is downloaded or installed here; a connector is a program the user
@@ -246,7 +246,7 @@ function findProgram(exe) {
   return null;
 }
 
-// Windows file dialog for an .exe (Setup → Connectors → Browse…).
+// Windows file dialog for an .exe (Setup → Tools & programs → Browse…).
 function pickProgram() {
   if (process.env.OAK_TEST_PICK_PROGRAM) return Promise.resolve(process.env.OAK_TEST_PICK_PROGRAM);
   if (process.platform === 'linux') return require('./platform').zenityPick({ title: 'Pick the connector program' });   // 2.75

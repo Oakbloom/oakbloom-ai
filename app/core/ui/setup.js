@@ -6,38 +6,57 @@ const fmtGB = b => (b ? (b < 0.1 * GB ? `${Math.max(1, Math.round(b / 1048576))}
 let setupInfo = null;
 let jobAbort = null;
 
-// Setup is split into tabs; it opens on Engine (2.100.2). openSetup('voice') opens a given tab.
+// 2.202: Setup's sections stand in the side list, in the chats' place. openSetup('voice') opens a given one, openSetup()
+// the first one, or Model while there is no engine or model to chat with.
+const setupTabs = [...document.querySelectorAll('#setup-tabs [data-tab]')];
 function showSetupTab(tab) {
-  const tabs = [...document.querySelectorAll('#setup-tabs [data-tab]')];
-  if (!tabs.some(b => b.dataset.tab === tab)) tab = 'engine';
-  for (const b of tabs) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
-  for (const c of document.querySelectorAll('.setup-body .card[data-tab]')) c.classList.toggle('tab-hidden', c.dataset.tab !== tab);
+  let on = setupTabs.find(b => b.dataset.tab === tab);
+  if (!on) on = setupTabs.find(b => b.dataset.tab === (tab === 'engine' || (setupInfo && !(setupInfo.models || []).some(m => !m.missing)) ? 'models' : 'general'));
+  tab = on.dataset.tab;
+  for (const b of setupTabs) { b.setAttribute('aria-selected', String(b === on)); b.tabIndex = b === on ? 0 : -1; }
+  for (const c of document.querySelectorAll('.setup-body .set')) c.classList.toggle('tab-hidden', c.dataset.tab !== tab);
+  $('setup-title').textContent = on.textContent;
+  document.querySelector('.setup-body').scrollTop = 0;
   if (tab === 'voice' && voiceState.installed && !voiceState.running) api('/api/voice/warm', { method: 'POST' }).then(() => { voiceState.running = true; }).catch(() => {});
 }
-for (const b of document.querySelectorAll('#setup-tabs [data-tab]')) b.addEventListener('click', () => showSetupTab(b.dataset.tab));
+for (const b of setupTabs) b.addEventListener('click', () => showSetupTab(b.dataset.tab));
+$('setup-tabs').addEventListener('keydown', e => {   // up and down, Home and End, as in any list of sections
+  const i = setupTabs.indexOf(document.activeElement), last = setupTabs.length - 1;
+  const to = { ArrowDown: i === last ? 0 : i + 1, ArrowUp: i <= 0 ? last : i - 1, Home: 0, End: last }[e.key];
+  if (to === undefined) return;
+  e.preventDefault(); showSetupTab(setupTabs[to].dataset.tab); setupTabs[to].focus();
+});
+// The side list shows the chats, or Setup's sections.
+function setupShown(on) {
+  $('setup').hidden = !on; $('side-setup').hidden = !on; $('side-chats').hidden = on;
+  document.body.classList.toggle('in-setup', on);
+  if (on) document.querySelector('#setup-tabs [aria-selected="true"]').focus({ preventScroll: true });
+  if (GNOMEWIN) sayToWindow('title:' + (on ? 'Setup' : $('title').textContent));   // its header bar names what is open
+}
 function openSetup(tab) {
   // 2.127: a download or test that is still running keeps its cards as they are, with their progress.
-  if (jobAbort) { showSetupTab(typeof tab === 'string' ? tab : jobTab); $('setup').hidden = false; document.querySelector('.setup-body').scrollTop = 0; return Promise.resolve(); }
-  showSetupTab(typeof tab === 'string' ? tab : 'engine');
+  if (jobAbort) { showSetupTab(typeof tab === 'string' ? tab : jobTab); setupShown(true); return Promise.resolve(); }
+  showSetupTab(tab);
+  showTheme();
   $('keep-running').checked = !!state.settings.keepRunning;
   $('web-card').hidden = !OWNWIN;
   $('win-card').hidden = !OAKWIN;   // 2.109: only Oakbloom's own window has a background to choose
   for (const b of $('win-backdrop').children) b.classList.toggle('on', b.dataset.backdrop === (state.settings.windowBackdrop || 'mica'));
   cardShows = {};
-  $('setup').hidden = false; const drawn = refreshSetup(); refreshMemory(); refreshVoiceCard(); refreshSpeech(); refreshUpdate(); refreshHome(); refreshFolders(); refreshPictures(); if (!setupInfo) Promise.resolve(drawn).then(() => refreshPictures(), () => {}); refreshConnectors(); refreshLinks(); refreshTools(false).then(() => refreshTools());
+  setupShown(true); const drawn = refreshSetup(); refreshMemory(); refreshVoiceCard(); refreshSpeech(); refreshUpdate(); refreshHome(); refreshFolders(); refreshPictures(); if (!setupInfo) Promise.resolve(drawn).then(() => refreshPictures(), () => {}); refreshConnectors(); refreshLinks(); refreshTools(false).then(() => refreshTools());
   return drawn;
 }
 // 2.127: Setup can be left while something downloads (a video model is 30 GB, and the chat was locked out until it was
 // here). The Setup button shows how far it is.
-let jobTab = 'engine';
-const jobStarts = () => { jobTab = (document.querySelector('#setup-tabs [aria-selected="true"]') || { dataset: { tab: 'engine' } }).dataset.tab; markSetup(null); };
+let jobTab = 'models';
+const jobStarts = () => { jobTab = (document.querySelector('#setup-tabs [aria-selected="true"]') || { dataset: { tab: 'models' } }).dataset.tab; markSetup(null); };
 function markSetup(frac) {
   const b = $('open-setup');
   b.textContent = !jobAbort ? 'Setup' : frac == null ? 'Setup…' : `Setup ${Math.round(frac * 100)}%`;
   b.title = jobAbort ? 'Something is still being set up: click to see it' : 'Setup';
 }
 function jobEnds(text) { markSetup(null); if ($('setup').hidden) flashHint(text, 8000); }
-function closeSetup() { if (newVoice.rec) stopNewVoice(); $('setup').hidden = true; loadModels(); input.focus(); }
+function closeSetup() { if (newVoice.rec) stopNewVoice(); setupShown(false); loadModels(); input.focus(); }
 $('open-setup').addEventListener('click', () => openSetup());
 $('close-setup').addEventListener('click', closeSetup);
 
@@ -73,7 +92,6 @@ async function refreshSetup() {
   let s;
   try { s = await getJson('/api/setup'); } catch (e) { kv($('engine'), [['Error', e.message, 'bad']]); return; }
   setupInfo = s;
-  $('app-version').textContent = s.version ? `Oakbloom ${s.version}` : '';
   // 2.75: "win" means this computer can run the setup steps: Windows, and Linux (Fedora GNOME) since 2.75.
   const linux = s.platform === 'linux';
   const win = s.platform === 'win32' || linux;
@@ -720,7 +738,7 @@ async function refreshWorkspace(win, fresh = true, linux = wsLinux) {
   document.body.classList.toggle('ws-linux', linux);
   if (linux && !$('full-ws').dataset.moved) {
     // Full first (it is the one the model uses), then the light workspace as the fallback without Podman.
-    const card = $('full-ws').closest('.card'), intro = card.querySelector('h3 + p');
+    const card = $('full-ws').closest('.card'), intro = card.querySelector('p');
     card.insertBefore($('full-ws'), intro);
     $('full-ws').dataset.moved = '1';
     intro.textContent = 'Without the Full workspace (no Podman), the model uses this lighter one: Python and JavaScript in the same folder, without a terminal.';
@@ -1041,7 +1059,7 @@ async function refreshVoiceCard() {
   acts.append(pick, test, remove);
 }
 
-// ---------- Voice & speech → Your own voice (2.120: Chatterbox, see core/lib/speech.js) ----------
+// ---------- Voice → Your own voice (2.120: Chatterbox, see core/lib/speech.js) ----------
 const SPEECH_TEXT = {
   sv: 'I går gick jag en lång promenad längs sjön. Det var kallt men soligt, och på vägen hem köpte jag färskt bröd. Nu sitter jag vid köksbordet med en kopp kaffe och funderar på vad jag ska göra i morgon.',
   en: 'Yesterday I went for a long walk by the lake. It was cold but sunny, and on the way home I bought some fresh bread. Now I am sitting at the kitchen table with a cup of coffee, thinking about what to do tomorrow.',
@@ -1161,7 +1179,7 @@ $('sv-save').addEventListener('click', async () => {
 });
 
 const SAC_OFF = 'turn Smart App Control off in Windows Security → App & browser control. That lowers the protection of the whole computer, so it is your choice.';
-// ---------- Voice & speech → Listening (2.81: whisper.cpp, see core/lib/listen.js); Engine → when the window is closed ----------
+// ---------- Voice → Listening (2.81: whisper.cpp, see core/lib/listen.js); General → keep running ----------
 function refreshListenCard(s) {
   const l = (s && s.listener) || {};
   const status = $('listen-status'), acts = $('listen-actions');

@@ -69,9 +69,9 @@ const SYSTEM = require('./platform').systemName();
 // What the model knows about the app itself. 2.48: with tools it is read on request (oakbloom_help) instead of being sent in
 // every chat (about 570 tokens); without tools it stays in the instructions.
 // 2.112.3: only in oakbloom_help. A chat with everything off gets the text below in its instructions, and should not pay for this.
-const ABOUT_BROWSER = 'The Browser button at the top right ' + (LINUX ? '' : 'of a chat (in Oakbloom\'s own window on Windows 11) ') + 'opens a browser next to the chat that the user and you both can use; it has its own sign-ins, cleared in Setup → About. ';
-// 2.120: and for the voices under Setup → Voice & speech.
-const ABOUT_SPEECH = 'When asked in a chat ("make a sound file of this", "put a voice over the video"), Oakbloom makes sound files of a text and puts a voice over a video, with the natural voice, or with the user\'s own voice from a recording of 10 seconds (Setup → Voice & speech → Your own voice, Chatterbox, an extra download of 1.2 GB). ';
+const ABOUT_BROWSER = 'The Browser button at the top right ' + (LINUX ? '' : 'of a chat (in Oakbloom\'s own window on Windows 11) ') + 'opens a browser next to the chat that the user and you both can use; it has its own sign-ins, cleared in Setup → General. ';
+// 2.120: and for the voices under Setup → Voice.
+const ABOUT_SPEECH = 'When asked in a chat ("make a sound file of this", "put a voice over the video"), Oakbloom makes sound files of a text and puts a voice over a video, with the natural voice, or with the user\'s own voice from a recording of 10 seconds (Setup → Voice → Your own voice, Chatterbox, an extra download of 1.2 GB). ';
 // 2.115: the same for the models under Setup → Pictures & video.
 const ABOUT_PICTURES = 'Setup → Pictures & video has models that make pictures, change pictures and make short videos (LTX-2.5: 5, 15 or 30 seconds with sound, 30 GB, needs 64 GB of memory; Wan 2.2: 5 seconds, silent and slower, 24 GB, needs 32 GB of memory; both need a graphics card with 12 GB; Setup chooses between them); once downloaded, the user just asks for one in a chat. ';
 // 2.174: and for working on the computer itself.
@@ -82,14 +82,14 @@ const ABOUT =
       'The left side lists chats (Pinned, by day, and Projects: folders with their own instructions and files). "Setup" at the bottom left installs the engine and downloads models: ' +
       'Setup → Model has the models to choose from: ' + ABOUT_MODELS + 'The chosen one answers from the next message on, in open chats too. ' +
       'The message box: + attaches pictures, sound recordings, PDF, Word, Excel and PowerPoint files (or paste a screenshot with Ctrl+V); Tools turns on Web (search the internet) and Research (deeper research over many searches), and sets Thinking for this chat: Default (the model\'s own setting), Less, More or Off; ' +
-      'the microphone turns speech into text with small listening models (Whisper, Setup → Voice & speech). ' +
-      'The speaker icon under an answer reads it aloud: with the natural voice (Setup → Voice & speech tab: LFM3-Audio from Liquid AI, Swedish and English; it has two voices, Female and Male) or else with ' + (LINUX ? 'the system\'s' : 'Windows\'') + ' more robotic voices. ' +
-      'The waveform button next to the microphone starts talk mode: the user talks, Oakbloom writes it down, you answer, and your answer is read aloud. You cannot change how you sound yourself; point the user to the Voice & speech tab in Setup for the voice. ' +
+      'the microphone turns speech into text with small listening models (Whisper, Setup → Voice). ' +
+      'The speaker icon under an answer reads it aloud: with the natural voice (Setup → Voice: LFM3-Audio from Liquid AI, Swedish and English; it has two voices, Female and Male) or else with ' + (LINUX ? 'the system\'s' : 'Windows\'') + ' more robotic voices. ' +
+      'The waveform button next to the microphone starts talk mode: the user talks, Oakbloom writes it down, you answer, and your answer is read aloud. You cannot change how you sound yourself; point the user to Setup → Voice. ' +
       'Word, Excel, PowerPoint and PDF files you make with create_document appear in the chat with an Open button and are saved in the workspace folder (' + (LINUX ? 'Documents/Oakbloom/Workspace' : 'Documents\\Oakbloom\\Workspace') + '; in a project\'s chats the project\'s own folder, Projects in the Oakbloom folder). ' +
-      'Jobs that need a terminal (git, npm, pip) need the Full workspace: Setup → Workspace → Full workspace, a sealed Linux ' + (LINUX ? 'container' : 'computer inside Windows') + '. ' +
+      'Jobs that need a terminal (git, npm, pip) need the Full workspace: Setup → Files & folders → Full workspace, a sealed Linux ' + (LINUX ? 'container' : 'computer inside Windows') + '. ' +
       ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH +
       'You can also search the user\'s earlier chats when they refer to one (this can be switched off in Setup → Memory). ' +
-      'The user can let you read their own folders (Setup → Workspace → Your folders); you can never change files there. ' +
+      'The user can let you read their own folders (Setup → Files & folders → Your folders); you can never change files there. ' +
       'Memory (facts you remember about the user) can be seen and edited in "Setup" → Memory; there the user can also write their own instructions for how you answer in every chat. Everything runs on this computer; only web searches go to the internet.';
 // 2.199: the same for a chat in the terminal, which has none of the window's buttons (seen: "how do I change model" was answered with
 // "Setup, bottom left"). Read instead of ABOUT, and shorter.
