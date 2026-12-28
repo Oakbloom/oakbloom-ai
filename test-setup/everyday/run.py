@@ -115,6 +115,7 @@ def add_tool(b):
             e = json.loads(l[6:])
             if e["type"] == "error": raise RuntimeError(f"the tool was not added: {e['message']}")
 def press(c):
+    if c.job["press"] == "no": c.cards.clear(); return "Go on without it.", {}
     """The first button of the newest card, and the message it sends (suggestCard and installCard in ui/app.js)."""
     kind, p = c.cards.pop(); c.cards.clear(); extra = {}
     if kind == "suggest":
@@ -180,6 +181,13 @@ def run(j, where):
              new=[os.path.relpath(f, HOME) for f in c.new], changed=c.changed, status=sorted(set(c.status)), secs=round(time.time() - began))
     json.dump(r, open(d + "/result.json", "w"), ensure_ascii=False, indent=1); return r
 
+def who():
+    # engine.js says which engine answered; a plain llama serve has no such page.
+    try:
+        with urllib.request.urlopen(A.engine + "/who", timeout=10) as a: return json.load(a)
+    except urllib.error.HTTPError: return {}
+    except (OSError, ValueError): return None
+
 def report():
     rs = []
     for w in ("window", "pc", "terminal"):
@@ -189,7 +197,7 @@ def report():
     o = [f"# Everyday jobs\n\n{sum(r['ok'] for r in rs)} of {len(rs)} pass their checks. The answers still have to be read.\n", "| job | where | checks | minutes | steps | questions |", "|---|---|---|---|---|---|"]
     o += [f"| {r['id']} | {r['where']} | {'pass' if r['ok'] else 'FAIL: ' + '; '.join(c[0] for c in r['checks'] if not c[1]).replace('|', '/')} | {r['secs'] / 60:.1f} | {len(r['steps'])} | {len(r['asked'])} |" for r in rs]
     for r in rs:
-        o.append(f"\n---\n\n## {r['id']} ({r['where']})\n\nRight: {r['right']}\n")
+        o.append(f"\n---\n\n## {r['id']} ({r['where']})\n\nRight: {r['right']}\n" + (f"\nEngine: {r['engine']}\n" if r.get("engine") else ""))
         for t in r["turns"]: o.append(f"**User:** {t['q']}\n\n**Answer** ({t['secs']} s):\n\n{t['answer']}\n")
         for s in r["steps"]: o.append(f"- step {s['name']} `{json.dumps(s['args'], ensure_ascii=False)[:300]}` {'ok' if s['ok'] is not False else 'FAILED'}: {s['summary']}")
         for q, y in r["asked"]: o.append(f"- asked ({'yes' if y else 'no'}): {q[:300]}".replace("\n", " / "))
@@ -203,7 +211,12 @@ if __name__ == "__main__":
             for w in [x for x in ("window", "pc", "terminal") if not A.where or x in A.where.split(",")]:
                 if w not in j["where"] or (A.only and j["id"] not in A.only.split(",")): continue
                 if not (A.again or A.only) and os.path.exists(os.path.join(A.out, f"{j['id']}.{w}", "result.json")): continue
-                try: r = run(j, w); print(f"{'pass' if r['ok'] else 'FAIL'} {j['id']} {w} {r['secs']} s " + "; ".join(x[0] for x in r["checks"] if not x[1]), flush=True)
+                before = who()
+                if before is None: print("The engine is gone: the round ends here.", flush=True); report(); sys.exit(4)
+                try:
+                    r = run(j, w); now = who() or {}
+                    if now: r["engine"] = f"{now['engine']}: {now['chats'] - before['chats']} answers, {now['llama'] - before['llama']} of them by llama.cpp"; json.dump(r, open(os.path.join(A.out, f"{j['id']}.{w}", "result.json"), "w"), ensure_ascii=False, indent=1)
+                    print(f"{'pass' if r['ok'] else 'FAIL'} {j['id']} {w} {r['secs']} s " + "; ".join(x[0] for x in r["checks"] if not x[1]), flush=True)
                 except Exception as e: print(f"ERROR {j['id']} {w} {e!r}", flush=True); __import__("traceback").print_exc()
                 report()
     finally: core.terminate()
