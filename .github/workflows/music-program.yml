@@ -1,7 +1,8 @@
 # Builds the program behind "make a song" (ACE-Step 1.5): acestep.cpp, MIT, at one pinned commit. Its makers publish no builds of their
 # own, so Oakbloom's come from here, where everyone can read how they were made.
-#   A branch that changes this file: builds both packs and keeps them as an artifact. The SHA-256 of each goes into app/core/lib/music.js.
-#   main: publishes the packs with exactly those SHA-256 as the pre-release music-program-<commit>, which Setup downloads from.
+#   A branch that changes this file: builds both packs and puts them in a draft release, music-program-<commit>, which only the
+#   repository's own people see. The SHA-256 and size of each go into app/core/lib/music.js.
+#   main: publishes that draft as a pre-release, if its packs have the SHA-256 that music.js names. Setup downloads from it.
 name: Music program
 
 on:
@@ -44,7 +45,7 @@ jobs:
         with:
           name: music-program-linux
           path: acestep-*.tar.gz
-          retention-days: 90
+          retention-days: 5
 
   windows:
     if: github.ref != 'refs/heads/main'
@@ -93,32 +94,53 @@ jobs:
         with:
           name: music-program-windows
           path: acestep-*.zip
-          retention-days: 90
+          retention-days: 5
+
+  draft:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packs
+          merge-multiple: true
+      - name: Put the packs in a draft release
+        run: |
+          tag="music-program-${COMMIT:0:7}"
+          old=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | \"\(.id) \(.draft)\"")
+          if echo "$old" | grep -q false; then echo "::error::$tag is already published. A new build needs a new name."; exit 1; fi
+          for id in $(echo "$old" | cut -d' ' -f1); do gh api -X DELETE "repos/$GH_REPO/releases/$id"; done
+          (cd packs && sha256sum * && stat -c '%n %s' *)
+          gh release create "$tag" packs/* --draft --prerelease --latest=false --title "Music program (acestep.cpp ${COMMIT:0:7})" \
+            --notes "The program Oakbloom makes songs with, built from https://github.com/ServeurpersoCom/acestep.cpp/tree/$COMMIT (MIT) by the workflow Music program. Setup downloads it by itself: there is nothing to install here."
 
   publish:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
-      - name: Publish the packs that music.js names
+      - name: Publish the draft that music.js names
         run: |
           tag="music-program-${COMMIT:0:7}"
-          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already published."; exit 0; fi
+          read -r id draft <<< "$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | \"\(.id) \(.draft)\"" | head -n 1)"
+          if [ "$draft" = false ]; then echo "$tag is already published."; exit 0; fi
+          if [ -z "$id" ]; then echo "::error::There is no draft $tag."; exit 1; fi
           mkdir out
-          for kind in linux windows; do
-            for id in $(gh api "repos/$GH_REPO/actions/artifacts?name=music-program-$kind&per_page=30" --jq '.artifacts[] | select(.expired | not) | .id'); do
-              rm -rf one && mkdir one && gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > one.zip && unzip -q one.zip -d one
-              f=$(find one -type f | head -n 1); sha=$(sha256sum "$f" | cut -d' ' -f1)
-              if grep -q "$sha" app/core/lib/music.js; then mv "$f" out/; break; fi
-            done
+          gh api "repos/$GH_REPO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r asset name; do
+            gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$asset" > "out/$name"
           done
-          if [ "$(ls out | wc -l)" != 2 ]; then echo "::error::No kept pack has the SHA-256 that app/core/lib/music.js names. Build again on a branch and put the new ones there."; exit 1; fi
-          (cd out && sha256sum *)
-          gh release create "$tag" out/* --prerelease --latest=false --title "Music program (acestep.cpp ${COMMIT:0:7})" \
-            --notes "The program Oakbloom makes songs with, built from https://github.com/ServeurpersoCom/acestep.cpp/tree/$COMMIT (MIT) by the workflow Music program. Setup downloads it by itself: there is nothing to install here."
+          [ "$(ls out | wc -l)" = 2 ] || { echo "::error::The draft does not hold two packs."; exit 1; }
+          for f in out/*; do
+            grep -q "$(sha256sum "$f" | cut -d' ' -f1)" app/core/lib/music.js || { echo "::error::$f is not the pack that app/core/lib/music.js names."; exit 1; }
+          done
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F prerelease=true -f target_commitish="$GITHUB_SHA" -f make_latest=false --jq .html_url
