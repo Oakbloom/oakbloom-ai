@@ -358,7 +358,7 @@ function makeTools({ web = true, wsAsleep = false, workspace = null, memory = nu
     async execute(name, args, signal, onProgress) {
       if (workspace && name === 'use_workspace') {
         wake();
-        return { ok: true, text: `The workspace is on. You now have: ${workspace.definitions().map(d => d.function.name).join(', ')}.`, summary: 'on', sources: [] };
+        return { ok: true, text: `The workspace is on. You now have: ${workspace.definitions().map(d => d.function.name).join(', ')}.${workspace.attached ? workspace.attached() : ''}`, summary: 'on', sources: [] };
       }
       // A workspace tool called by name while the workspace is asleep still runs, and switches it on.
       if (asleep && WS_NAMES.has(name)) wake();

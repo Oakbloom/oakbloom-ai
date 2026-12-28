@@ -67,7 +67,9 @@ function into(ws, { files, write }) {
     }
     if (changed) safefile.write(NAMES(), JSON.stringify(all));
   };
-  return Object.create(ws, { execute: { value: async (name, args, signal, onProgress) => { await place(signal); return ws.execute(name, args, signal, onProgress); } } });
+  // Said when the workspace is switched on: a model that only saw the path in the message still typed the whole file into its program.
+  const attached = () => { const at = files().map(f => f.at); return at.length ? ` The user's ${at.length > 1 ? 'files are' : 'file is'} there: ${at.join(', ')}. Open ${at.length > 1 ? 'them' : 'it'} from there, do not type the contents again.` : ''; };
+  return Object.create(ws, { attached: { value: attached }, execute: { value: async (name, args, signal, onProgress) => { await place(signal); return ws.execute(name, args, signal, onProgress); } } });
 }
 // The files with a place in these messages, each place once.
 function filesIn(messages) {

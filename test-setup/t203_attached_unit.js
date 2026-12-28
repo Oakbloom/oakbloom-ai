@@ -22,7 +22,7 @@ const A = L('attached'), root = path.join(T, 'Workspace'); fs.mkdirSync(root); A
   assert.strictEqual(ws().version, 7); await ws().execute('run_python', {});
   assert.deepStrictEqual(ran, [['run_python', 'hours.xlsx,sales.csv']]); assert(fs.readFileSync(path.join(root, h.at)).equals(xlsx), 'the bytes as they were');
   fs.writeFileSync(path.join(root, s.at), 'changed'); await ws().execute('run_python', {}); assert.strictEqual(fs.readFileSync(path.join(root, s.at), 'utf8'), 'changed');
-  assert.strictEqual(A.into(null, {}), null);
+  assert.strictEqual(A.into(null, {}), null); assert(/files are there: attached\/hours\.xlsx, attached\/sales\.csv\. Open them/.test(ws().attached())); assert.strictEqual(A.into(base, { files: () => [], write }).attached(), '');
   // a deleted chat takes along the copy that is still as it was, not the changed one
   const gone = L('chatfiles').filesOf({ chats: [rows], others: () => [], workspace: root, projects: path.join(T, 'Projects'), parts: T, made: { pathOf: () => null }, copyOf: () => null, original: A.bin });
   assert.deepStrictEqual(gone, [path.join(root, 'attached', 'hours.xlsx')]);
