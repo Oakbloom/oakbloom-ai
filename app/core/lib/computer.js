@@ -53,7 +53,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ $# -gt 0 ] || { echo "sudo: give the command to run" >&2; exit 1; }
-command -v pkexec >/dev/null || { echo "sudo: pkexec is missing (sudo dnf install polkit); use the oakbloom command in a terminal instead" >&2; exit 1; }
+command -v pkexec >/dev/null || { echo "sudo: this computer has no password window (polkit is not installed), and you cannot install it. The user does that once, in a terminal of their own: /usr/bin/sudo dnf install polkit. Tell them, and stop here" >&2; exit 1; }
 case "$1" in [A-Za-z_]*=*) set -- env "$@" ;; esac
 [ "$shell" = 1 ] && set -- /bin/bash -c "$*"
 pkexec --user "$user" --keep-cwd "$@"; rc=$?

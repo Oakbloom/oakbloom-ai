@@ -1643,6 +1643,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         if (real) { call = { ...call, name: real }; args = inner; }
         else noSuch = { ok: false, summary: 'closest names given', text: `Error: there is no tool called ${want.slice(0, 80) || '(no name)'}. The closest tools are:\n${closestTools(want, hiddenDefs.length ? hiddenDefs : fullDefs).join('\n')}\nRun one of these with call_tool and its exact name.` };
       }
+      // 2.201: a JSON file's content is often given as the list or object itself; written as text it was "[object Object]".
+      if (args && call.name === 'write_file' && args.content && typeof args.content === 'object') args = { ...args, content: `${JSON.stringify(args.content, null, 2)}\n` };
       const known = n => toolNames.includes(n) || hiddenNames.includes(n);
       // 2.72: a terminal command where the workspace has none (the standard one) runs into the "needs the Full
       // workspace" answer and its card, instead of a list of the closest tool names.
