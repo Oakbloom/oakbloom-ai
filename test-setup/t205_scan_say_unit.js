@@ -45,4 +45,11 @@ const svl = SS.say({ ...b, levels: { ...levels, wide_ends: 9, lip_rooms: 1, left
 ok(/10 konturbitar följer skanningen i stället för rena linjer och bågar; präglad text eller märken \(12 mm²\); something new\./.test(svl) && /Inte med där: 5 rundade eller fasade kanter\./.test(svl), 'the left-out words in Swedish, an unknown one as it is');
 ok(/Utskuret efteråt, som skanningen visar dem: 9 vidare håländar, 1 utrymme under en kant\./.test(svl) && /Cut in afterwards, as the scan shows them: 1 wider hole end\./.test(SS.say({ ...b, levels: { ...levels, wide_ends: 1 } })), 'wider hole ends and rooms under a lip are named');
 console.log(`T205 SCAN SAY UNIT TEST PASSED (${n} checks)`);
+{ const b0 = { step: '/p/a-levels.step', w03: 93.1, w05: 94.2, volume: 62650.2 };
+  ok(/^\*\*Nothing was changed\.\*\* The build gave the same part as before\. If you asked for a change, it has not been made: .*named sizes.*\n\n$/.test(SS.same(b0, { ...b0 })), 'the same part built again is said to be the same part, first');
+  ok(/^\*\*Ingenting ändrades\.\*\*/.test(SS.same(b0, { ...b0 }, true)), 'in Swedish too');
+  ok(SS.same(b0, { ...b0, w03: 95 }) === '' && SS.same(b0, { ...b0, step: '/p/b-levels.step' }) === '' && SS.same(b0, { ...b0, volume: 62700 }) === '' && SS.same(null, b0) === '', 'not for another part, and not for the first build');
+  ok(/x 3\.03 till 41\.0 /.test(SS.places('Places where the scan has shape the model does not match\n- x 3.03 to 41.0 mm, top: up to 2.1 mm', true).join(' ')) && /x 3\.03 to 41\.0 /.test(SS.places('Places where the scan has shape the model does not match\n- x 3.03 to 41.0 mm, top: up to 2.1 mm').join(' ')), 'ranges in the places are Swedish in a Swedish answer'); }
+{ const sy = n => SS.say({ method: 'levels', step: '/p/a-levels.step', design: '/p/a-levels.py', names: n, faces: 20, score: { w03: 95, w05: 97, w01: 90 }, kinds: {}, info: {} }, {}) || '';
+  ok(/moves that wall only: holes and cuts stay where they are\./.test(sy(['size_x', 'top_1'])) && !/moves that wall only/.test(sy(['top_1', 'hole_1_d'])), 'with wall sizes among the names the answer says that holes do not follow a wall'); }
 console.log(en + '\n----\n' + sv);

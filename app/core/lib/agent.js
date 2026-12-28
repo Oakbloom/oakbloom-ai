@@ -1990,11 +1990,14 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       const own = OFF.has('shortsay') ? null : SS.say(b, { sv: offertext.swedish(asked()), places: !OFF.has('saidplaces') });
       if (own) builtDesign = null;
       const note = await finishPart().catch(e => { console.log(`[best] ${e.message}`); return ''; });
-      const text = (own || describe(b)) + note;
+      const built = b.step && b.score ? { step: b.step, w03: b.score.w03, w05: b.score.w05, volume: typeof b.volume === 'number' ? b.volume : undefined } : undefined;
+      const before = rowsNow().filter(m => m.role === 'assistant' && m.data && m.data.built).pop();
+      const again = OFF.has('samepart') || !own || !before ? '' : SS.same(before.data.built, built, offertext.swedish(asked()));   // 2.203: the same part came out: say so first
+      const text = again + (own || describe(b)) + note;
       emit({ type: 'text', text });
       const partFiles = [...appFiles].filter(f => text.includes(f)).map(f => path.basename(f));
       if (partFiles.length) emit({ type: 'partFiles', files: partFiles });
-      store.addMessage(chatId, 'assistant', text, { stats: totals(), model, partFiles: partFiles.length ? partFiles : undefined, design: inWork, built: b.step && b.score ? { step: b.step, w03: b.score.w03, w05: b.score.w05 } : undefined });
+      store.addMessage(chatId, 'assistant', text, { stats: totals(), model, partFiles: partFiles.length ? partFiles : undefined, design: inWork, built });
       console.log(`[answer] ${String(chatId).slice(0, 8)}: Oakbloom described the part it built (${b.method})`);
       break;
     }

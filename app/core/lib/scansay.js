@@ -12,10 +12,15 @@ const mm = v => String(+(+v).toFixed(2));
 const whole = (v, sv) => Math.round(v).toLocaleString('en-US').replace(/,/g, sv ? ' ' : ',');
 const group = ds => { const m = new Map(); for (const d of ds) { const k = mm(d); m.set(k, (m.get(k) || 0) + 1); } return m; };
 
+// 2.203: a wall's named size moves that wall only (asked for a part 5 mm longer, the holes at that end stayed where
+// they were): said with the sizes, so that a half-right change is not taken for a whole one.
+const wallsOnly = (names, sv) => !names.some(n => /^(size_[xy]|[xy]_in_\d+)$/.test(n)) ? ''
+  : sv ? ' Ett väggmått (size_x, size_y, x_in_…, y_in_…) flyttar bara den väggen: hål och urtag står kvar där de är.'
+    : ' A wall size (size_x, size_y, x_in_…, y_in_…) moves that wall only: holes and cuts stay where they are.';
 // The comparison's own list of places (compare()'s lines), the three furthest each way, from 0.5 mm.
 function places(text, sv) {
   const L = String(text || '').split('\n');
-  const from = head => { const i = L.findIndex(l => l.startsWith(head)), out = []; for (let q = i + 1; i >= 0 && q < L.length && L[q].startsWith('- '); q++) { const m = /^- (.+): up to ([\d.]+) mm$/.exec(L[q]); if (m && +m[2] >= 0.5) out.push(sv ? `${m[1]} (upp till ${m[2]} mm)` : `${m[1]} (up to ${m[2]} mm)`); } return out.slice(0, 3); };
+  const from = head => { const i = L.findIndex(l => l.startsWith(head)), out = []; for (let q = i + 1; i >= 0 && q < L.length && L[q].startsWith('- '); q++) { const m = /^- (.+): up to ([\d.]+) mm$/.exec(L[q]); if (m && +m[2] >= 0.5) out.push(sv ? `${m[1].replace(/(\d) to (-?\d)/g, '$1 till $2')} (upp till ${m[2]} mm)` : `${m[1]} (up to ${m[2]} mm)`); } return out.slice(0, 3); };
   const lacks = from('Places where the scan has shape the model does not match'), extra = from('Places where the model has surfaces the scan does not have'), out = [];
   if (lacks.length) out.push(sv ? `- Form i skanningen som delen saknar, längst ifrån först: ${lacks.join('; ')}.` : `- Shape in the scan that this part does not have, furthest first: ${lacks.join('; ')}.`);
   if (extra.length) out.push(sv ? `- Yta på delen som skanningen inte har: ${extra.join('; ')}.` : `- Surface on this part that the scan does not have: ${extra.join('; ')}.`);
@@ -88,7 +93,7 @@ function say(b, { sv = false, places: withPlaces = true } = {}) {
   if (withPlaces && b.compare && b.compare.text) L.push(...places(b.compare.text, sv));
   // Where to go on from here: the named sizes, the features, the other versions. Said once, for the user.
   const end = [], names = b.names || [];
-  if (b.design && names.length) end.push(t(`Its sizes have names (${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}): tell me which size to change and I build the part again. They are saved in ${b.design}.`, `Måtten har namn (${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}): säg vilket mått som ska ändras så bygger jag delen igen. De är sparade i ${b.design}.`));
+  if (b.design && names.length) end.push(t(`Its sizes have names (${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}): tell me which size to change and I build the part again.${wallsOnly(names, false)} They are saved in ${b.design}.`, `Måtten har namn (${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}): säg vilket mått som ska ändras så bygger jag delen igen.${wallsOnly(names, true)} De är sparade i ${b.design}.`));
   const f = k.features;
   if (f) end.push(t(`The same part as ${f.features} features with ${f.sizes} named sizes for SolidCraft is in ${f.file} (\`solidcraft-cli run\` on that file with \`--save part.sc\`).${f.left_out.length ? ` Not in it: ${f.left_out.join(', ')}.` : ''}`, `Samma del som ${f.features} former med ${f.sizes} namngivna mått för SolidCraft finns i ${f.file} (\`solidcraft-cli run\` på den filen med \`--save part.sc\`).${f.left_out.length ? ` Inte med där: ${f.left_out.map(inSwedish).join(', ')}.` : ''}`));
   const o = b.other || b.pieces && { kind: 'pieces', ...b.pieces };
@@ -108,4 +113,15 @@ function worse(last, built, sv) {
     ? `\n\n*Oakbloom: delen som gjordes i det här svaret ligger längre från skanningen än det första bygget (${now} % mot ${was} % inom 0.3 mm), så ändringen har inte lyckats. Det första bygget är orört: ${built.step}.*`
     : `\n\n*Oakbloom: the part made in this answer is further from the scan than the first build (${now} % against ${was} % within 0.3 mm), so the change has not worked. The first build is untouched: ${built.step}.*`;
 }
-module.exports = { say, places, mm, worse, inSwedish };
+// 2.203: asked to change something on the built part, the scan build ran again and gave the same part; the answer
+// was the first build's text once more and read as if the change had been made. The line that opens such an answer
+// (before: the build stored with the earlier answer, now: this one; '' when they differ).
+function same(before, now, sv) {
+  const eq = (a, b) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 0.05;
+  if (!before || !now || !before.step || before.step !== now.step || !eq(before.w03, now.w03) || !eq(before.w05, now.w05)) return '';
+  if (typeof before.volume === 'number' && typeof now.volume === 'number' && Math.abs(before.volume - now.volume) > 1e-4 * Math.abs(now.volume)) return '';
+  return sv
+    ? '**Ingenting ändrades.** Bygget gav samma del som förut. Om du bad om en ändring är den inte gjord: jag kan ändra de namngivna måtten som står sist, andra ändringar behöver ett CAD-program.\n\n'
+    : '**Nothing was changed.** The build gave the same part as before. If you asked for a change, it has not been made: I can change the named sizes listed at the end, other changes need a CAD program.\n\n';
+}
+module.exports = { say, places, mm, worse, same, inSwedish };
