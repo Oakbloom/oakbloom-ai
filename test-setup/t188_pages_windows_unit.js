@@ -14,6 +14,6 @@ const T = fs.realpathSync.native(fs.mkdtempSync(path.join(os.homedir(), 't188-')
   r = await w.pageFaults(); assert(r.faults.some(f => /already been declared/.test(f)) && r.faults.some(f => /shows nothing/.test(f)), JSON.stringify(r));
   await put(`const g = c.getContext('2d'); g.fillRect(5, 5, 90, 90); for (const h of ['127.0.0.1', 'localhost', '192.168.1.1']) fetch('http://' + h + ':${port}/').then(() => console.log('REACHED'), () => console.log('stopped'));`);
   r = await w.execute('look_at_page', { file: 'index.html' }); assert(r.ok && !/REACHED/.test(r.text) && (r.text.match(/- stopped/g) || []).length === 3, r.text); assert.deepStrictEqual(hits, []);
-  r = await w.execute('look_at_page', { file: `http://localhost:${port}/x` }); assert(!r.ok && /Give the path/.test(r.text)); r = await w.execute('look_at_page', { file: `http://localhost:${port}/index.html` }); assert(r.ok && /the file itself was opened/.test(r.text)); assert.deepStrictEqual(hits, []);
+  r = await w.execute('look_at_page', { file: `http://localhost:${port}/x` }); assert(!r.ok && /Give the path/.test(r.text)); r = await w.execute('look_at_page', { file: `http://localhost:${port}/index.html` }); assert(r.ok && /the file itself was opened/.test(r.text), r.text); assert.deepStrictEqual(hits, []);
   s.close(); await new Promise(ok => setTimeout(ok, 2000)); fs.rmSync(T, { recursive: true, force: true }); console.log('T187 WINDOWS PAGES PASSED'); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
