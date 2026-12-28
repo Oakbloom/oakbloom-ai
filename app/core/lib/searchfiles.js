@@ -48,8 +48,8 @@ async function searchFiles({ query, folder, mayRead, signal }) {
     }
   };
   if (st.isDirectory()) await walk(folder, '', 0); else if (mayRead(folder)) { files = 1; await inText(folder, path.basename(folder)); } else left = 1;
-  const out = [];
-  if (names.length) out.push(`File names:\n${names.slice(0, 60).join('\n')}${names.length > 60 ? `\n(${names.length - 60} more)` : ''}`);
+  const out = [];                                                 // 2.203: a few finds with their whole path, ready for read_file
+  if (names.length) out.push(`File names:\n${names.slice(0, 60).map(n => (names.length <= 5 ? path.join(folder, n) : n)).join('\n')}${names.length > 60 ? `\n(${names.length - 60} more)` : ''}`);
   if (hits.length) out.push(`In the text (file:line):\n${hits.join('\n')}`);
   return { ok: true, sources: [], summary: `${names.length + found} ${names.length + found === 1 ? 'match' : 'matches'} in ${files.toLocaleString('en-GB')} files`,
     text: `${folder}\n${out.join('\n\n') || 'Nothing found.'}${hits.length >= MAX_LINES ? '\n(More lines match. Search for something more exact, or in a folder inside this one.)' : ''}` +

@@ -974,8 +974,10 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
         offered: all.flatMap(m => (m.role === 'tool' && m.data && m.data.install && m.data.install.keys) || []) }; };
     // 2.198: a part wanted in a CAD program that is not here, and CadQuery is: it is switched on for the job (a small model offered to add
     // an unchecked SolidCraft tool instead).
-    const cadHere = !here && !hasPart && cadReady() && ((await programs.cad({ ...aboutPrograms(), cadReady: true }).catch(() => null)) || {}).cad !== undefined;
+    const cadFor = !here && !hasPart && cadReady() ? ((await programs.cad({ ...aboutPrograms(), cadReady: true }).catch(() => null)) || {}).cad : undefined, cadHere = cadFor !== undefined;
     const conns = await connectors.forChat(chatId, emit, {
+      // 2.203: the program the user named is another one than CadQuery (it said "I assume that's the one you meant by SolidCraft")
+      also: c => (cadFor && toolOf(c) === 'cadquery' ? `\n${cadFor} was not found on the user's computer. CadQuery is another program: say that you use it instead, and that the STEP file opens in ${cadFor}.` : ''),
       title: (store.getChat(chatId) || {}).title || '',
       uses: c => (hasPart && !here && !!(catalogOf(c) || {}).parts) || (cadHere && toolOf(c) === 'cadquery'), what: c => (catalogOf(c) || {}).short || '',
       // 2.101: a program the user named in this chat is switched on at once and does the job; and how much of this
@@ -1173,6 +1175,7 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
   if (!chat) return sendJson(res, 404, { error: 'chat not found' });
   let body;
   try { body = await readJson(req, 48_000_000); } catch { return sendJson(res, 400, { error: 'bad request (attachments too large?)' }); }
+  if (!engineHas) await llamaModels();   // 2.203: the first question, before anyone asked the engine what it has
   const model = readSettings().model;   // 2.71: the one model (or its uncensored version), whatever the window sent
   if (homeMove) return sendJson(res, 409, { error: 'Oakbloom is moving its files to another folder. Send it again when that is done.' });
   if (modelMove && modelMove.phase === 'switch') return sendJson(res, 409, { error: 'Oakbloom is changing to the new model folder. Send it again in a minute.' });

@@ -6,6 +6,11 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 
+// 2.203: a sum of numbers and dates, $(( ($(date -d 2027-06-01 +%s) - $(date +%s)) / 86400 )): how long it is. 0: not one.
+// Only digits, signs and "date ... +%s" may stand in it: a name in a sum can start a command.
+const SUM = /^\$\(\((?:[\d\s+\-*\/%()]|\$\(date(?: -u)?(?: (?:-d ?|--date=)(?:[\w:+-]+|"[\w :+-]+"|'[\w :+-]+'))?(?: -u)? ["']?\+%s["']?\))*?\)\)(?!\))/;
+const sumAt = (s, i) => { const m = s[i] === '$' && s[i + 1] === '(' && SUM.exec(s.slice(i, i + 600)); return m ? m[0].length : 0; };
+
 // Splits a command line into simple commands of plain words. null: something in it (a variable, a substitution, a file
 // written with >, a loop, a job in the background) that this file does not follow.
 function split(text) {
@@ -23,6 +28,7 @@ function split(text) {
       while (i < s.length && s[i] !== '"') {
         const home = /^\$(HOME(?![A-Za-z0-9_])|\{HOME\})/.exec(s.slice(i, i + 8));   // 2.203: "$HOME/My files"
         if (home) { w.t += os.homedir(); i += home[0].length; continue; }
+        const sum = sumAt(s, i); if (sum) { w.t += '0'; w.glob = true; i += sum; continue; }                          // glob: what it becomes is not known here
         if (s[i] === '`' || s[i] === '$') return null;
         if (s[i] === '\\' && /["\\$`]/.test(s[i + 1] || '')) i++;
         w.t += s[i++];
@@ -32,6 +38,7 @@ function split(text) {
     }
     if (c === '\\') { if (i + 1 >= s.length) return null; add(s[i + 1]); w.quoted = true; i += 2; continue; }
     if (c === '$' && /^\$HOME(?![A-Za-z0-9_])/.test(s.slice(i)) && w === null) { add(os.homedir()); i += 5; continue; }
+    const sum = sumAt(s, i); if (sum) { add('0', true); i += sum; continue; }
     if (/[$`(){}<!]/.test(c)) return null;
     if (c === '#' && w === null) { while (i < s.length && s[i] !== '\n') i++; continue; }
     if (c === '>' || ((c === '1' || c === '2') && s[i + 1] === '>' && w === null)) {
@@ -111,7 +118,7 @@ const OK = {
   cmp: both(only(/^(-[bls]+|--(print-bytes|verbose|silent|quiet))$/), reads()), diff: both(only(/^(-[ubwBiqsy]+|--(brief|unified|side-by-side|colou?r|report-identical-files))$/), reads()),
   cut: a => words(a).every(t => t.length <= 1 || /^[\d,-]+$/.test(t)), tr: () => true, column: a => a.every(flag), sort: a => a.every(w => /^(-[bdfghinrsuVk0-9,.]+|\d+(,\d+)?)$/.test(w.t)), uniq: a => a.every(flag), rev: none,
   sed: (a, cwd) => a.length >= 2 && a[0].t === '-n' && /^\d+(,(\d+|\$))?p$/.test(a[1].t) && reads()(a.slice(2), cwd),
-  date: a => a.every(w => w.t.startsWith('+') || /^(-u|--utc|-R|-I\w*|--iso-8601.*)$/.test(w.t)),
+  date: a => a.every((w, i) => w.t.startsWith('+') || /^(-u|--utc|-R|-I\w*|--iso-8601.*|-d.*|--date(=.*)?)$/.test(w.t) || (i > 0 && !flag(w) && /^(-d|--date)$/.test(a[i - 1].t))),
   find: without(/^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls|files0-from)$/),
   ss: only(/^(-[HOnraloempiSstudwx046zZTb]+|--(numeric|resolve|all|listening|options|extended|memory|processes|info|summary|tcp|udp|raw|unix|ipv4|ipv6|no-header|oneline))$/), vainfo: () => true, vulkaninfo: only(/^--summary$/), glxinfo: only(/^-B$/), clinfo: only(/^-l$/),
   'nvidia-smi': a => a.every(w => /^(-L|-q|--query-[a-z-]+=.*|--format=.*)$/.test(w.t)),

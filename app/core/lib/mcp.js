@@ -549,7 +549,7 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
   }
   const chatTitles = new Map();   // 2.68: chatId -> its title, for the name of its tab in the user's window
   const costSeen = new Map();
-  async function forChat(chatId, emit, { uses: usesAny = () => true, what = () => '', used = [], title = '', said = '', nCtx = 0 } = {}) {
+  async function forChat(chatId, emit, { uses: usesAny = () => true, what = () => '', also = () => '', used = [], title = '', said = '', nCtx = 0 } = {}) {
     if (title) chatTitles.set(chatId, String(title).replace(/\s+/g, ' ').trim().slice(0, 40));
     sync();
     const list = enabled();
@@ -625,7 +625,7 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
       named: n => { const m = map.get(n); return !!m && namedIds.has(m.c.conn.id); },
       namedAny: () => namedIds.size > 0,
       askedFor: () => list.filter(c => namedIds.has(c.id)).map(c => c.name),
-      notes: () => [...started.map(c => ({ name: c.conn.name, instructions: c.instructions().slice(0, 1500), guide: String(c.conn.notes || '').slice(0, 5000), partsDir, scan: !!usesAny(c.conn) && (!namedIds.size || namedIds.has(c.conn.id)), slug: slug(c.conn.name), catalog: catalogs.get(c.conn.id) || null })),
+      notes: () => [...started.map(c => ({ name: c.conn.name, instructions: c.instructions().slice(0, 1500), guide: String(c.conn.notes || '').slice(0, 5000) + also(c.conn), partsDir, scan: !!usesAny(c.conn) && (!namedIds.size || namedIds.has(c.conn.id)), slug: slug(c.conn.name), catalog: catalogs.get(c.conn.id) || null })),
         ...dormant().map(c => ({ name: c.name, dormant: true, what: String(what(c) || '').slice(0, 80) }))],
       has: n => map.has(n) || (n === 'use_program' && dormant().length > 0) || ((n === 'search_tools' || n === 'call_tool') && hidden.size > 0),
       label: (n, args) => { if (n === 'search_tools') return `Searching the tools: ${cut(args && args.query, 50)}`; if (n === 'use_program') return `Switching on ${cut((args && args.name) || 'a program', 40)}`; const m = map.get(n); return m ? labelFor(m.c.conn, m.tool.name, args) : null; },

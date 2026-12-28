@@ -21,5 +21,16 @@ const batch = n => ['cad__batch', { n }], out = ['cad__export', { path: 'box.ste
   r = await chat([out, look, out]); assert.deepStrictEqual(r.said, ['ran', 'ran', 'noted'], 'a look changes nothing');
   r = await chat([batch(1), batch(2), batch(1), batch(2), batch(1), batch(2)]); assert.deepStrictEqual(r.said, ['ran', 'ran', 'ran', 'noted', 'noted', 'refused'], 'a loop of two changes');
   r = await chat([read, write('b'), read, read]); assert.deepStrictEqual(r.said, ['ran', 'ran', 'ran', 'noted']);
+  // a file that a script of this chat made is this chat's own: made again under the same name; one from elsewhere keeps its name
+  const doc = async files => {
+    const stored = [{ id: 1, role: 'user', content: 'Add the pay', data: {} }], paths = [], script = [['run_python', { code: 'x' }], ['create_document', { path: 'pay.xlsx', markdown: 'x' }]]; let id = 1;
+    const store = { messages: () => stored, addMessage: (c, role, content, data) => { stored.push({ id: ++id, role, content, data: data || {} }); return id; }, getChat: () => null };
+    const llama = { streamChat: async () => { const n = script.shift(); return { content: n ? '' : 'Done.', thinking: '', toolCalls: n ? [{ id: 'c' + id, name: n[0], arguments: JSON.stringify(n[1]) }] : [], finishReason: 'stop', stats: {}, requestChars: 1, promptTokens: 1 }; } };
+    const tools = { definitions: () => ['run_python', 'create_document'].map(name => ({ type: 'function', function: { name, description: 'x', parameters: { type: 'object', properties: {} } } })), label: n => n, fileExists: async p => p === 'pay.xlsx',
+      execute: async (name, a) => { if (name === 'create_document') paths.push(a.path); return { ok: true, text: 'ok', summary: 'ok', files: name === 'run_python' ? files : undefined }; } };
+    await agent.run({ llama, store, tools, chatId: 'c', model: 'm-30B', signal: new AbortController().signal, emit: () => {}, dataUrl: () => '' });
+    return [paths, /from another chat/.test(stored.map(r => r.content).join())];
+  };
+  assert.deepStrictEqual(await doc(['pay.xlsx']), [['pay.xlsx'], false]); assert.deepStrictEqual(await doc([]), [['pay-2.xlsx'], true]);
   console.log('T203 AGAIN PASSED');
 })().catch(e => { console.error(e); process.exit(1); });

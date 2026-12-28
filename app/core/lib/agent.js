@@ -140,7 +140,7 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
         : 'You cannot change an existing picture: to change one you made, call make_picture again with a full prompt; for pictures the user attached, say that editing needs the FLUX.2 klein model from "Setup" → Pictures & video. ') +
       (terminal ? 'The picture is saved as a file; say where. ' : 'The picture is shown in the chat by itself. ') + 'Make one picture per request unless the user asks for more, and never say that you made a picture without calling the tool.');
   else if (tools.length && !(computerRules && !require('./pictures').wantsPicture(said))) lines.push(
-    'You cannot make photos or artwork yet. If the user asks for a photo, painting or other realistic picture, say that Oakbloom can make them with a picture model ' +
+    'You cannot make photos or artwork yet. If the user asks for a picture, photo or painting of something, always say that Oakbloom can make them with a picture model ' +
       'that the user can download ' + (terminal ? 'in its window (oakbloom window), under Setup → Pictures & video.' : 'under "Setup" → Pictures & video; you can offer an svg drawing.'));
   if (names.has('search_document')) {
     lines.push('Large attached documents (marked [doc:id]) are not in the chat in full, only their start. To answer about one, search it with search_document ' +
@@ -294,7 +294,8 @@ const MAX_SHOTS = 2;
 function touchedHere(rows, p) {
   const norm = x => String(x || '').trim().replace(/\\/g, '/').replace(/^~\/Workspace\/?/i, '').replace(/^\/?workspace\/?/i, '').replace(/^\.\//, '').toLowerCase();
   const want = norm(p);
-  return rows.some(r => r.role === 'tool' && r.data && r.data.ok && !r.data.notWritten && ['write_file', 'edit_file', 'read_file', 'create_document'].includes(r.data.name) && norm(r.data.args && r.data.args.path) === want);
+  return rows.some(r => r.role === 'tool' && r.data && r.data.ok && !r.data.notWritten && ((['write_file', 'edit_file', 'read_file', 'create_document'].includes(r.data.name) && norm(r.data.args && r.data.args.path) === want)
+    || (Array.isArray(r.data.files) && r.data.files.some(f => typeof f === 'string' && norm(f) === want))));   // 2.203: made by a script of this chat
 }
 
 function maxLooks(model) {
