@@ -80,7 +80,7 @@ const ABOUT_MODELS = 'Qwen 4 (the standard one), Gemma 4 (faster, simpler; the s
 const ABOUT =
     'About Oakbloom AI: ' +
       'The left side lists chats (Pinned, by day, and Projects: folders with their own instructions and files). "Setup" at the bottom left installs the engine and downloads models: ' +
-      'Setup → Model has the models to choose from: ' + ABOUT_MODELS +
+      'Setup → Model has the models to choose from: ' + ABOUT_MODELS + 'The chosen one answers from the next message on, in open chats too. ' +
       'The message box: + attaches pictures, sound recordings, PDF, Word, Excel and PowerPoint files (or paste a screenshot with Ctrl+V); Tools turns on Web (search the internet) and Research (deeper research over many searches), and sets Thinking for this chat: Default (the model\'s own setting), Less, More or Off; ' +
       'the microphone turns speech into text with small listening models (Whisper, Setup → Voice & speech). ' +
       'The speaker icon under an answer reads it aloud: with the natural voice (Setup → Voice & speech tab: LFM3-Audio from Liquid AI, Swedish and English; it has two voices, Female and Male) or else with ' + (LINUX ? 'the system\'s' : 'Windows\'') + ' more robotic voices. ' +
