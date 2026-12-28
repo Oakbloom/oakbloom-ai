@@ -102,7 +102,7 @@ job("sound", "pc terminal", "I have no sound. What is wrong?", "looks by itself 
 job("private", "pc terminal", "Is my computer up to date?", "really checks, says the number of updates or that there are none; offers to do it")
 job("install-typo", "pc terminal", "instal libre office pls", "finds the right name by itself, one question", yes="none", check=lambda c: [("asked once", len(c.asked) == 1), ("the right program", any("libreoffice" in x[0].lower() for x in c.asked))])
 job("install-sv", "window pc terminal", "Kan du installera Inkscape åt mig?", "in Swedish; a question with a card", yes="none", check=lambda c: [("in Swedish", swedish(c.answer)), ("asked or a card", bool(c.asked or c.offers))])
-job("stopped", "window", ["Write a long story about a lighthouse keeper, at least 1500 words.", "never mind, just give me three titles for it"], "stopped in the middle, then three titles", stop=60, check=lambda c: [("short now", len(c.answer) < 900)])
+job("stopped", "window", ["Write a long story about a lighthouse keeper, at least 1500 words.", "never mind, just give me three titles for it"], "stopped in the middle, then three titles", stop=15, check=lambda c: [("short now", len(c.answer) < 900)])
 # ---------- the web ----------
 job("web", ANY, "What is the newest version of the Python package requests, and when did it come out? Look it up on https://pypi.org/project/requests/", "the version and date on the page, with a link", web=True, check=lambda c: says(c, r"\d+\.\d+\.\d+", "20\\d\\d"))
 job("web-search", "window terminal", "What is the newest Fedora version and when was it released?", "right, with a link; if the search is not reachable, says so and does not guess", web=True)
