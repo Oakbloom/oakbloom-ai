@@ -100,6 +100,7 @@ const grep = (a, cwd) => {
 const head = (a, cwd) => { if (!only(/^(-\d+|-[qvz]*([nc][+-]?\d*[bkKMG]?)?|--(lines|bytes)(=[+-]?\d+[bkKMG]?)?|--(quiet|silent|verbose|zero-terminated))$/)(a)) return false; return reads()(a.filter((w, i) => !(i > 0 && /^-[nc]$/.test(a[i - 1].t))), cwd); };
 
 const OK = {
+  command: a => a.length > 1 && /^-[vV]$/.test(a[0].t), type: only(/^-[atpP]+$/),               // 2.201: is there such a program?
   pwd: () => true, true: () => true, false: () => true, echo: () => true, printf: without(/^-v/), uname: () => true, uptime: () => true, free: () => true, nproc: () => true, arch: () => true,
   whoami: () => true, id: () => true, groups: () => true, basename: () => true, dirname: () => true, which: () => true, whereis: () => true, realpath: () => true, readlink: () => true,
   ls: () => true, stat: () => true, df: () => true, du: without(/^--f/), tree: only(/^(-[adfilpsughDFCnLrtUvxJXPIAS]+|--(noreport|dirsfirst|filesfirst|filelimit|du|prune|sort|matchdirs|ignore-case|inodes|device|timefmt)(=.*)?)$/), lsmod: none, lscpu: () => true, lsmem: () => true, lsblk: () => true, findmnt: () => true,
@@ -140,7 +141,7 @@ OK.dnf = OK.dnf5 = a => {
   return /^(info|list|search|repoquery|provides|repolist|repoinfo|check-upgrade|check-update|updateinfo|advisory)$/.test(w[0] || '') || (/^(history|group|module|copr)$/.test(w[0] || '') && /^(list|info)$/.test(w[1] || ''));
 };
 
-const NAMES = new Set(['ls', 'stat', 'find', 'du', 'df', 'tree', 'readlink', 'realpath', 'basename', 'dirname', 'which', 'whereis', 'echo', 'printf', 'findmnt', 'rpm', 'dnf', 'dnf5']);
+const NAMES = new Set(['ls', 'stat', 'find', 'du', 'df', 'tree', 'readlink', 'realpath', 'basename', 'dirname', 'which', 'whereis', 'echo', 'printf', 'findmnt', 'rpm', 'dnf', 'dnf5', 'command', 'type']);
 
 // "blender --version": a program of the system itself, asked only for its version.
 const NOT_ASKED = /^(reboot|poweroff|halt|shutdown|init|telinit|runlevel)$/;

@@ -12,7 +12,7 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const platform = require('./platform');
-const { norm, wordsOf, NOT, generic, menu, menuDirs, askedFor, CAD, cadWish, stepWish, installWish } = require('./appnames');
+const { norm, wordsOf, NOT, generic, menu, menuDirs, askedFor, CAD, cadWish, stepWish, installWish, asks } = require('./appnames');
 
 const SAFE = /^[A-Za-z0-9][A-Za-z0-9+._-]{1,100}$/, KEEP_MS = 60 * 60e3;
 const ALSO = { obs: 'obsstudio', bpy: 'blender', vscode: 'visualstudiocode' };      // short names, and a program's own Python module
@@ -117,7 +117,9 @@ function make({ win = platform.WIN, exec = run, has = onPath, dirs = null, log =
     let wants = named(text, said); const now = named(text, last);
     wants = new Map([...wants].filter(([k]) => now.has(k) || !offered.includes(k)));        // said no before: only when they name it again
     if (!wants.size || /\b(mcp|connector|koppling)/i.test(last)) return null;
-    const p = await look(wants); return p && card(p, [...wants.keys()]);
+    const p = await look(wants);
+    if (p && p.installed && asks(last)) return { ok: true, sources: [], summary: 'on this computer', text: `${p.name} is on the user's computer. They ask how something is done in it: answer that yourself, from the web if it is on.` };   // 2.201: the card was all the answer they got
+    return p && card(p, [...wants.keys()]);
   }
   function card(p, keys) {
     return { ok: true, sources: [], summary: p.installed ? 'on this computer' : 'not installed', install: { ...p, keys },
@@ -146,7 +148,7 @@ function make({ win = platform.WIN, exec = run, has = onPath, dirs = null, log =
   }
   async function installing(wants, { said = '', worked = false, cadOpen = false } = {}) {
     const [k, t] = [...wants][0]; if (k === 'cadquery') return cadOpen ? { cad: '' } : null;
-    if (onMenu(wants)) return null;                                                 // it is there: the model answers
+    const here = onMenu(wants); if (here) return card({ ...here, already: true }, [k]);      // 2.201: said at once (the model did not know, and told how to install it)
     const p = await look(wants, true); if (p) return p.installed ? null : card({ ...p, only: true }, [k]);
     if (worked) return null;                                                        // may be meant for the workspace the chat works in
     const as = CAD.get(k) || names(said).get(k) || t, name = as === as.toLowerCase() ? as[0].toUpperCase() + as.slice(1) : as;

@@ -580,9 +580,9 @@ function reasonOf(args, said) {
 // 2.174: what a no was about: the file, or the command. And the lines under the answer that say it was not done.
 const computerNo = q => q.file ? `the change of ${q.file}` : String(q.detail || '');
 const inline = t => (t.includes('`') ? t.replace(/([*_`\\[\]<])/g, '\\$1') : '`' + t + '`');       // shown as it is, whatever is in it
-function noNote(list, before) {
+function noNote(list, before, sv) {
   const row = t => { const one = t.split('\n')[0]; return `- ${inline(one.length > 160 ? one.slice(0, 160) + '…' : one + (t.includes('\n') ? ' …' : ''))}`; };
-  return `${String(before || '').trim() ? '\n\n' : ''}**Oakbloom: you said no, so this was not done:**\n${list.map(row).join('\n')}`;
+  return `${String(before || '').trim() ? '\n\n' : ''}**Oakbloom: ${sv ? 'du sa nej, så det här gjordes inte' : 'you said no, so this was not done'}:**\n${list.map(row).join('\n')}`;
 }
 
 // 2.127: the chat ends with Continue pressed on an answer that stopped in the middle of its text.
@@ -1599,7 +1599,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     let partFiles;
     // 2.174: after a no, a small model can still say that it made the change (seen on a laptop with a 6 GB card: a no three times, then "has been
     // changed"). So Oakbloom says it, in the answer itself: the model reads it there too when the chat goes on.
-    if (isLast && nos.size) { const note = noNote([...nos.keys()], last.content); last.content = (last.content || '') + note; emit({ type: 'text', text: note }); }
+    if (isLast && nos.size) { const note = noNote([...nos.keys()], last.content, offertext.swedish(asked())); last.content = (last.content || '') + note; emit({ type: 'text', text: note }); }
     // 2.188: what is still wrong with the page is said by Oakbloom, whatever the model says; so is that the steps ran out.
     if (isLast && tools.computer && tools.computer.pageFaults && !signal.aborted) {
       const f = await tools.computer.pageFaults(signal).catch(() => null);

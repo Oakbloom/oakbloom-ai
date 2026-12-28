@@ -74,6 +74,9 @@ function askedFor(text) {
   return out;
 }
 
+// "How do I make a hole in SolidCraft?": wants to know, not to have it done.
+const asks = text => ASKS.test(String(text || '').trim().replace(YOU, ''));
+
 // 2.198: programs that make solid parts, by plain name -> as their makers write it. When one of them is wanted and is not here, Oakbloom's own
 // CAD program can do the job (its STEP files open in all of them). Names that are everyday words too (Fusion, Inventor) need their longer form.
 const CAD = new Map(['SolidCraft', 'SolidWorks', 'Fusion 360', 'Autodesk Fusion', 'Autodesk Inventor', 'Onshape', 'FreeCAD', 'CATIA', 'Creo Parametric', 'Solid Edge', 'Siemens NX', 'Alibre', 'Shapr3D',
@@ -104,4 +107,4 @@ function installWish(text) {
   return out;
 }
 
-module.exports = { CAD, cadWish, stepWish, installWish, norm, wordsOf, NOT, generic, menu, menuDirs, askedFor };
+module.exports = { CAD, cadWish, stepWish, installWish, asks, norm, wordsOf, NOT, generic, menu, menuDirs, askedFor };

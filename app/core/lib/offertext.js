@@ -16,6 +16,9 @@ function beside(p, cad, sv) {
   if (p.turnOn) return sv
     ? `För att installera ${p.name} behöver jag arbeta på själva datorn, och "This computer" är avstängt i den här chatten. Knappen på kortet slår på det och fortsätter där: jag tar reda på hur det installeras, och du godkänner varje ändring.`
     : `To install ${p.name} I have to work on the computer itself, and "This computer" is off in this chat. The button on the card turns it on and goes on there: I look up how it is installed, and you allow each change.`;
+  if (p.already) return sv
+    ? `${p.name} är redan installerat på den här datorn: du hittar det bland dina program. Knappen på kortet fortsätter i "This computer", om jag ska göra något i det.`
+    : `${p.name} is already installed on this computer: you find it among your apps. The button on the card goes on in "This computer", if you want me to do something in it.`;
   if (p.installed) return sv
     ? `${p.name} finns på den här datorn, men den här chatten arbetar i en avskild arbetsyta som inte når det. Knappen på kortet fortsätter i "This computer", där jag kan använda det.`
     : `${p.name} is on this computer, but this chat works in a sealed workspace that cannot reach it. The button on the card goes on in "This computer", where I can use it.`;
@@ -27,6 +30,7 @@ function beside(p, cad, sv) {
 function buttons(p, sv) {
   const no = sv ? 'Fortsätt utan det.' : 'Go on without it.', starts = String(p.start || '').includes(' ') ? p.start : '';
   if (p.id) return { no, go: sv ? `${p.name} är tillagt. Använd ${p.name} till det jag bad om.` : `${p.name} is added. Use ${p.name} for what I asked.` };
+  if (p.already) return { no, go: sv ? `Visa att ${p.name} fungerar på den här datorn, och säg hur jag startar det.` : `Check that ${p.name} works on this computer, and tell me how to start it.` };
   if (p.installed) return { no, go: sv ? `Använd ${p.name} på den här datorn till det jag bad om.${starts ? ` Det startas med: ${starts}` : ''}` : `Use ${p.name} on this computer for what I asked.${starts ? ` It starts with: ${starts}` : ''}` };
   if (p.turnOn) return { no, go: sv ? `Installera ${p.name} på den här datorn. Ta först reda på hur tillverkaren själv installerar det här.` : `Install ${p.name} on this computer. First look up its maker's own way to install it here.` };
   return { no, go: sv ? `Ja, installera ${p.name} med det här kommandot${p.only ? '' : ' och använd det sedan till det jag bad om'}: ${p.command}` : `Yes, install ${p.name} with this command${p.only ? '' : ', then use it for what I asked'}: ${p.command}` };

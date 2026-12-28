@@ -45,7 +45,10 @@ const BOX = 'make a box in SolidCraft, 10x10x50mm with two holes that intesrsect
   let r = await p.early(about(HELP, { said: BOX + '\n' + HELP })); assert(r.install.turnOn && r.install.name === 'SolidCraft' && !r.install.command && !r.install.installed); assert.deepStrictEqual(r.install.keys, ['solidcraft']);
   assert.strictEqual(await p.early(about(HELP, { worked: true })), null, 'may be meant for the workspace this chat works in');
   r = await p.early(about('please install FreeCAD', { worked: true })); assert(r.install.only && r.install.command === 'sudo dnf install -y freecad');
-  assert.strictEqual(await p.early(about('install Krita')), null, 'it is there');
+  let have = (await p.early(about('install Krita'))).install; assert(have.already && have.installed && have.name === 'Krita', 'it is there, and that is said: ' + JSON.stringify(have));
+  assert(/already installed/.test(L('offertext').beside(have, undefined, false)) && /redan installerat/.test(L('offertext').beside(have, undefined, true)));
+  let q = await p.offer('krita', { said: 'How do I make a hole in Krita?', last: 'How do I make a hole in Krita?' }); assert(q.ok && !q.install && /answer that yourself/.test(q.text), 'a question is answered, no card');
+  q = await p.offer('krita', { said: 'Can you draw a cat in Krita?', last: 'Can you draw a cat in Krita?' }); assert(q.install.installed);
 
   // ---- the answer: the card and Oakbloom's words, and the model was never asked
   async function chat(early) {
