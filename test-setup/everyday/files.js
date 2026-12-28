@@ -58,7 +58,7 @@ const scan = (size, step, far) => {
   faces.forEach((f, x) => f.flat().forEach((v, y) => out.writeFloatLE(v, 84 + 50 * x + 12 + 4 * y))); return out;
 };
 const slab = (v, a, b) => Math.max(a - v, v - b), hole = (x, y, r) => r - Math.hypot(x, y);
-put('Parts/bracket.stl', scan([60, 40, 35], 0.6, (x, y, z) => Math.max(slab(x, 0, 60), slab(y, 0, 40), slab(z, 0, 35), Math.min(z - 6, y - 6), z < 15 ? Math.max(hole(x - 12, y - 25, 3.25), hole(x - 48, y - 25, 3.25)) : hole(x - 30, z - 22, 5))));
+put('Documents/Oakbloom/Parts/bracket.stl', scan([60, 40, 35], 0.6, (x, y, z) => Math.max(slab(x, 0, 60), slab(y, 0, 40), slab(z, 0, 35), Math.min(z - 6, y - 6), z < 15 ? Math.max(hole(x - 12, y - 25, 3.25), hole(x - 48, y - 25, 3.25)) : hole(x - 30, z - 22, 5))));
 
 // A folder that needs tidying, and a script that does not work (the folder's name has a space, and nothing is quoted).
 put('Downloads/setup-old.iso', Buffer.alloc(6 * 1024 * 1024)); put('Downloads/movie.mkv', Buffer.alloc(24 * 1024 * 1024)); put('Downloads/notes.txt', 'Router: the manual is in Documents/Manuals\n'); put('Downloads/report (1).pdf', fs.readFileSync(path.join(at, 'contract.pdf'))); put('Downloads/report.pdf', fs.readFileSync(path.join(at, 'contract.pdf')));
