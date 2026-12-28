@@ -71,7 +71,7 @@ function into(ws, { files, write, where = null }) {
     if (changed) safefile.write(NAMES(), JSON.stringify(all));
   };
   // Said when the workspace is switched on: a model that only saw the path in the message still typed the whole file into its program.
-  const attached = () => { const at = files().map(f => f.at); return at.length ? ` The user's ${at.length > 1 ? 'files are' : 'file is'} there: ${at.join(', ')}. Open ${at.length > 1 ? 'them' : 'it'} from there, do not type the contents again.` : ''; };
+  const attached = () => { const at = files().map(f => f.at); return at.length ? ` The user's ${at.length > 1 ? 'files are' : 'file is'} there: ${at.join(', ')}. Open ${at.length > 1 ? 'them' : 'it'} from there, do not type the contents again. A value that is missing stays missing: say so, never fill in a guess.` : ''; };
   return Object.create(ws, { attached: { value: attached }, execute: { value: async (name, args, signal, onProgress) => { await place(signal); const r = await ws.execute(name, args, signal, onProgress); return where && r && r.files && name.startsWith('run_') ? finished(r, files(), where) : r; } } });
 }
 // The workbooks a program just saved: their formulas' results and the look of new cells (lib/sheetfix.js).

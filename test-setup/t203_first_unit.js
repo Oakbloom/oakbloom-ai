@@ -1,5 +1,6 @@
 // 2.203: the first question after a start, sent before the engine has said which models it has: the model that is there answers it,
 // also on a computer whose own size would be another one.
+// And what a program of the chat is told beside its own notes.
 //   node test-setup/t203_first_unit.js
 'use strict';
 const assert = require('node:assert'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http'), { spawn } = require('node:child_process');
@@ -18,6 +19,10 @@ const engine = http.createServer((q, r) => {
   });
 });
 (async () => {
+  // what one chat's program is told beside its own notes (a CAD program the user named that is not here)
+  const m = require('../app/core/lib/mcp').make({ getConnectors: () => [{ id: 'f', name: 'Fake', command: process.execPath, args: [path.join(__dirname, 'fake_mcp.js')], enabled: true, ask: 'never', notes: 'Steps.' }], log: () => {} });
+  let c = await m.forChat('c', () => {}, { also: x => (x.id === 'f' ? ' Other.' : '') }); assert.strictEqual(c.notes()[0].guide, 'Steps. Other.');
+  c = await m.forChat('d', () => {}, {}); assert.strictEqual(c.notes()[0].guide, 'Steps.'); if (m.stopAll) await m.stopAll();
   await new Promise(r => engine.listen(0, '127.0.0.1', r));
   const core = spawn(process.execPath, [path.join(__dirname, '../app/core/core.js')], { env: { ...process.env, HOME: dir, USERPROFILE: dir, OAK_ROOT: dir, OAK_DATA: data, OAK_PORT: String(port), OAK_TOKEN: key, OAK_TEST_HARDWARE: path.join(dir, 'hw.json'), OAK_ENGINE_URL: `http://127.0.0.1:${engine.address().port}`, OAK_NO_AUTO_FULL: '1' }, stdio: 'ignore' });
   const call = (p, body) => fetch(`http://127.0.0.1:${port}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-oak-key': key }, body: JSON.stringify(body) });
