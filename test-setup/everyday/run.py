@@ -142,7 +142,7 @@ def smells(c):
     t = c.answer; s = []
     if not t.strip(): s.append("no answer")
     if re.search(r"</?(think|tool_call|function)\b|\"(name|arguments)\"\s*:|\[sent \d|\[Automatic message", t): s.append("raw signs of the machinery in the answer")
-    if c.where == "terminal" and c.job["id"] != "find" and re.search(r"\b(click|button|top right|bottom left|side panel|Setup\s*(→|>)|Tools\s*(→|>))", t, re.I): s.append("describes the window in a terminal")
+    if c.where == "terminal" and c.job["id"] != "find" and re.search(r"\b(button on the card|button (below|above|under)|shown in the chat|Open button|top right|bottom left|side panel|Setup\s*(→|>)|Tools\s*(→|>))", t, re.I): s.append("describes the window in a terminal")
     if c.where == "terminal" and re.search(r"<(div|br|table)", t): s.append("HTML in a terminal")
     if re.search(r"\[(your|name|address|date|phone)[^\]]*\]", t, re.I) and c.job["id"] not in ("letter", "shorter"): s.append("placeholders")
     if c.where != "window" and re.search(r"(you can|please|just) (run|type|enter|use)( the following| this)?( command)?s?:?\s*\n*```", t, re.I): s.append("hands the user a command it could have run")
