@@ -7991,6 +7991,200 @@ def unsheet(rec, old):
     rec['sheet'] = None
 
 
+def _wall_sizes(rec, f):
+    """2.203: the straight walls along the outlines' axes as sizes with names (the outlines stood in the design
+    script as plain coordinates: nothing to change a wall thickness or a length by). Every such wall has a place
+    along x or along y; the outermost two give the part's size that way, the others are measured in from the nearer
+    of the two, and equal distances share one name. Rounds, slanted lines and other pieces between two walls move
+    with the walls they join; where they cannot (a round between two walls facing each other, a piece that ends
+    where outlines meet) those walls keep their distance or their place. Returns None when there is nothing to
+    name, else (size lines, names, lines that define the places, point(ci, pi, k), node(id), near(x, y))."""
+    TOL = 2e-4
+    chains = rec['chains']
+    if any(c.get('strip') for c in chains):
+        return None
+    def axis(p):
+        if p[0] != 'line':
+            return None
+        dx, dy = abs(p[1][0] - p[2][0]), abs(p[1][1] - p[2][1])
+        return 0 if dx < max(TOL, 0.02 * dy) and dy > 0.01 else 1 if dy < max(TOL, 0.02 * dx) and dx > 0.01 else None   # (a wall up to a degree off its axis keeps that lean)
+    vals = [[], []]
+    for c in chains:
+        for p in c['pieces']:
+            a = axis(p)
+            if a is not None:
+                vals[a].append(0.5 * (p[1][a] + p[2][a]))
+    place = [[], []]
+    for a in (0, 1):
+        for v in sorted(vals[a]):
+            if not place[a] or v - place[a][-1] > 0.1:    # (walls a hair apart share a place and keep that hair)
+                place[a].append(v)
+    if len(place[0]) + len(place[1]) < 2:
+        return None
+    idx = lambda a, v: int(np.argmin(np.abs(np.asarray(place[a]) - v)))
+    FIX = -1
+    par = [{FIX: FIX, **{i: i for i in range(len(place[a]))}} for a in (0, 1)]
+    def root(a, i):
+        while par[a][i] != i:
+            i = par[a][i]
+        return i
+    def tie(a, i, j):
+        i, j = root(a, i), root(a, j)
+        if i != j:
+            par[a][max(i, j)] = min(i, j)                     # (the fixed one, else the lower number, leads)
+    K = [[(axis(p), None) for p in c['pieces']] for c in chains]
+    K = [[(a, idx(a, 0.5 * (p[1][a] + p[2][a]))) if a is not None else None for (a, _), p in zip(k, c['pieces'])] for k, c in zip(K, chains)]
+    nodes = rec.get('nodes') or {}
+    def node(nid):
+        """The places of the walls that end where outlines meet: [along x, along y], None for none."""
+        out = [None, None]
+        for ci, e in (nodes.get(nid) or {}).get('ends') or []:
+            q = K[ci][e] if K[ci] else None
+            if q is not None and out[q[0]] is None:
+                out[q[0]] = q[1]
+        return out
+    anchor = {}                                              # (chain, piece) -> [x place or None, y place or None]
+    for ci, c in enumerate(chains):
+        n, k = len(c['pieces']), K[ci]
+        closed = bool(c.get('closed')) or not c.get('ends')
+        if closed and all(q is None for q in k):
+            for pi in range(n):
+                anchor[(ci, pi)] = [None, None]
+            continue
+        start = next(i for i in range(n) if k[i] is not None) if closed else 0
+        order = [(start + i) % n for i in range(n)] if closed else list(range(n))
+        i = 0
+        while i < n:
+            if k[order[i]] is not None:
+                i += 1
+                continue
+            j = i
+            while j < n and k[order[j]] is None:
+                j += 1
+            # what the run joins at each end: a wall of its own outline (one place), or the point where outlines
+            # meet (the places of the walls that end there; an axis with no wall there stays where it is)
+            ends = []
+            for at_start in (True, False):
+                if at_start and (i > 0 or closed):
+                    q = k[order[i - 1]]
+                    ends.append({q[0]: q[1]})
+                elif not at_start and (j < n or closed):
+                    q = k[order[j % n]]
+                    ends.append({q[0]: q[1]})
+                else:
+                    nd = node(c['ends'][0 if at_start else 1]) if c.get('ends') else [None, None]
+                    ends.append({a: FIX if nd[a] is None else nd[a] for a in (0, 1)})
+            an = [None, None]
+            for a in (0, 1):
+                on = [e[a] for e in ends if a in e]
+                if len(on) == 2 and on[0] != on[1]:
+                    tie(a, on[0], on[1])
+                if on and on[0] != FIX:
+                    an[a] = on[0]
+                elif len(on) == 2 and on[1] != FIX:
+                    an[a] = on[1]
+            for q in range(i, j):
+                anchor[(ci, order[q])] = an
+            i = j
+    free = [sorted({root(a, i) for i in range(len(place[a]))} - {FIX}, key=lambda i: place[a][i]) for a in (0, 1)]
+    sizes, names, defs, var = [], [], [], [{}, {}]
+    num = lambda v: repr(round(float(v), 7))
+    plus = lambda base, d: base if abs(d) < 5e-8 else f'{base} {"+" if d > 0 else "-"} {num(abs(d))}'
+    shared = {}
+    for a in (0, 1):
+        g, ax = free[a], 'xy'[a]
+        if len(g) < 2:
+            continue
+        lo, hi = place[a][g[0]], place[a][g[-1]]
+        every = [q[a] for c in chains for p in c['pieces'] for q in (p[1:] if p[0] != 'circle' else [])]
+        whole = every and min(every) > lo - 0.05 and max(every) < hi + 0.05
+        V = lambda i: f'{"XY"[a]}{i}'
+        var[a][g[0]] = V(0)
+        defs.append(f'{V(0)} = {num(lo)}')
+        sz = float(f(hi - lo))
+        sizes.append(f'size_{ax} = {f(hi - lo)}   # ' + (f"the part's size along {ax}" if whole else f'between the two outermost straight walls across {ax}'))
+        names.append(f'size_{ax}')
+        var[a][g[-1]] = V(1)
+        defs.append(f'{V(1)} = ' + plus(f'{V(0)} + size_{ax}', hi - lo - sz))
+        count = {}
+        for i in g[1:-1]:
+            v = place[a][i]
+            low = v - lo <= hi - v
+            d = v - lo if low else hi - v
+            key = next((q for q in shared if q[0] == a and abs(float(q[1]) - d) < 0.02), (a, f(d)))   # (walls that far in within 0.02 share the size; each keeps its hair)
+            if key not in shared:
+                shared[key] = f'{ax}_in_{len([1 for q in shared if q[0] == a]) + 1}'
+                names.append(shared[key])
+            count.setdefault(key, []).append('low' if low else 'high')
+            var[a][i] = V(len(var[a]))
+            defs.append(f'{var[a][i]} = ' + plus(f'{V(0)} + {shared[key]}' if low else f'{V(1)} - {shared[key]}', (d - float(key[1])) * (1 if low else -1)))
+        for key, ends in count.items():
+            where = f'the low {ax} side' if set(ends) == {'low'} else f'the high {ax} side' if set(ends) == {'high'} else 'both sides'
+            sizes.append(f'{shared[key]} = {key[1]}   # ' + (f'a straight wall this far in from {where}' if len(ends) == 1 else f'{len(ends)} straight walls this far in from {where}'))
+    if not names:
+        return None
+    def expr(a, i, v):
+        """The coordinate v, said from the place i along a (a number when that place is fixed)."""
+        if i is None:
+            return num(v)
+        r = root(a, i)
+        return plus(var[a][r], v - place[a][r]) if r in var[a] else num(v)
+    def point2(ci, pi, k):
+        """The k-th point of a piece: its two coordinates as text."""
+        c, p = chains[ci], chains[ci]['pieces'][pi]
+        v, q = p[k], K[ci][pi]
+        if q is None:
+            an = anchor.get((ci, pi)) or [None, None]
+            return [expr(a, an[a], v[a]) for a in (0, 1)]
+        a, n = q[0], len(c['pieces'])
+        closed = bool(c.get('closed')) or not c.get('ends')
+        first = k == 1
+        nb = pi - 1 if first else pi + 1
+        along = None                                         # the place of this end along the wall itself
+        if 0 <= nb < n or closed:
+            nq = K[ci][nb % n]
+            if nq is None:
+                along = (anchor.get((ci, nb % n)) or [None, None])[1 - a]
+            elif nq[0] == 1 - a:
+                along = nq[1]
+        elif c.get('ends'):
+            along = node(c['ends'][0 if first else 1])[1 - a]
+        e = [None, None]
+        e[a] = expr(a, q[1], v[a])
+        e[1 - a] = expr(1 - a, along, v[1 - a])
+        return e
+    point = lambda ci, pi, k: '[' + ', '.join(point2(ci, pi, k)) + ']'
+    def node_text(nid):
+        nd, on = nodes[nid], node(nid)
+        return '[' + ', '.join(expr(a, on[a], nd['pos'][a]) for a in (0, 1)) + ']'
+    def near(x, y):
+        """The middle of an edge (a rounded edge's place), said from the walls: on a wall it moves with it, between
+        two walls it keeps its share of the way from one to the other."""
+        for ci, c in enumerate(chains):                      # the middle of a wall of the outlines: from that wall's own ends
+            for pi, p in enumerate(c['pieces']):
+                m = None if p[0] == 'circle' else p[2] if p[0] == 'arc' else [0.5 * (p[1][0] + p[2][0]), 0.5 * (p[1][1] + p[2][1])]
+                if m is not None and abs(m[0] - x) < 0.02 and abs(m[1] - y) < 0.02:
+                    if p[0] == 'arc':
+                        return point2(ci, pi, 2)
+                    e1, e2 = point2(ci, pi, 1), point2(ci, pi, 2)
+                    return [u if u == v_ else f'0.5 * ({u} + {v_})' for u, v_ in zip(e1, e2)]
+        out = []
+        for a, v in ((0, x), (1, y)):
+            P = place[a]
+            i = idx(a, v) if P else None
+            if i is None:
+                out.append(f(v))
+            elif abs(P[i] - v) < 2e-3 or v < P[0] or v > P[-1]:
+                out.append(expr(a, i, v) if root(a, i) in var[a] else f(v))
+            else:
+                lo = max(k for k in range(len(P)) if P[k] <= v)
+                L, H = expr(a, lo, P[lo]), expr(a, lo + 1, P[lo + 1])
+                moves = root(a, lo) in var[a] or root(a, lo + 1) in var[a]
+                out.append(f'{L} + {repr(round(float((v - P[lo]) / (P[lo + 1] - P[lo])), 6))} * ({H} - ({L}))' if moves else f(v))
+        return out
+    return sizes, names, defs, point, node_text, near
+
+
 def _circle_sizes(rec, prefix, f):
     """Names for the round outlines of a recipe: one size per diameter (equal ones share it), one per pattern circle.
     Returns (size lines, names, {chain: diameter name}, {chain: centre as text})."""
@@ -12505,7 +12699,7 @@ def _cross_frame(body, U, Nu, per, log, Ua=None, Na=None, only=None):
 
 
 # ---- the design as a script: level heights, hole sizes and round radii as named values ------------------------------------
-def write_design(path, rec, R, scan=''):
+def _write_design(path, rec, R, scan='', named=True):
     """<name>.py with the sizes on top, the outlines as data and the first half of this file copied in. Running it
     (CadQuery's Python) writes <name>.step and <name>.stl again. Returns the names of the sizes."""
     import json
@@ -12528,6 +12722,10 @@ def write_design(path, rec, R, scan=''):
         sizes.append(f"draft_{k}_deg = {rec['draft_sizes'][g]}")
         names.append(f'draft_{k}_deg')
     chains = []
+    ws = None if fine_ or not named or 'outlinesizes' in os.environ.get('OAK_OFF', '') else _wall_sizes(rec, f)
+    if ws:
+        sizes += ws[0]
+        names += ws[1]
     cs_, cn_, dia, cen = _circle_sizes(rec, '', f)
     sizes += cs_
     names += cn_
@@ -12546,7 +12744,7 @@ def write_design(path, rec, R, scan=''):
             if p[0] == 'circle':
                 ps.append(f"('circle', {cen.get(ci) or J(p[1])}, {dia[ci]} / 2)")
             else:
-                ps.append('(' + repr(p[0]) + ', ' + ', '.join((J10 if fine_ else J)(v) for v in p[1:]) + ')')
+                ps.append('(' + repr(p[0]) + ', ' + ', '.join(ws[3](ci, len(ps), k) if ws else (J10 if fine_ else J)(v) for k, v in enumerate(p[1:], 1)) + ')')
         more = ''
         if c.get('ends'):
             more += f", 'ends': {json.dumps(c['ends'])}"
@@ -12569,7 +12767,8 @@ def write_design(path, rec, R, scan=''):
         at = []
         for q in g['at']:
             lv = min([('top', i, z) for i, z in enumerate(rec['top'], 1)] + [('bottom', i, z) for i, z in enumerate(rec['bot'], 1)], key=lambda t: abs(t[2] - q[2]))
-            at.append(f'[{f(q[0])}, {f(q[1])}, BASE + {lv[0]}_{lv[1]}]' if abs(lv[2] - q[2]) < 1e-3 else J(q))
+            qx, qy = ws[5](q[0], q[1]) if ws else (f(q[0]), f(q[1]))
+            at.append(f'[{qx}, {qy}, BASE + {lv[0]}_{lv[1]}]' if abs(lv[2] - q[2]) < 1e-3 else J(q))
         rounds.append("{'r': %s, %s'at': [%s]}" % (rname, "'chamfer': True, " if g.get('chamfer') else '', ', '.join(at)))
     holes = []
     for k, h in enumerate(rec.get('holes') or [], 1):
@@ -12642,6 +12841,17 @@ def write_design(path, rec, R, scan=''):
         extra_ = ['# sloping, curved and round bodies of the part, as measured (packed)', f'EXTRA = {_pack(extra_)!r}', '', *_skin_bits()]
     else:
         extra_ = []
+    if ws:                                                   # the outlines said from the sizes must be the outlines that were built
+        ns = {'math': math}
+        exec('\n'.join([q for q in sizes if not q.startswith('#')] + ws[2] + ['CHAINS = ['] + [f'    {c},' for c in chains] + [']']), ns)
+        for c, c2 in zip(rec['chains'], ns['CHAINS']):
+            for p, p2 in zip(c['pieces'], c2['pieces']):
+                for v, v2 in zip(*([], []) if p[0] == 'circle' else (p[1:], p2[1:])):   # (circles have their own sizes)
+                    if np.max(np.abs(np.asarray(v, float)[:2] - np.asarray(v2, float)[:2])) > 2e-6:
+                        raise ValueError('named walls: an outline point moved')
+        for nid, nd in (rec.get('nodes') or {}).items():
+            if np.max(np.abs(np.asarray(eval(ws[4](nid), ns), float) - np.asarray(nd['pos'], float)[:2])) > 2e-6:
+                raise ValueError('named walls: a point where outlines meet moved')
     out = [f'# {name}: the part Oakbloom built from the scan {os.path.basename(scan)} out of flat levels, upright walls, round holes',
            '# and rounds. The sizes below can be changed; then run this file with CadQuery\'s Python and it writes',
            f'# {name}.step and {name}.stl again, next to itself. Lengths are in mm, heights are measured up from the level',
@@ -12654,8 +12864,11 @@ def write_design(path, rec, R, scan=''):
            'TOP = [' + ', '.join(f'BASE + top_{i}' for i in range(1, len(rec['top']) + 1)) + ']',
            'BOTTOM = [' + ', '.join(f'BASE + bottom_{i}' for i in range(1, len(rec['bot']) + 1)) + ']',
            f"REGIONS = {json.dumps(rec['regions'])}",
+           *(["# the places of the straight walls along x (X0, X1, ...) and along y, from the sizes; the small numbers are what",
+              "# the fit to the scan had beyond three decimals", *ws[2]] if ws else []),
            'CHAINS = [', *[f'    {c},' for c in chains], ']',
-           'NODES = ' + json.dumps({k: {'pos': np.round(v['pos'], 7).tolist(), 'ends': v['ends']} for k, v in (rec.get('nodes') or {}).items()}),
+           'NODES = ' + (json.dumps({k: {'pos': np.round(v['pos'], 7).tolist(), 'ends': v['ends']} for k, v in (rec.get('nodes') or {}).items()}) if not ws else
+                        '{' + ', '.join('%s: {"pos": %s, "ends": %s}' % (json.dumps(k), ws[4](k), json.dumps(v['ends'])) for k, v in (rec.get('nodes') or {}).items()) + '}'),
            'ROUNDS = [', *[f'    {g},' for g in rounds], ']',
            'HOLES = [', *[f'    {h},' for h in holes], ']',
            *(['# round studs and round pockets: one cylinder each, between two of the levels above (side 0: top levels, 1: bottom)',
@@ -12921,6 +13134,14 @@ def _pack(o, seen=None):
     if isinstance(o, (np.bool_,)):
         return bool(o)
     return o
+
+
+def write_design(path, rec, R, scan=''):
+    """The design script, with the straight walls' places as named sizes when the outlines allow it."""
+    try:
+        return _write_design(path, rec, R, scan, True)
+    except Exception:
+        return _write_design(path, rec, R, scan, False)
 
 
 def write_design_sides(path, sides, scan='', rounds=None, planes=None, slant=None, slopes=None):
