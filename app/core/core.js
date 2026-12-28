@@ -1168,6 +1168,7 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
   if (!chat) return sendJson(res, 404, { error: 'chat not found' });
   let body;
   try { body = await readJson(req, 48_000_000); } catch { return sendJson(res, 400, { error: 'bad request (attachments too large?)' }); }
+  if (!engineHas) await llamaModels();   // 2.203: the first question, before anyone asked the engine what it has
   const model = readSettings().model;   // 2.71: the one model (or its uncensored version), whatever the window sent
   if (homeMove) return sendJson(res, 409, { error: 'Oakbloom is moving its files to another folder. Send it again when that is done.' });
   if (modelMove && modelMove.phase === 'switch') return sendJson(res, 409, { error: 'Oakbloom is changing to the new model folder. Send it again in a minute.' });
