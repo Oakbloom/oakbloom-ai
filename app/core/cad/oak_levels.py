@@ -4872,6 +4872,25 @@ def arc_flats(chains, P, Np, log=lambda s: None):
     return done
 
 
+def _one_face(k, facing, off):
+    """2.202: of the wall points picked for one outline piece, those of ONE face: a slit or a thin wall has two faces
+    within the 0.8 mm that look opposite ways, and the median of both moved a slit's wall onto the other one (a rod
+    holder's 0.8 mm clamping slit closed to nothing; its outline then crossed itself and the whole level, round hole
+    and all, was drawn along the cells). The face whose points lie on the piece as traced (within 0.2 mm) is its own."""
+    if 'nearface' in os.environ.get('OAK_OFF', '') or not k.any():
+        return k
+    pos, neg = k & (facing > 0), k & (facing < 0)
+    if pos.sum() < 12 or neg.sum() < 12:
+        return k
+    mp, mn = float(np.median(np.abs(off[pos]))), float(np.median(np.abs(off[neg])))
+    if min(mp, mn) >= 0.2:
+        # (the piece was traced between the two faces, on neither: a thin fin or a slit the cells did not show. Nothing
+        #  says which face is its own, so it is left as it was: a cable clip's round seat came out as a polygon when
+        #  such a line was moved onto one of them)
+        return k
+    return pos if mp <= mn else neg
+
+
 def refine(chains, P, Np):
     """Every line, arc and circle moved to where the scan's own wall points are. Returns the shifts made."""
     S = _S()
@@ -4901,6 +4920,7 @@ def refine(chains, P, Np):
                 t, sd = w @ p['d'], w @ nrm
                 mg = 0.4 if t1 - t0 > 2 else 0.0
                 k = (t > t0 + mg) & (t < t1 - mg) & (np.abs(sd) < 0.8) & (np.abs(Nq @ nrm) > 0.85)
+                k = _one_face(k, Nq @ nrm, sd)
                 if k.sum() >= 12:
                     sh = float(np.median(sd[k]))
                     p['p'] = p['p'] + sh * nrm
@@ -4914,6 +4934,7 @@ def refine(chains, P, Np):
                 mid = np.angle(np.exp(1j * a0).mean())
                 half = np.abs(np.angle(np.exp(1j * (a0 - mid)))).max()
                 k &= np.abs(np.angle(np.exp(1j * (np.arctan2(w[:, 1], w[:, 0]) - mid)))) < half
+            k = _one_face(k, (Nq * w).sum(1), rr - p['r'])
             if k.sum() < 12:
                 continue
             if p['kind'] == 'circle':                        # 2.109.1: how much of the wall's height the scan shows (a deep narrow hole: its mouth only)
