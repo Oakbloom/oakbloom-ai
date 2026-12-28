@@ -1,0 +1,124 @@
+# Builds the program behind "make a song" (ACE-Step 1.5): acestep.cpp, MIT, at one pinned commit. Its makers publish no builds of their
+# own, so Oakbloom's come from here, where everyone can read how they were made.
+#   A branch that changes this file: builds both packs and keeps them as an artifact. The SHA-256 of each goes into app/core/lib/music.js.
+#   main: publishes the packs with exactly those SHA-256 as the pre-release music-program-<commit>, which Setup downloads from.
+name: Music program
+
+on:
+  push:
+    paths: ['.github/workflows/music-program.yml']
+
+env:
+  COMMIT: dea01b490beb0a58dfd6d4b8d37bfb8392236176
+  NAME: acestep-dea01b4
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Get the source
+        run: |
+          git clone -q https://github.com/ServeurpersoCom/acestep.cpp src && cd src
+          git checkout -q "$COMMIT" && git submodule update -q --init
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libvulkan-dev glslc spirv-headers
+          cmake -S src -B src/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON \
+            -DGGML_CPU_ALL_VARIANTS=ON -DGGML_VULKAN=ON -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN'
+          cmake --build src/build -j "$(nproc)"
+      - name: Pack
+        run: |
+          mkdir pack
+          cp src/build/ace-lm src/build/ace-synth pack/
+          find src/build -name 'libggml*.so*' -exec cp -P {} pack/ \;
+          strip --strip-unneeded pack/ace-* pack/*.so*
+          cp src/LICENSE pack/LICENSE; cp src/ggml/LICENSE pack/LICENSE-ggml
+          (./pack/ace-lm 2>&1 || true) | grep Usage
+          tar -czf "$NAME-linux-x64.tar.gz" -C pack .
+          sha256sum "$NAME-linux-x64.tar.gz"; stat -c %s "$NAME-linux-x64.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-program-linux
+          path: acestep-*.tar.gz
+          retention-days: 90
+
+  windows:
+    if: github.ref != 'refs/heads/main'
+    runs-on: windows-2022
+    env:
+      VULKAN: 1.4.313.2
+    steps:
+      - name: Get the source
+        shell: bash
+        run: |
+          git clone -q https://github.com/ServeurpersoCom/acestep.cpp src && cd src
+          git checkout -q "$COMMIT" && git submodule update -q --init
+      - name: Get the Vulkan SDK
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o "$env:RUNNER_TEMP\sdk.exe" "https://sdk.lunarg.com/sdk/download/$env:VULKAN/windows/vulkansdk-windows-X64-$env:VULKAN.exe"
+          & "$env:RUNNER_TEMP\sdk.exe" --accept-licenses --default-answer --confirm-command install | Out-Null
+          "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN" >> $env:GITHUB_ENV
+          "C:\VulkanSDK\$env:VULKAN\bin" >> $env:GITHUB_PATH
+      # Without OpenMP, whose library is not on every computer. Microsoft's C++ libraries go beside the programs, as its licence allows.
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake -S src -B src/build -G "Visual Studio 17 2022" -A x64 -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_VULKAN=ON -DGGML_OPENMP=OFF
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build src/build --config Release -j $env:NUMBER_OF_PROCESSORS
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          mkdir pack | Out-Null
+          foreach ($n in 'ace-lm.exe', 'ace-synth.exe') { Copy-Item (Get-ChildItem src\build -Recurse -Filter $n | Select-Object -First 1).FullName pack }
+          Get-ChildItem src\build -Recurse -Filter 'ggml*.dll' | Copy-Item -Destination pack -Force
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory | Select-Object -Last 1
+          foreach ($n in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item (Join-Path $crt.FullName $n) pack }
+          Copy-Item src\LICENSE pack\LICENSE; Copy-Item src\ggml\LICENSE pack\LICENSE-ggml
+          Get-ChildItem pack | Format-Table Name, Length
+          $said = cmd /c "pack\ace-lm.exe 2>&1"
+          if (-not ($said -match 'Usage')) { $said; throw 'ace-lm.exe does not start.' }
+          Compress-Archive pack\* "$env:NAME-win-x64.zip"
+          (Get-FileHash "$env:NAME-win-x64.zip" -Algorithm SHA256).Hash.ToLower(); (Get-Item "$env:NAME-win-x64.zip").Length
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-program-windows
+          path: acestep-*.zip
+          retention-days: 90
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the packs that music.js names
+        run: |
+          tag="music-program-${COMMIT:0:7}"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already published."; exit 0; fi
+          mkdir out
+          for kind in linux windows; do
+            for id in $(gh api "repos/$GH_REPO/actions/artifacts?name=music-program-$kind&per_page=30" --jq '.artifacts[] | select(.expired | not) | .id'); do
+              rm -rf one && mkdir one && gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > one.zip && unzip -q one.zip -d one
+              f=$(find one -type f | head -n 1); sha=$(sha256sum "$f" | cut -d' ' -f1)
+              if grep -q "$sha" app/core/lib/music.js; then mv "$f" out/; break; fi
+            done
+          done
+          if [ "$(ls out | wc -l)" != 2 ]; then echo "::error::No kept pack has the SHA-256 that app/core/lib/music.js names. Build again on a branch and put the new ones there."; exit 1; fi
+          (cd out && sha256sum *)
+          gh release create "$tag" out/* --prerelease --latest=false --title "Music program (acestep.cpp ${COMMIT:0:7})" \
+            --notes "The program Oakbloom makes songs with, built from https://github.com/ServeurpersoCom/acestep.cpp/tree/$COMMIT (MIT) by the workflow Music program. Setup downloads it by itself: there is nothing to install here."
