@@ -93,9 +93,9 @@ function mayRead(p, cwd, home) {
 const mayList = p => !/^[\\/]{2}|::|^[A-Za-z]{2,}:/.test(p) || /^HK(LM|CU):\\/i.test(p) || /^(HKLM|HKCU):$/i.test(p);
 
 // ---------- PowerShell's own commands ----------
-const NAME = /^(name|displayname|path|literalpath|filter|include|exclude|recurse|depth|force|file|directory|hidden|class|classname|namespace|property|expandproperty|excludeproperty|first|last|skip|unique|descending|autosize|wrap|maxevents|filterhashtable|logname|listlog|listprovider|providername|newest|entrytype|instanceid|source|after|before|status|presentonly|friendlyname|id|tail|totalcount|head|raw|encoding|pattern|simplematch|context|casesensitive|list|quiet|notmatch|allmatches|addressfamily|interfacealias|interfaceindex|state|localport|remoteport|localaddress|physical|includehidden|driveletter|disknumber|number|uniqueid|type|width|stream|groupby|hidetableheaders|count|sum|average|maximum|minimum|line|word|character|erroraction|warningaction|oldest|module|all|allusers|packagetypefilter|taskname|taskpath|psprovider|isvalid|pathtype|leaf|parent|resolve|childpath|format|uformat|date|culture|keyname|devicename|online|compress|notypeinformation|delimiter|exact|commandtype|syntax|displayroot|physicaldisk|profile|dnsonly|type|errorid|ea|n|l|asstring|noelement|inputobject|referenceobject|differenceobject|includeequal|value|contains|eq|ne|like|match|gt|lt|ge|le|notlike|not|month|year|day|hour|minute|second|useculture|autoconfiguration)$/i;
+const NAME = /^(algorithm|name|displayname|path|literalpath|filter|include|exclude|recurse|depth|force|file|directory|hidden|class|classname|namespace|property|expandproperty|excludeproperty|first|last|skip|unique|descending|autosize|wrap|maxevents|filterhashtable|logname|listlog|listprovider|providername|newest|entrytype|instanceid|source|after|before|status|presentonly|friendlyname|id|tail|totalcount|head|raw|encoding|pattern|simplematch|context|casesensitive|list|quiet|notmatch|allmatches|addressfamily|interfacealias|interfaceindex|state|localport|remoteport|localaddress|physical|includehidden|driveletter|disknumber|number|uniqueid|type|width|stream|groupby|hidetableheaders|count|sum|average|maximum|minimum|line|word|character|erroraction|warningaction|oldest|module|all|allusers|packagetypefilter|taskname|taskpath|psprovider|isvalid|pathtype|leaf|parent|resolve|childpath|format|uformat|date|culture|keyname|devicename|online|compress|notypeinformation|delimiter|exact|commandtype|syntax|displayroot|physicaldisk|profile|dnsonly|type|errorid|ea|n|l|asstring|noelement|inputobject|referenceobject|differenceobject|includeequal|value|contains|eq|ne|like|match|gt|lt|ge|le|notlike|not|month|year|day|hour|minute|second|useculture|autoconfiguration)$/i;
 const flag = w => !w.quoted && !w.block && !w.table && /^-[A-Za-z]/.test(w.t);
-const VALUED = /^-(filter|include|exclude|depth|property|expandproperty|first|last|skip|tail|totalcount|head|encoding|pattern|context|erroraction|warningaction|ea|format|width|name|count|delimiter)$/i;
+const VALUED = /^-(algorithm|filter|include|exclude|depth|property|expandproperty|first|last|skip|tail|totalcount|head|encoding|pattern|context|erroraction|warningaction|ea|format|width|name|count|delimiter)$/i;
 const flags = a => a.every(w => !flag(w) || NAME.test(w.t.slice(1)));
 const look = (a, cwd) => flags(a) && a.every(w => w.block || w.table || flag(w) || mayList(w.t));
 const shape = a => flags(a);
@@ -204,10 +204,25 @@ function showsEach(command, cwd) {
   let names; try { names = fs.readdirSync(dir); } catch { return false; }
   return names.length <= 2000 && names.filter(n => like.test(n)).every(n => mayRead(path.join(dir, n), cwd));
 }
+// 2.203: "$folders = @('…', '…'); Get-ChildItem $folders": the texts are put where the name stands, and that is judged. The name must be
+// the model's own and set once; inside quotes nothing is put in, so a name there is asked about as before.
+const TEXT = String.raw`(?:'[^'\u2018-\u201b\r\n]*'|"[^"\x60\u201c-\u201e\r\n]*")`, SET = new RegExp(String.raw`^\s*\$([A-Za-z]\w*)\s*=\s*(?:@\(\s*(${TEXT}(?:\s*,\s*${TEXT})*)\s*\)|(${TEXT}(?:\s*,\s*${TEXT})*))\s*(?:;|\r?\n)`);
+function filledIn(command) {
+  let s = String(command || '');
+  for (let n = 0; n < 5; n++) {
+    const m = SET.exec(s); if (!m) return s;
+    const k = m[1].toLowerCase(); if (/^(?:home|env|true|false|null|input|args|this|pwd|host|error|profile|\w*preference|ps\w+)$/.test(k)) return s;
+    let out = '';
+    for (const p of s.slice(m[0].length).match(new RegExp(`${TEXT}|\\$\\w+|[\\s\\S]`, 'g')) || []) out += p.toLowerCase() === '$' + k ? `\0` : p;
+    if (/\0\s*(?:[-+*/%]?=|\+\+|--)|\0[\w:.[({'"$]|[\w:.\])}'"$@&]\0/.test(out)) return s;                         // set again, a part of it, or joined to something
+    s = out.replace(/\0/g, () => m[2] || m[3]);
+  }
+  return s;
+}
 // Does this command only look? cwd: the folder it runs in.
 function onlyLooks(command, cwd = os.homedir()) {
   if (onlySums(command) || (!/^[\\/]{2}/.test(cwd) && showsEach(command, cwd))) return true;
-  const cmds = split(command);
+  const cmds = split(filledIn(command));
   if (!cmds || !cmds.length || /^[\\/]{2}/.test(cwd)) return false;
   let at = cwd;
   return cmds.every(c => (at = looksOnce(c, at)) !== null);
