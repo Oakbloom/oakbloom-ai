@@ -21,6 +21,8 @@ function split(text) {
     if (c === '"') {
       add(''); w.quoted = true; i++;
       while (i < s.length && s[i] !== '"') {
+        const home = /^\$(HOME(?![A-Za-z0-9_])|\{HOME\})/.exec(s.slice(i, i + 8));   // 2.203: "$HOME/My files"
+        if (home) { w.t += os.homedir(); i += home[0].length; continue; }
         if (s[i] === '`' || s[i] === '$') return null;
         if (s[i] === '\\' && /["\\$`]/.test(s[i + 1] || '')) i++;
         w.t += s[i++];
@@ -106,6 +108,7 @@ const OK = {
   ls: () => true, stat: () => true, df: () => true, du: without(/^--f/), tree: only(/^(-[adfilpsughDFCnLrtUvxJXPIAS]+|--(noreport|dirsfirst|filesfirst|filelimit|du|prune|sort|matchdirs|ignore-case|inodes|device|timefmt)(=.*)?)$/), lsmod: none, lscpu: () => true, lsmem: () => true, lsblk: () => true, findmnt: () => true,
   lspci: only(/^(-[vknmtxbDP]+|-[vknmtxbDP]*[sd].*)$/), lsusb: () => true, modinfo: () => true, ps: a => !a.some(w => /e/.test(w.t) && !flag(w) && /^[a-z]+$/.test(w.t)), sensors: only(/^(-[fuAj]+|--(fahrenheit|no-adapter))$/), lshw: only(/^-(short|businfo|html|json|xml|numeric|quiet|sanitize|class|C|c|disable|enable|notime)$/), getenforce: none, sestatus: () => true, getent: first('hosts', 'passwd', 'group', 'services'),
   file: both(only(/^(-[bihLkNnrp0]+|--(brief|mime|mime-type|mime-encoding|dereference|no-dereference|keep-going|raw))$/), reads()), wc: both(only(/^(-[clmwL]+|--(bytes|chars|lines|words|max-line-length|total=\w+))$/), reads()), cat: reads(), tac: reads(), nl: reads(), md5sum: reads(), sha256sum: reads(), head, tail: head, grep, egrep: grep, fgrep: grep, zcat: reads(),
+  cmp: both(only(/^(-[bls]+|--(print-bytes|verbose|silent|quiet))$/), reads()), diff: both(only(/^(-[ubwBiqsy]+|--(brief|unified|side-by-side|colou?r|report-identical-files))$/), reads()),
   cut: a => words(a).every(t => t.length <= 1 || /^[\d,-]+$/.test(t)), tr: () => true, column: a => a.every(flag), sort: a => a.every(w => /^(-[bdfghinrsuVk0-9,.]+|\d+(,\d+)?)$/.test(w.t)), uniq: a => a.every(flag), rev: none,
   sed: (a, cwd) => a.length >= 2 && a[0].t === '-n' && /^\d+(,(\d+|\$))?p$/.test(a[1].t) && reads()(a.slice(2), cwd),
   date: a => a.every(w => w.t.startsWith('+') || /^(-u|--utc|-R|-I\w*|--iso-8601.*)$/.test(w.t)),

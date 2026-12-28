@@ -25,6 +25,9 @@ for (const c of looks) assert(onlyLooks(c, at), `should run without asking: ${c}
 for (const c of asks) assert(!onlyLooks(c, at), `should be asked about: ${JSON.stringify(c)}`);
 
 // 2.203: git that only looks. A project whose settings can start a program is asked about.
+{ const look = c => require('../app/core/lib/readonly').onlyLooks(c, at);
+  for (const c of ['ls -la "$HOME/My files/"', 'cat "$HOME/Projects/a.txt"', 'cat "${HOME}/Projects/a.txt"', 'cmp a.txt "$HOME/Projects/a.txt" && echo same', 'diff -u a.txt ~/Projects/a.txt']) assert(look(c), c);
+  for (const c of ['cat "$HOME/.ssh/id_ed25519"', 'cat "$HOMEX/a.txt"', 'ls "$HOME/$(touch x)"', 'cmp a.txt "$HOME/.ssh/id_ed25519"', 'diff -r ~ /tmp', 'diff --to-file=/x a.txt', 'cat "${HOME:=/etc}/a"']) assert(!look(c), c); }
 { const G = path.join(HOME, 'Projects', 'git-test'), sh = (c, d = G) => require('child_process').execSync(c, { cwd: d, stdio: 'ignore', shell: '/bin/bash' }), look = c => require('../app/core/lib/readonly.js').onlyLooks(c, G);
   fs.mkdirSync(path.join(G, 'sub'), { recursive: true }); sh('git init -q; echo a > a.txt; echo b > long-name-of-a-file.txt; git add .; git -c user.name=a -c user.email=a@example.com commit -qm x; git remote add origin https://example.com/z.git');
   for (const c of ['git status --short', 'git log --oneline -5', 'git -C sub status', `git -C ${G} log --oneline -3 2>&1`, 'git diff', 'git diff HEAD~1 -- a.txt', 'git show HEAD:a.txt', 'git branch --show-current', 'git branch -a', 'git remote -v', 'cat a.txt && git status --short; git rev-parse --abbrev-ref HEAD', 'git log main..HEAD']) assert(look(c), c);
