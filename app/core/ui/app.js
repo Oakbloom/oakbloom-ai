@@ -744,7 +744,7 @@ $('files-btn').addEventListener('click', () => { if (!$('panel').hidden && $('pa
 $('panel-back').addEventListener('click', () => showFiles());
 function closePanel() { leavePanel(); $('panel').hidden = true; delete $('panel').dataset.mode; $('panel-back').hidden = true; $('panel-body').textContent = ''; document.body.classList.remove('with-panel'); }
 $('panel-close').addEventListener('click', closePanel);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('panel').hidden && $('panel').dataset.mode !== 'browser' && $('viewer').hidden) closePanel(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('panel').hidden && $('panel').dataset.mode !== 'browser' && $('viewer').hidden && $('setup').hidden) closePanel(); });
 
 // ---------- actions under messages ----------
 const ICONS = {
