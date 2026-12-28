@@ -76,7 +76,7 @@ const PAGES = {
       await pg.goto(`http://127.0.0.1:${core}/#k=${'a'.repeat(64)}`); await pg.waitForTimeout(1200);
       return { pg, w, back, close: async () => { await ctx.close(); await pctx.close(); } };
     };
-    const ask = async (pg, text, steps) => { await pg.click('.new'); await pg.fill('#input', steps ? `${text} web test ${JSON.stringify(steps)}` : text); await pg.keyboard.press('Enter'); };
+    const ask = async (pg, text, steps) => { await pg.click('#new'); await pg.fill('#input', steps ? `${text} web test ${JSON.stringify(steps)}` : text); await pg.keyboard.press('Enter'); };
     const lastText = pg => pg.evaluate(() => { const a = [...document.querySelectorAll('.msg.ai')].pop(); return a ? a.innerText : ''; });
     const finish = async (pg, choose = []) => { for (let i = 0; i < 400; i++) { const c = pg.locator('.approve-card'); if (choose.length && await c.count()) { const pick = choose.shift(); if (pick.see) pick.see(await c.innerText(), await c.locator('button').allInnerTexts()); await c.locator('button', { hasText: pick.press }).first().click(); await c.waitFor({ state: 'detached' }); } if (/WEB-DONE|Stopped/.test(await lastText(pg))) return lastText(pg); await wait(100); } return 'TIMEOUT ' + await lastText(pg); };
     const got = () => seen().filter(x => 'web' in x);

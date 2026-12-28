@@ -63,7 +63,7 @@ const connectors = require('./lib/mcp').make({ getConnectors: () => readSettings
   pages: livepages, livePageOf: conn => { const id = toolOf(conn); const d = id && regCatalog().find(x => x.id === id); return (d && d.livePage) || null; } });
 // 2.76: SolidCraft is no longer part of Oakbloom (2026-12-18: CadQuery builds the parts). Its window tab (2.68) and
 // its pictures in the side panel went with it; the side panel still shows a tool's hidden page when a tool has one.
-// 2.40: the tool list (Setup → Connectors, and the model's suggest_tool card); since 2.72 only built-in tools and
+// 2.40: the tool list (Setup → Tools & programs, and the model's suggest_tool card); since 2.72 only built-in tools and
 // registry tools Oakbloom knows how to set up (see toolbox.js). OAK_TEST_TOOLS: a test catalog.
 const toolboxLib = require('./lib/toolbox');
 const toolbox = toolboxLib.make({ root: ROOT, log: t => console.log(t), findProgram: exe => (exe === 'browser' ? require('./lib/preview').browserPath() : require('./lib/mcp').findProgram(exe)),
@@ -367,7 +367,7 @@ function writeSettings(patch) {
   if (Array.isArray(patch.mtpSet)) s.mtpSet = patch.mtpSet.filter(x => typeof x === 'string').slice(-200);   // 2.60: models given draft-mtp once
   if (Array.isArray(patch.tuneSet)) s.tuneSet = patch.tuneSet.filter(x => typeof x === 'string').slice(-200);   // 2.85: models moved to MTP 3 / 65k once
   if (Array.isArray(patch.roomSet)) s.roomSet = patch.roomSet.filter(x => typeof x === 'string').slice(-200);   // 2.107.1: models given fit-target once
-  if (typeof patch.arcangel === 'boolean') s.arcangel = patch.arcangel;   // 2.170: Qwen 4 with ArcAngel (Setup → Engine)
+  if (typeof patch.arcangel === 'boolean') s.arcangel = patch.arcangel;   // 2.170: Qwen 4 with ArcAngel (Setup → Model)
   if (Array.isArray(patch.hostSet)) s.hostSet = patch.hostSet.filter(x => typeof x === 'string').slice(-200);   // 2.158: models given op-offload once
   if (typeof patch.memory === 'boolean') s.memory = patch.memory;
   if (typeof patch.chatSearch === 'boolean') s.chatSearch = patch.chatSearch;
@@ -1802,7 +1802,7 @@ async function api(req, res, url) {
     writeSettings({ folders: (readSettings().folders || []).filter(f => f.name !== name) });
     return sendJson(res, 200, { removed: name });
   }
-  // 2.24: updating from a downloaded oakbloom-<version>.zip (Setup → Engine → Oakbloom version).
+  // 2.24: updating from a downloaded oakbloom-<version>.zip (Setup → About & updates → Version).
   if (p === '/api/update' && M === 'GET') return sendJson(res, 200, { ...updater.status(), github: ghUpdate.status() });
   // 2.27: updates from the public GitHub repo (see lib/ghupdate.js).
   if (p === '/api/update/github/auto' && M === 'POST') {
@@ -1907,7 +1907,7 @@ async function api(req, res, url) {
   // efficiency mode) stops its 30-second "still here" timer but keeps the connection, so the Core no longer quits under it.
   // 2.44: hidden tool pages (ScanRuler): which are open, a live picture stream, and the user's mouse and keys.
   if (M === 'GET' && p === '/api/live') return sendJson(res, 200, { pages: livepages.list() });
-  // 2.69: the address other programs use (Setup → Connectors).
+  // 2.69: the address other programs use (Setup → Tools & programs).
   if (M === 'GET' && p === '/api/share') { const st = readSettings(); return sendJson(res, 200, { on: !!st.shareModel, url: `http://127.0.0.1:${PORT}/v1`, key: st.shareModel ? st.shareKey : '', model: st.model || '', busy: shareBusy }); }
   {
     const lm = /^\/api\/live\/([a-z0-9]+)\/(stream|input)$/i.exec(p);
@@ -1981,7 +1981,7 @@ async function api(req, res, url) {
     return sendJson(res, 200, { ok: true });
   }
   if (M === 'POST' && p === '/api/voice/warm') {
-    // Start the voice engine ahead of time (Voice & speech tab, talk mode), so the first speech comes sooner.
+    // Start the voice engine ahead of time (Setup → Voice, talk mode), so the first speech comes sooner.
     if (!(await llamaModels()).voiceInstalled) return sendJson(res, 200, { ok: false });
     const v = await engine.startVoice(); if (v.ok) voiceUsed();
     return sendJson(res, 200, { ok: v.ok });
@@ -2356,7 +2356,7 @@ async function api(req, res, url) {
     const t = terminals.get(ex[1]);
     return sendJson(res, 200, { ok: !!t && t.result(b) });
   }
-  // What was changed on this computer, and the copies made before (Setup → Workspace, and "oakbloom log").
+  // What was changed on this computer, and the copies made before (Setup → Files & folders, and "oakbloom log").
   if (p === '/api/computer' && M === 'GET') return sendJson(res, 200, { supported: computerLib.supported(), log: computer.LOG, copies: computer.COPIES, changes: fs.existsSync(computer.LOG) });
   if (p === '/api/computer/open' && M === 'POST') {
     computer.prepare();
@@ -2462,7 +2462,7 @@ async function servePreview(req, res, url) {
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; " +
             "frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
-// 2.69: "Let other programs use Oakbloom's model" (Setup → Connectors). Programs on this computer (SolidCraft's Assistant,
+// 2.69: "Let other programs use Oakbloom's model" (Setup → Tools & programs). Programs on this computer (SolidCraft's Assistant,
 // editors…) talk to Oakbloom as an OpenAI-compatible server at http://127.0.0.1:<port>/v1 with their own key, never the
 // engine's (2.66). They always get the model Oakbloom has chosen, so they never make the engine swap models under a chat.
 // The engine answers one request at a time: a chat and another program take turns.
@@ -2488,9 +2488,9 @@ const holderClosed = () => { checkHolder(); return holderMisses >= 2; };
 function sameKey(a, b) { a = String(a || ''); b = String(b || ''); if (!a || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 async function shareProxy(req, res, url) {
   const st = readSettings();
-  if (!st.shareModel || !st.shareKey) return sendJson(res, 404, { error: { message: 'Oakbloom does not share its model. Turn it on in Oakbloom: Setup → Connectors → Let other programs use Oakbloom\'s model.' } });
+  if (!st.shareModel || !st.shareKey) return sendJson(res, 404, { error: { message: 'Oakbloom does not share its model. Turn it on in Oakbloom: Setup → Tools & programs → Let other programs use Oakbloom\'s model.' } });
   const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  if (!sameKey(auth, st.shareKey)) return sendJson(res, 401, { error: { message: 'Wrong or missing key. Copy the key from Oakbloom: Setup → Connectors.' } });
+  if (!sameKey(auth, st.shareKey)) return sendJson(res, 401, { error: { message: 'Wrong or missing key. Copy the key from Oakbloom: Setup → Tools & programs.' } });
   // Pages in a browser may not use it: only programs (a browser sends Origin on such requests).
   if (req.headers.origin) return sendJson(res, 403, { error: { message: 'Not from a web page.' } });
   if (!SHARE_PATHS.has(url.pathname)) return sendJson(res, 404, { error: { message: 'Oakbloom offers /v1/models and /v1/chat/completions.' } });
@@ -2592,7 +2592,7 @@ server.listen(PORT, '127.0.0.1', () => {
       if (cur === want || (cur && head(cur) !== head(want))) return c;
       changed++; return { ...c, notes: want };
     });
-    if (changed) { writeSettings({ connectors: list }); connectors.sync(); console.log(scGone ? '[connector] SolidCraft is no longer part of Oakbloom: its connector was removed (CadQuery builds the parts)' : scanOff ? '[connector] ScanRuler is no longer built in: its connector was switched off (Setup → Connectors switches it on again)' : `[connector] steps for the model updated for ${changed} tool(s)`); }
+    if (changed) { writeSettings({ connectors: list }); connectors.sync(); console.log(scGone ? '[connector] SolidCraft is no longer part of Oakbloom: its connector was removed (CadQuery builds the parts)' : scanOff ? '[connector] ScanRuler is no longer built in: its connector was switched off (Setup → Tools & programs switches it on again)' : `[connector] steps for the model updated for ${changed} tool(s)`); }
   } catch (e) { console.log(`[connector] could not update the steps: ${e.message}`); }
   // Start the engine in the background so the first message does not wait for it.
   try { if (setup.migrateFromLlama()) console.log('[setup] model settings copied from the Llama app'); } catch (e) { console.log(`[setup] could not copy Llama settings: ${e.message}`); }
@@ -2626,7 +2626,7 @@ async function fullOnLinux() {
   }
 }
 
-// ---------- another place for the Oakbloom folder (2.162): Setup → Workspace ----------
+// ---------- another place for the Oakbloom folder (2.162): Setup → Files & folders ----------
 let homeMove = null;     // { done, total } while files are moved
 let homeNote = null;     // how the last move ended
 let homeBox = false;     // the Full workspace is being given the new folder

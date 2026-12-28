@@ -115,7 +115,7 @@ const pics = () => { try { return fs.readdirSync(path.join(dir, 'data', 'images'
     await p.click('#open-setup');
     for (const tab of await p.locator('#setup-tabs [data-tab]').evaluateAll(l => l.map(b => b.dataset.tab))) {
       await p.click(`#setup-tabs [data-tab="${tab}"]`); await p.waitForTimeout(500);
-      check(await p.locator(`#setup .card[data-tab="${tab}"]:visible`).count() > 0, `Setup, ${tab}, ${scheme}`);
+      check(await p.locator(`#setup .set[data-tab="${tab}"]:visible`).count() > 0, `Setup, ${tab}, ${scheme}`);
       await p.screenshot({ path: path.join(OUT, `setup_${tab}_${scheme}.png`) });
     }
   }

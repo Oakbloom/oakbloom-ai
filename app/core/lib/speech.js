@@ -216,7 +216,7 @@ function makeSpeech({ root, dataDir, log = () => {}, freeChatModel = async () =>
       const take = c => { out = (out + c.toString('utf8')).slice(-60000); };
       child.stdout.on('data', take); child.stderr.on('data', take);
       const end = () => { clearTimeout(timer); if (signal) signal.removeEventListener('abort', kill); procs.delete(child); };
-      child.on('error', e => { end(); reject(new Error(e.code === 'ENOENT' ? 'The speech program is missing. Download it again under "Setup" → Voice & speech.' : blockedText)); });
+      child.on('error', e => { end(); reject(new Error(e.code === 'ENOENT' ? 'The speech program is missing. Download it again under "Setup" → Voice.' : blockedText)); });
       child.on('close', code => { end(); resolve({ code, out, timedOut }); });
     });
   }
@@ -243,7 +243,7 @@ function makeSpeech({ root, dataDir, log = () => {}, freeChatModel = async () =>
   // is told from the text.
   function speak({ text, lang, voice }, signal, onProgress = () => {}) {
     return inTurn(signal, async () => {
-      if (!installed()) throw new Error(missingBytes() ? 'Chatterbox is not downloaded.' : `the speech program needs ${syslibs.packages(lacks()).join(' and ')}, which this computer does not have. Add it under "Setup" → Voice & speech.`);
+      if (!installed()) throw new Error(missingBytes() ? 'Chatterbox is not downloaded.' : `the speech program needs ${syslibs.packages(lacks()).join(' and ')}, which this computer does not have. Add it under "Setup" → Voice.`);
       if (!voices().some(v => v.id === voice)) throw new Error('That voice is gone.');
       const list = pieces(text), sample = path.join(ownDir, `${voice}.wav`);
       if (!list.length) throw new Error('there is nothing to read');

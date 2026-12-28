@@ -213,7 +213,7 @@ async function meshOf(file, python, signal) {
   if (MESH.test(file)) return { mesh: file, done() {} };
   const beside = file.replace(/\.[^.]+$/, '.stl');
   if (BUILT.test(file) && fs.existsSync(beside)) return { mesh: beside, done() {} };
-  if (!python) throw new Error('A STEP file needs CadQuery to be shown in 3D. Add it under Setup → Connectors.');
+  if (!python) throw new Error('A STEP file needs CadQuery to be shown in 3D. Add it under Setup → Tools & programs.');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oak-view-')), mesh = path.join(dir, 'part.stl'), done = () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
   const err = await new Promise(ok => execFile(python, ['-I', path.join(__dirname, '..', 'cad', 'oak_mesh.py'), file, mesh], { windowsHide: true, timeout: 300000, signal }, (e, out, text) => ok(e ? String(text || e.message).trim().split('\n').pop() : null)));
   if (err || !fs.existsSync(mesh)) { done(); throw new Error(`The STEP file could not be read${err ? ` (${err.slice(0, 160)})` : ''}.`); }

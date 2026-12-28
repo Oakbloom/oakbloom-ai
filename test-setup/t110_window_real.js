@@ -40,7 +40,7 @@ process.on('SIGINT', stop);
     fs.writeFileSync(out, `# Browser tasks, ${new Date().toISOString()}\n`);
     for (const task of require('./t110_tasks.json').filter(x => !only.length || only.includes(x.id))) {
       const s0 = Date.now(); let ended = false, chat = null, asked = [];
-      await js("document.querySelector('.new').click()"); await sleep(500);
+      await js("document.querySelector('#new').click()"); await sleep(500);
       await js(`input.value = ${JSON.stringify(task.ask)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
       for (let i = 0; i < 1200 && !ended; i++) {               // at most ten minutes
         await sleep(500);
@@ -66,7 +66,7 @@ process.on('SIGINT', stop);
   ];
   for (const [name, steps] of rounds) {
     const s0 = Date.now(), text = `Use the browser. web test ${JSON.stringify(steps)}`;
-    await js(`document.querySelector('.new').click(); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+    await js(`document.querySelector('#new').click(); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
     let said = '';
     for (let i = 0; i < 300; i++) { await sleep(200); await js("(() => { const b = [...document.querySelectorAll('.approve-card button')].filter(x => !x.disabled); (b.find(x => /for this chat/.test(x.textContent)) || b[0] || { click() {} }).click(); })()"); said = await js("([...document.querySelectorAll('.msg.ai')].pop() || {}).innerText || ''"); if (/WEB-DONE|Stopped/.test(said)) break; }
     console.log(`\n=== ${name}: ${((Date.now() - s0) / 1000).toFixed(1)} s, ${/WEB-DONE \d+/.exec(said) || 'NOT FINISHED'}`);

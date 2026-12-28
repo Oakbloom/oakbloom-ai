@@ -36,7 +36,7 @@ let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', wha
     };
     const css = (pg, sel, prop, pseudo) => pg.evaluate(([s, p, ps]) => getComputedStyle(document.querySelector(s), ps || undefined)[p], [sel, prop, pseudo]);
     let pg = await open('light', WIN_UA);
-    for (const q of ['Plan a weekend trip to Gotland', 'Explain in detail how a heat pump works']) { if (await pg.$('.new')) await pg.click('.new'); await pg.fill('#input', q); await pg.keyboard.press('Enter'); await pg.waitForTimeout(5000); }
+    for (const q of ['Plan a weekend trip to Gotland', 'Explain in detail how a heat pump works']) { if (await pg.$('#new')) await pg.click('#new'); await pg.fill('#input', q); await pg.keyboard.press('Enter'); await pg.waitForTimeout(5000); }
     await pg.close();
     for (const scheme of ['light', 'dark']) {
       pg = await open(scheme, WIN_UA);
@@ -45,7 +45,7 @@ let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', wha
       check(await pg.evaluate(() => document.documentElement.classList.contains('os-windows') && [...document.styleSheets].some(s => /windows\.css$/.test(s.href || '')) && ![...document.styleSheets].some(s => /gnome\.css$/.test(s.href || ''))), `${scheme}: Windows gets windows.css and not gnome.css`);
       check(await css(pg, '#send', 'backgroundColor') === want, `${scheme}: the send button has Windows' accent colour`);
       check(await css(pg, '#send', 'color') === (scheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)'), `${scheme}: the text on the accent is the one that reads (white on dark, black on light)`);
-      check(await css(pg, '.new', 'borderRadius') === '4px' && await css(pg, '.box', 'borderRadius') === '8px', `${scheme}: 4px controls, 8px message box`);
+      check(await css(pg, '#new', 'borderRadius') === '4px' && await css(pg, '.box', 'borderRadius') === '8px', `${scheme}: 4px controls, 8px message box`);
       await pg.click('nav .chat .name'); await pg.waitForTimeout(1200);
       check(await css(pg, '.chat.active', 'backgroundColor') !== await css(pg, 'aside', 'backgroundColor') && await css(pg, '.chat.active', 'backgroundColor', '::before') === want, `${scheme}: the selected chat has a fill and an accent bar`);
       check(/^rgb\((47, 107, 79|124, 196, 160)\)$/.test(await css(pg, '.brand .leaf', 'color')), `${scheme}: the flower stays Oakbloom green`);
@@ -54,7 +54,7 @@ let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', wha
       check(await css(pg, '.tool-item input[type=checkbox]', 'width') === '40px' && await css(pg, '.tool-item input[type=checkbox]:checked', 'backgroundColor') === want, `${scheme}: Tools has switches in the accent colour`);
       await S('tools'); await pg.keyboard.press('Escape'); await pg.mouse.click(700, 200);
       await pg.click('#open-setup'); await pg.waitForTimeout(1000);
-      check(await css(pg, '.setup-tabs button[aria-selected="true"]', 'backgroundColor', '::after') === want, `${scheme}: the chosen Setup tab has an accent line under it`);
+      check(await css(pg, '#setup-tabs [aria-selected="true"]', 'backgroundColor', '::before') === want, `${scheme}: the chosen Setup section has an accent bar`);
       await S('setup');
       await pg.click('#setup-tabs [data-tab="models"]'); await pg.locator('.m-card').first().waitFor(); await pg.waitForTimeout(500); await S('model');
       check(pg.errs.length === 0, `${scheme}: no page errors ${pg.errs.join(' | ')}`);

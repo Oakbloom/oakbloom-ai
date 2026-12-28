@@ -10,9 +10,10 @@
 <body>
   <aside id="side">
     <div class="brand"><span class="leaf"><svg class="oak-mark" viewBox="0 0 100 100" width="1em" height="1em" aria-hidden="true"><defs><mask id="oakm-brand"><rect width="100" height="100" fill="#000"/><g fill="#fff"><circle cx="50" cy="50" r="24"/><circle cx="50.00" cy="26.00" r="19"/><circle cx="72.83" cy="42.58" r="19"/><circle cx="64.11" cy="69.42" r="19"/><circle cx="35.89" cy="69.42" r="19"/><circle cx="27.17" cy="42.58" r="19"/></g><g transform="translate(50 50) rotate(0) scale(0.92)"><circle cx="0" cy="-10" r="9" fill="#000"/><circle cx="-8.5" cy="-3" r="7.5" fill="#000"/><circle cx="8.5" cy="-3" r="7.5" fill="#000"/><circle cx="0" cy="-1" r="8" fill="#000"/><path d="M-2.3 4 L2.3 4 L2.8 14.5 Q5 17.6 7.5 18.4 L-7.5 18.4 Q-5 17.6 -2.8 14.5 Z" fill="#000"/></g></mask></defs><rect width="100" height="100" fill="currentColor" mask="url(#oakm-brand)"/></svg></span> Oakbloom AI</div>
-    <button id="new" class="new" type="button">+ New chat</button>
-    <input id="search" class="search" type="search" placeholder="Search chats (Ctrl+K)" aria-label="Search chats" autocomplete="off">
-    <div class="list-head"><span>Chats</span><span><button id="new-project" type="button" class="link-btn" title="A folder for chats, with its own instructions and files">+ Project</button><button id="select-mode" type="button" class="link-btn" title="Select several chats (delete them or give them short titles)">Select</button></span></div>
+    <div id="side-chats" class="side-page">
+    <button id="new" class="nav-row" type="button"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></g></svg><span>New chat</span></button>
+    <label class="nav-row search-row" title="Search chats (Ctrl+K)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></g></svg><input id="search" class="search" type="search" placeholder="Search" aria-label="Search chats" autocomplete="off"><kbd>Ctrl K</kbd></label>
+    <div class="nav-row projects-row"><button id="projects" type="button" aria-expanded="false" aria-controls="projects-list"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></g></svg><span>Projects</span><span id="projects-n" class="g-count"></span></button><button id="new-project" type="button" class="icon" title="New project: a folder for chats, with its own instructions and files" aria-label="New project"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></g></svg></button></div>
     <nav id="chats" aria-label="Chats"></nav>
     <div id="select-bar" class="select-bar" hidden>
       <div class="sel-row">
@@ -24,6 +25,20 @@
         <button id="sel-title" type="button" class="btn-quiet small-btn" disabled title="Let the model give the selected chats short titles">Short titles</button>
         <button id="sel-del" type="button" class="btn-quiet small-btn" disabled>Delete</button>
       </div>
+    </div>
+    </div>
+    <div id="side-setup" class="side-page" hidden>
+      <button id="close-setup" type="button" class="nav-row"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5L8 12l6.5 6.5"/></g></svg><span>Back to chat</span></button>
+      <nav id="setup-tabs" class="setup-tabs" role="tablist" aria-orientation="vertical" aria-label="Setup sections">
+      <button type="button" role="tab" class="nav-row" data-tab="general"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></g></svg><span>General</span></button>
+      <button type="button" role="tab" class="nav-row" data-tab="models"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3"/></g></svg><span>Model</span></button>
+      <button type="button" role="tab" class="nav-row" data-tab="pictures"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17l5-4 3.5 2.6L16 12l4.5 4"/></g></svg><span>Pictures &amp; video</span></button>
+      <button type="button" role="tab" class="nav-row" data-tab="voice"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></g></svg><span>Voice</span></button>
+      <button type="button" role="tab" class="nav-row" data-tab="memory"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h10a1 1 0 0 1 1 1v16l-6-4.2-6 4.2v-16a1 1 0 0 1 1-1z"/></g></svg><span>Memory</span></button>
+      <button type="button" role="tab" class="nav-row" data-tab="workspace"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></g></svg><span>Files &amp; folders</span></button>
+      <button type="button" role="tab" class="nav-row" data-tab="connectors"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="8" width="17" height="11.5" rx="2"/><path d="M8.5 8V6a1.5 1.5 0 0 1 1.5-1.5h4A1.5 1.5 0 0 1 15.5 6v2M3.5 13h17M12 11.8v2.4"/></g></svg><span>Tools &amp; programs</span></button>
+      <button type="button" role="tab" class="nav-row" data-tab="about"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.8v.1"/></g></svg><span>About &amp; updates</span></button>
+      </nav>
     </div>
     <div class="foot-row"><div id="foot" class="foot"></div><button id="theme" class="theme-btn" type="button" title="Theme" aria-label="Theme"></button><button id="open-setup" class="setup-link" type="button" title="Setup">Setup</button></div>
   </aside>
@@ -41,11 +56,6 @@
     <main id="log" aria-live="polite">
       <div id="empty" class="empty">
         <div class="hello"><span class="leaf"><svg class="oak-mark" viewBox="0 0 100 100" width="1em" height="1em" aria-hidden="true"><defs><mask id="oakm-hello"><rect width="100" height="100" fill="#000"/><g fill="#fff"><circle cx="50" cy="50" r="24"/><circle cx="50.00" cy="26.00" r="19"/><circle cx="72.83" cy="42.58" r="19"/><circle cx="64.11" cy="69.42" r="19"/><circle cx="35.89" cy="69.42" r="19"/><circle cx="27.17" cy="42.58" r="19"/></g><g transform="translate(50 50) rotate(0) scale(0.92)"><circle cx="0" cy="-10" r="9" fill="#000"/><circle cx="-8.5" cy="-3" r="7.5" fill="#000"/><circle cx="8.5" cy="-3" r="7.5" fill="#000"/><circle cx="0" cy="-1" r="8" fill="#000"/><path d="M-2.3 4 L2.3 4 L2.8 14.5 Q5 17.6 7.5 18.4 L-7.5 18.4 Q-5 17.6 -2.8 14.5 Z" fill="#000"/></g></mask></defs><rect width="100" height="100" fill="currentColor" mask="url(#oakm-hello)"/></svg></span> How can I help?</div>
-        <div class="examples">
-          <button type="button" class="ex">What's in the news in Sweden today?</button>
-          <button type="button" class="ex">Explain how a heat pump works, simply</button>
-          <button type="button" class="ex">Write a Python script that renames photos by date</button>
-        </div>
       </div>
     </main>
 
@@ -107,6 +117,11 @@
       <div id="gone" class="gone" hidden>Oakbloom has stopped. Close this window and start Oakbloom again from the <span class="os-start">Start menu</span>.</div>
       <div id="hint" class="hint"><span class="wide">Shift+Enter for a new line · Ctrl+V pastes a screenshot · </span>Runs on this computer</div>
     </form>
+    <div class="examples">
+      <button type="button" class="ex">What's in the news in Sweden today?</button>
+      <button type="button" class="ex">Explain how a heat pump works, simply</button>
+      <button type="button" class="ex">Write a Python script that renames photos by date</button>
+    </div>
   </section>
 
   <section id="welcome" class="welcome" hidden aria-label="Welcome">
@@ -130,237 +145,273 @@
 
   <section id="setup" class="setup" hidden aria-label="Setup">
     <header class="setup-head">
-      <div class="title">Setup <span id="app-version" class="quiet small"></span></div>
+      <button id="setup-menu" type="button" class="menu-btn" title="Setup sections" aria-label="Show Setup sections"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <h2 id="setup-title">General</h2>
       <span id="setup-note" class="setup-note" role="status"></span>
-      <button id="close-setup" type="button" class="btn-quiet">Back to chat</button>
     </header>
-    <div class="setup-tabbar">
-      <nav id="setup-tabs" class="setup-tabs" role="tablist" aria-label="Setup sections">
-        <button type="button" role="tab" data-tab="engine">Engine</button>
-        <button type="button" role="tab" data-tab="models">Model</button>
-        <button type="button" role="tab" data-tab="pictures">Pictures &amp; video</button>
-        <button type="button" role="tab" data-tab="voice">Voice &amp; speech</button>
-        <button type="button" role="tab" data-tab="memory">Memory</button>
-        <button type="button" role="tab" data-tab="workspace">Workspace</button>
-        <button type="button" role="tab" data-tab="connectors">Connectors</button>
-        <button type="button" role="tab" data-tab="about">About</button>
-      </nav>
-    </div>
     <div class="setup-body">
       <div id="setup-job" class="card job" hidden>
         <div class="job-text" id="job-text"></div>
         <div class="bar"><div id="job-bar"></div></div>
         <div class="job-row"><span id="job-sub" class="quiet"></span><button id="job-cancel" type="button" class="btn-quiet">Cancel</button></div>
       </div>
-      <div class="card" data-tab="engine">
-        <h3>Oakbloom version</h3>
-        <p class="quiet">To update, pick a downloaded oakbloom-&lt;version&gt;.zip here, or let Oakbloom fetch it from GitHub below. Oakbloom checks the file, restarts with the new version and goes back to this one if the new one does not start. Your chats, models, memory and settings stay.</p>
-        <div id="update-info" class="kv"></div>
-        <div class="actions-row" id="update-actions"></div>
-        <input type="file" id="update-file" accept=".zip,application/zip" hidden>
-        <div id="gh-update" class="gh-update"></div>
-      </div>
-      <div class="card" data-tab="engine">
-        <h3>The engine</h3>
-        <p class="quiet" id="engine-two" hidden>Your graphics card can use either of two free engines. Chats, tools and settings are the same with both. They run hidden while Oakbloom runs.</p>
-        <div id="engine-cards" class="m-cards e-cards" hidden></div>
-        <p class="quiet" id="engine-one">Oakbloom runs models with llama.cpp, the free engine from the ggml-org team, in <span class="os-build">the official build signed by Hugging Face</span>. It runs hidden while Oakbloom runs: no extra app, no tray icon.</p>
-        <div id="engine" class="kv"></div>
-        <div class="actions-row" id="engine-actions"></div>
-        <p class="quiet small" id="ini-path"></p>
-      </div>
-      <div class="card" data-tab="engine">
+      <section class="set" data-tab="general">
+        <h3>Look</h3>
+        <div class="card rows">
+          <div class="st"><span>Theme</span><div class="seg seg-3" id="theme-pick" role="group" aria-label="Theme"><button type="button" data-theme="system">System</button><button type="button" data-theme="light">Light</button><button type="button" data-theme="dark">Dark</button></div></div>
+          <div class="st" id="win-card" hidden><span>Window background<small>What shows behind the chat list and the title bar</small></span><div class="seg seg-3" id="win-backdrop" role="group" aria-label="Window background"><button type="button" data-backdrop="mica">Mica</button><button type="button" data-backdrop="acrylic">Acrylic</button><button type="button" data-backdrop="solid">Solid</button></div></div>
+        </div>
+      </section>
+      <section class="set" data-tab="general">
+        <h3>Running</h3>
+        <div class="card rows">
+          <label class="st"><span>Keep running when the window is closed<small>Answers start faster, but the model stays in memory. Otherwise Oakbloom stops after 3 minutes.</small></span><input type="checkbox" class="switch" id="keep-running"></label>
+        </div>
+      </section>
+      <section class="set" data-tab="general" id="web-card" hidden>
+        <h3>Browser</h3>
+        <div class="card rows">
+          <div class="st"><span>Sign-ins and history<small>The browser next to the chat has its own, apart from your other browsers</small></span><button id="web-clear" type="button" class="btn-quiet">Clear</button></div>
+        </div>
+      </section>
+      <section class="set" data-tab="general" id="keys-card">
+        <h3>Keyboard</h3>
+        <div class="card rows tight">
+          <div class="st"><span>New chat</span><span class="keys"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd></span></div>
+          <div class="st"><span>Search chats</span><span class="keys"><kbd>Ctrl</kbd> <kbd>K</kbd></span></div>
+          <div class="st"><span>Attach files</span><span class="keys"><kbd>Ctrl</kbd> <kbd>U</kbd></span></div>
+          <div class="st"><span>New line in a message</span><span class="keys"><kbd>Shift</kbd> <kbd>Enter</kbd></span></div>
+          <div class="st"><span>Paste a screenshot</span><span class="keys"><kbd>Ctrl</kbd> <kbd>V</kbd></span></div>
+          <div class="st"><span>Edit your last message<small>When the message box is empty</small></span><span class="keys"><kbd>↑</kbd></span></div>
+          <div class="st"><span>Stop the answer</span><span class="keys"><kbd>Ctrl</kbd> <kbd>.</kbd></span></div>
+          <div class="st"><span>Open or leave Setup</span><span class="keys"><kbd>Ctrl</kbd> <kbd>,</kbd></span></div>
+          <div class="st"><span>This list</span><span class="keys"><kbd>Ctrl</kbd> <kbd>/</kbd></span></div>
+        </div>
+      </section>
+      <section class="set" data-tab="models">
+        <h3>Models</h3>
+        <div class="card bare">
+          <div id="hw-card" class="hw-card" hidden></div>
+          <div id="model-note" class="model-note" hidden></div>
+          <div id="picks" class="m-cards"></div>
+          <p id="unc-about" class="quiet small m-about">Uncensored is the same model, changed by someone else so that it rarely refuses.</p>
+          <div id="other-model" class="m-other" hidden></div>
+          <div id="old-models" class="old-models" hidden></div>
+        </div>
+      </section>
+      <section class="set" data-tab="models">
+        <h3>Engine</h3>
+        <div class="card">
+          <p class="quiet" id="engine-two" hidden>Your graphics card can use either of two free engines. Everything else stays the same.</p>
+          <div id="engine-cards" class="m-cards e-cards" hidden></div>
+          <p class="quiet" id="engine-one">The program that runs the models: llama.cpp from the ggml-org team, in <span class="os-build">the official build signed by Hugging Face</span>.</p>
+          <div id="engine" class="kv"></div>
+          <div class="actions-row" id="engine-actions"></div>
+          <p class="quiet small" id="ini-path"></p>
+        </div>
+      </section>
+      <section class="set" data-tab="models">
         <h3>This computer</h3>
-        <div id="hw" class="kv"></div>
-      </div>
-      <div class="card" data-tab="engine">
-        <h3>When the window is closed</h3>
-        <p class="quiet">Oakbloom stops by itself 3 minutes after its window is closed (unless an answer or a download is still running), so the graphics card is free for other things. <span class="os-again">The shortcut</span> starts it again.</p>
-        <label class="mem-on"><input type="checkbox" id="keep-running"> Keep Oakbloom running in the background instead (answers start faster, but the model stays in memory)</label>
-      </div>
-      <div class="card" data-tab="about" id="win-card" hidden>
-        <h3>Window background</h3>
-        <p class="quiet">What shows behind the chat list and the title bar. Mica is a soft tint of your desktop picture. Acrylic is see-through: the windows behind show, blurred.</p>
-        <div class="seg seg-3" id="win-backdrop" role="group" aria-label="Window background"><button type="button" data-backdrop="mica">Mica</button><button type="button" data-backdrop="acrylic">Acrylic</button><button type="button" data-backdrop="solid">Solid</button></div>
-      </div>
-      <div class="card" data-tab="about" id="web-card" hidden>
-        <h3>Browser next to the chat</h3>
-        <p class="quiet">It has its own sign-ins and cookies, apart from your other browsers. Clearing signs you out everywhere in it and empties its history.</p>
-        <div class="actions-row"><button id="web-clear" type="button" class="btn-quiet">Clear sign-ins and history</button></div>
-      </div>
-      <div class="card" data-tab="about" id="keys-card">
-        <h3>Keyboard shortcuts</h3>
-        <div class="kv keys-kv">
-          <span class="k"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd></span><span>New chat</span>
-          <span class="k"><kbd>Ctrl</kbd> <kbd>K</kbd></span><span>Search chats</span>
-          <span class="k"><kbd>Ctrl</kbd> <kbd>U</kbd></span><span>Attach files</span>
-          <span class="k"><kbd>↑</kbd></span><span>Edit your last message (when the message box is empty)</span>
-          <span class="k"><kbd>Ctrl</kbd> <kbd>.</kbd></span><span>Stop the answer</span>
-          <span class="k"><kbd>Ctrl</kbd> <kbd>,</kbd></span><span>Open or leave Setup</span>
-          <span class="k"><kbd>Ctrl</kbd> <kbd>/</kbd></span><span>This list</span>
+        <div class="card">
+          <div id="hw" class="kv"></div>
         </div>
-      </div>
-      <div class="card" data-tab="about">
-        <h3>About Oakbloom</h3>
-        <p class="quiet">Oakbloom AI is free. Its code is under the PolyForm Noncommercial licence: you may use it, read it and change it for anything that is not commercial, such as personal use, study, hobby projects, schools and charities. Selling it, building a product on it or using it in a business needs permission first.</p>
-        <div class="kv about-kv">
-          <span class="k">Licence</span><span><a href="https://polyformproject.org/licenses/noncommercial/1.0.0" target="_blank" rel="noopener noreferrer">PolyForm Noncommercial 1.0.0</a> (the LICENSE file in Oakbloom's folder)</span>
-          <span class="k">Source code</span><span><a href="https://github.com/oakbloom/oakbloom-ai" target="_blank" rel="noopener noreferrer">github.com/oakbloom/oakbloom-ai</a></span>
-          <span class="k">Other software</span><span>Listed in THIRD-PARTY.md in Oakbloom's folder, each under its own licence</span>
-        </div>
-        <p class="quiet about-tip">If Oakbloom is useful to you, you can buy me a coffee. It is entirely optional, and Oakbloom stays free either way.</p>
-        <div class="actions-row"><a class="btn-quiet about-support" href="https://ko-fi.com/oakbloom" target="_blank" rel="noopener noreferrer">Support Oakbloom ☕</a></div>
-      </div>
-      <div class="card" data-tab="models">
-        <h3>Model</h3>
-        <div id="hw-card" class="hw-card" hidden></div>
-        <div id="model-note" class="model-note" hidden></div>
-        <div id="picks" class="m-cards"></div>
-        <p id="unc-about" class="quiet small m-about">Uncensored is the same model, changed by someone else so that it rarely refuses.</p>
-        <div id="other-model" class="m-other" hidden></div>
-        <div id="old-models" class="old-models" hidden></div>
-      </div>
-      <div class="card" data-tab="models" id="mf-card">
+      </section>
+      <section class="set" data-tab="models" id="mf-card">
         <h3>Where the models are saved</h3>
-        <p class="quiet">Models are large. If this disk gets full, choose another one: chat, picture, video and voice models move there together. An internal or fast external SSD is best, since models load from it.</p>
-        <div id="mf-info" class="folder-list"></div>
-        <div id="mf-bar" class="bar" hidden><div></div></div>
-        <div class="actions-row"><button type="button" class="btn-quiet" id="mf-pick">Change folder…</button><button type="button" class="btn-quiet" id="mf-standard" hidden>Use the standard folder</button><button type="button" class="btn-quiet" id="mf-stop" hidden>Stop</button></div>
-      </div>
-      <div class="card" data-tab="models">
+        <div class="card">
+          <p class="quiet">If this disk gets full, choose another: all models move there together. A fast SSD is best.</p>
+          <div id="mf-info" class="folder-list"></div>
+          <div id="mf-bar" class="bar" hidden><div></div></div>
+          <div class="actions-row"><button type="button" class="btn-quiet" id="mf-pick">Change folder…</button><button type="button" class="btn-quiet" id="mf-standard" hidden>Use the standard folder</button><button type="button" class="btn-quiet" id="mf-stop" hidden>Stop</button></div>
+        </div>
+      </section>
+      <section class="set" data-tab="models">
         <h3>Self-test</h3>
-        <p class="quiet">Checks that the model loads, can use tools (needed for web search) and can read a long text without problems. Takes a minute or two.</p>
-        <div class="actions-row"><select id="test-model" aria-label="Model to test" hidden></select><button id="run-test" type="button" class="btn-main">Run self-test</button></div>
-        <div id="tests" class="tests"></div>
-      </div>
-      <div class="card" data-tab="workspace">
-        <h3>Where your files are saved</h3>
-        <p class="quiet">Pictures, videos, sound, documents and 3D parts made in Oakbloom are saved here. If you change the folder, the files move with it.</p>
-        <div id="home-info" class="folder-list"></div>
-        <div class="actions-row" id="home-actions"><button type="button" class="btn-quiet" id="home-pick">Change folder…</button><button type="button" class="btn-quiet" id="home-standard" hidden>Use the standard folder</button></div>
-      </div>
-      <div class="card" data-tab="workspace">
-        <h3>Coding workspace</h3>
-        <p class="quiet">A folder where the model can write and run code (Python and JavaScript) and create files. The programs it runs can only see this folder.</p>
-        <div id="lightinfo" class="kv"></div>
-        <div class="actions-row" id="light-actions"></div>
-        <details id="full-ws" class="full-ws">
-          <summary id="full-ws-title">Full workspace (advanced)</summary>
-          <p class="quiet" id="full-ws-about">A sealed Linux computer inside Windows (WSL) with a terminal, git, npm and pip, for bigger coding projects. No access to your Windows drives or programs, and no administrator rights inside. Needs virtualization and administrator permission once to set up.</p>
-          <div id="wsinfo" class="kv"></div>
-          <div class="actions-row" id="ws-actions"></div>
-        </details>
-        <div class="actions-row ws-choice" id="ws-choice" hidden></div>
-      </div>
-      <div class="card" data-tab="workspace" id="pc-card" hidden>
-        <h3>This computer</h3>
-        <p class="quiet">In a chat with Tools → This computer on, the model can install programs and drivers, change settings and find faults on this computer. What only looks runs at once. Each change is shown to you first, and your system itself asks for your password or for administrator rights. The same works in a terminal: type <code>oakbloom</code>.</p>
-        <p class="quiet small" id="pc-none">Nothing has been changed yet.</p>
-        <div class="actions-row"><button type="button" class="btn-quiet" id="pc-log">Show the changes</button><button type="button" class="btn-quiet" id="pc-copies">Show copies of changed files</button></div>
-      </div>
-      <div class="card" data-tab="workspace">
-        <h3>Your folders</h3>
-        <p class="quiet" id="folders-about">Let the model read files in folders you choose, for example Documents\Projects: it can list, search and read text, code, PDF, Word, Excel and PowerPoint files there when you ask about them. It can never change, move or delete anything in these folders, and files that usually hold passwords or keys are skipped. Everything stays on this computer.</p>
-        <div id="folder-list" class="folder-list"></div>
-        <div class="actions-row" id="folder-actions"><button type="button" class="btn-quiet" id="folder-add">Add a folder…</button></div>
-      </div>
-      <div class="card" data-tab="connectors">
-        <h3>Tools you can add</h3>
-        <p class="quiet">Search the official MCP Registry for a program or a task. Oakbloom has <b>not</b> checked these: anyone can publish there. Only tools that run on this computer from npm or PyPI are offered, and Oakbloom asks you before every action they take. A few it knows, such as Playwright and FreeCAD, it sets up for you. The model can suggest a tool in a chat, but only you can add it.</p>
-        <form class="tool-search" id="reg-form"><input id="reg-q" type="search" placeholder="Program or task, for example kicad or sqlite" aria-label="Search the MCP Registry" maxlength="60"><button class="btn-quiet" type="submit" id="reg-go">Search</button></form>
-        <div id="reg-list" class="folder-list"></div>
-        <h4>Built into Oakbloom</h4>
-        <p class="quiet small">CadQuery is the CAD program Oakbloom builds parts with: uv sets it up in a Python of its own. uv also runs the Python tools from the registry.</p>
-        <label class="mem-on" title="While Oakbloom builds a part from a scan, the chat shows a small picture of the part after each step. The pictures are for you only: the model never gets them, so they cost it nothing."><input type="checkbox" id="build-pictures"> Show a picture for each step when Oakbloom builds a part from a scan</label>
-        <div id="tool-list" class="folder-list"></div>
-        <div id="tool-set-up" hidden>
-          <h4>Set up by Oakbloom</h4>
-          <p class="quiet small">Tools Oakbloom set up for you, from the registry or from its earlier tool list. You get an Update button when a newer version is out.</p>
-          <div id="tool-added" class="folder-list"></div>
+        <div class="card">
+          <p class="quiet">Checks that the model loads, uses tools and reads a long text. Takes a minute or two.</p>
+          <div class="actions-row"><select id="test-model" aria-label="Model to test" hidden></select><button id="run-test" type="button" class="btn-main">Run self-test</button></div>
+          <div id="tests" class="tests"></div>
         </div>
-      </div>
-      <div class="card" data-tab="connectors">
-        <h3>Connectors</h3>
-        <p class="quiet">Let the model work in other programs on this computer, for example a CAD or drawing program. A connector is a program that offers tools through MCP (Model Context Protocol); Oakbloom starts it when a chat needs it. Before the model changes anything there, Oakbloom asks you in the chat (tools the program marks as only looking need no OK). You can choose to be asked before every action instead.</p>
-        <p class="quiet small">A connector runs with your rights, outside Oakbloom's workspace, so only add programs you trust. What it shows the model stays on this computer.</p>
-        <div id="conn-list" class="folder-list"></div>
-        <details id="conn-add-box" class="conn-add">
-          <summary>Add a connector</summary>
-          <div class="conn-form">
-            <label class="conn-field"><span>Name</span><input id="conn-name" class="pd-input" maxlength="40" placeholder="My program"></label>
-            <div class="conn-field"><label for="conn-cmd">Program</label><div class="conn-prog"><input id="conn-cmd" class="pd-input" maxlength="500" placeholder="The program, or the full path to it" spellcheck="false"><button type="button" class="btn-quiet" id="conn-browse">Browse…</button></div></div>
-            <label class="conn-field"><span>Arguments</span><input id="conn-args" class="pd-input" maxlength="1000" placeholder="Optional, for example mcp" spellcheck="false"></label>
-            <label class="conn-field"><span>Start in</span><input id="conn-cwd" class="pd-input" maxlength="500" placeholder="Optional. A folder the program must be started in; empty means your Parts folder" spellcheck="false"></label>
-            <label class="conn-field conn-notes-field"><span>Steps for the model</span><textarea id="conn-notes" class="pd-input" rows="3" maxlength="5000" placeholder="Optional. How the model should work with this program, step by step, in your own words."></textarea></label>
-            <label class="conn-field"><span>Ask first</span><select id="conn-ask" class="pd-input"><option value="changes" selected>Only before changes</option><option value="always">Before every action</option><option value="never">Never</option></select></label>
-          </div>
-          <div class="actions-row"><button type="button" class="btn-main" id="conn-save">Add</button><button type="button" class="btn-quiet" id="conn-cancel" hidden>Cancel</button><span id="conn-note" class="quiet small" role="status"></span></div>
-        </details>
-      </div>
-      <div class="card" data-tab="connectors">
-        <h3>Other programs</h3>
-        <label class="mem-on"><input type="checkbox" id="share-on"> Let other programs on this computer use Oakbloom's model</label>
-        <p class="quiet small">For programs with their own AI chat that can use an OpenAI-compatible server, such as a CAD program's assistant (look for OpenAI-compatible or Custom URL in its settings). They get the model Oakbloom runs and need the key below. Oakbloom has to be running: with its window closed it keeps going for 30 minutes after another program last used the model, or stops as soon as you close SolidCraft (or all the time with Keep Oakbloom running in the background, under Engine). Nothing leaves this computer. The model answers one request at a time, so a chat here waits while another program's answer is written.</p>
-        <div id="share-box" class="share-box" hidden>
-          <div class="share-row"><span class="share-k">Address</span><code id="share-url"></code><button type="button" class="btn-quiet small-btn" data-copy="share-url">Copy</button></div>
-          <div class="share-row"><span class="share-k">Model</span><code id="share-model"></code><button type="button" class="btn-quiet small-btn" data-copy="share-model">Copy</button></div>
-          <div class="share-row"><span class="share-k">Key</span><code id="share-key"></code><button type="button" class="btn-quiet small-btn" data-copy="share-key">Copy</button><button type="button" class="btn-quiet small-btn" id="share-new" title="Make a new key: programs using the old one stop working">New key</button></div>
+      </section>
+      <section class="set" data-tab="pictures">
+        <h3>Models</h3>
+        <div class="card bare">
+          <p class="quiet">Download a model once, then ask for a picture or a short video in any chat. They are made on this computer.</p>
+          <div id="pic-notes"></div>
+          <div id="pic-models" class="picks"></div>
         </div>
-      </div>
-      <div class="card" data-tab="memory">
-        <h3>Your instructions</h3>
-        <p class="quiet">How you want answers in every chat, in your own words. A project's own instructions, and what you ask for in a chat, go first.</p>
-        <textarea id="own-instr" class="pd-input" rows="4" maxlength="4000" aria-label="Your instructions" placeholder="For example: Keep answers short. Use metric units and kronor. I know Windows well, so skip the basics."></textarea>
-        <div class="actions-row"><button type="button" class="btn-main" id="own-instr-save" disabled>Save</button><span id="own-instr-note" class="quiet small" role="status"></span></div>
-      </div>
-      <div class="card" data-tab="memory">
-        <h3>Memory</h3>
-        <p class="quiet">Facts the model has saved about you, so it knows them in every new chat (your name, work, computers, how you like answers). They are kept only on this computer, in Oakbloom's data folder. The model saves a fact when you tell it one; you can also tell it "remember that…" or "forget that…".</p>
-        <label class="mem-on"><input type="checkbox" id="mem-on"> Remember things between chats</label>
-        <label class="mem-on" title="When you mention an earlier conversation, the model can search your other chats on this computer. Inside a project it only searches that project's chats."><input type="checkbox" id="chat-search"> Let the model search my earlier chats when I refer to them</label>
-        <div id="mem-list" class="mem-list"></div>
-        <div class="actions-row" id="mem-actions"></div>
-      </div>
-      <div class="card" data-tab="pictures">
-        <h3>Pictures &amp; video</h3>
-        <p class="quiet">Ask for a picture or a short video in any chat, and it is made on this computer. They are made by their own models, which you download here once. Nothing is sent to the internet.</p>
-        <div id="pic-notes"></div>
-        <div id="pic-models" class="picks"></div>
-      </div>
-      <div class="card" data-tab="pictures" id="pic-engine-card" hidden>
+      </section>
+      <section class="set" data-tab="pictures" id="pic-engine-card" hidden>
         <h3>Picture engine</h3>
-        <div id="pic-engine" class="kv"></div>
-        <div class="actions-row" id="pic-actions"></div>
-      </div>
-      <div class="card" data-tab="voice">
-        <h3>Natural voice</h3>
-        <p class="quiet">Reads answers aloud with a natural voice in Swedish and English (LFM3-Audio from Liquid AI, about 1.5 GB). In a chat you can also ask for a text as a sound file, or for a voice over a video. It runs on the processor, so the chat model keeps the graphics card. Without it, the speaker button uses <span class="os-voices">Windows' own voices</span>.</p>
-        <p class="small" id="voice-status"></p>
-        <div class="actions-row" id="voice-actions"></div>
-      </div>
-      <div class="card" data-tab="voice" id="speech-card">
-        <h3>Your own voice</h3>
-        <p class="quiet">An extra: record about 10 seconds, and sound files, voice-overs and Read aloud can use your own voice (Chatterbox from Resemble AI, license MIT). It slips on a word now and then, so the natural voice is the standard. The recording stays on this computer.</p>
-        <p class="small" id="speech-status"></p>
-        <div id="speech-voices" class="voice-list"></div>
-        <label class="mem-on" id="speech-aloud-row" hidden><input type="checkbox" id="speech-aloud"> Read answers aloud with it too (it takes longer to start)</label>
-        <div class="actions-row" id="speech-actions"></div>
-        <div id="speech-new" class="voice-new" hidden>
-          <label class="conn-field"><span>Name</span><input id="sv-name" class="pd-input" maxlength="40" placeholder="For example Anna"></label>
-          <p class="small quiet" id="sv-how">Record in a quiet room and speak as you want the voice to sound. Read this aloud, or say something of your own:</p>
-          <blockquote id="sv-text"></blockquote>
-          <div class="actions-row"><button type="button" class="btn-main" id="sv-rec">Record</button><button type="button" class="btn-quiet" id="sv-pick">Choose a sound file…</button><input type="file" id="sv-file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg" hidden><span class="small" id="sv-state" role="status"></span></div>
-          <audio id="sv-play" controls hidden></audio>
-          <label class="mem-on"><input type="checkbox" id="sv-ok"> This is my own voice, or I have the person's permission to copy it</label>
-          <div class="actions-row"><button type="button" class="btn-main" id="sv-save" disabled>Save the voice</button><button type="button" class="btn-quiet" id="sv-cancel">Cancel</button></div>
+        <div class="card">
+          <div id="pic-engine" class="kv"></div>
+          <div class="actions-row" id="pic-actions"></div>
         </div>
-      </div>
-      <div class="card" data-tab="voice">
+      </section>
+      <section class="set" data-tab="voice">
+        <h3>Natural voice</h3>
+        <div class="card">
+          <p class="quiet">Reads answers aloud in Swedish and English, and makes sound files and voice-overs when you ask in a chat (LFM3-Audio from Liquid AI, about 1.5 GB). Without it, the speaker button uses <span class="os-voices">Windows' own voices</span>.</p>
+          <p class="small" id="voice-status"></p>
+          <div class="actions-row" id="voice-actions"></div>
+        </div>
+      </section>
+      <section class="set" data-tab="voice" id="speech-card">
+        <h3>Your own voice</h3>
+        <div class="card">
+          <p class="quiet">Record about 10 seconds, and sound files, voice-overs and Read aloud can use your own voice (Chatterbox from Resemble AI, licence MIT). It slips on a word now and then. The recording stays on this computer.</p>
+          <p class="small" id="speech-status"></p>
+          <div id="speech-voices" class="voice-list"></div>
+          <label class="mem-on" id="speech-aloud-row" hidden><input type="checkbox" id="speech-aloud"> Read answers aloud with it too (it takes longer to start)</label>
+          <div class="actions-row" id="speech-actions"></div>
+          <div id="speech-new" class="voice-new" hidden>
+            <label class="conn-field"><span>Name</span><input id="sv-name" class="pd-input" maxlength="40" placeholder="For example Anna"></label>
+            <p class="small quiet" id="sv-how">Record in a quiet room and speak as you want the voice to sound. Read this aloud, or say something of your own:</p>
+            <blockquote id="sv-text"></blockquote>
+            <div class="actions-row"><button type="button" class="btn-main" id="sv-rec">Record</button><button type="button" class="btn-quiet" id="sv-pick">Choose a sound file…</button><input type="file" id="sv-file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg" hidden><span class="small" id="sv-state" role="status"></span></div>
+            <audio id="sv-play" controls hidden></audio>
+            <label class="mem-on"><input type="checkbox" id="sv-ok"> This is my own voice, or I have the person's permission to copy it</label>
+            <div class="actions-row"><button type="button" class="btn-main" id="sv-save" disabled>Save the voice</button><button type="button" class="btn-quiet" id="sv-cancel">Cancel</button></div>
+          </div>
+        </div>
+      </section>
+      <section class="set" data-tab="voice">
         <h3>Listening</h3>
-        <p class="quiet">The microphone and talk mode turn your speech into text, because the chat models here cannot hear: KB-Whisper from the Swedish National Library for Swedish, Whisper for other languages, and Silero to leave out silence. It runs on the processor, so the chat model keeps the graphics card.</p>
-        <p class="small" id="listen-status"></p>
-        <div class="actions-row" id="listen-actions"></div>
-      </div>
+        <div class="card">
+          <p class="quiet">Turns your speech into text for the microphone and talk mode: KB-Whisper from the Swedish National Library for Swedish, Whisper for other languages, and Silero to leave out silence.</p>
+          <p class="small" id="listen-status"></p>
+          <div class="actions-row" id="listen-actions"></div>
+        </div>
+      </section>
+      <section class="set" data-tab="memory">
+        <h3>Your instructions</h3>
+        <div class="card">
+          <p class="quiet">How you want answers in every chat. A project's instructions, and what you ask for in a chat, go first.</p>
+          <textarea id="own-instr" class="pd-input" rows="4" maxlength="4000" aria-label="Your instructions" placeholder="For example: Keep answers short. Use metric units and kronor. I know Windows well, so skip the basics."></textarea>
+          <div class="actions-row"><button type="button" class="btn-main" id="own-instr-save" disabled>Save</button><span id="own-instr-note" class="quiet small" role="status"></span></div>
+        </div>
+      </section>
+      <section class="set" data-tab="memory">
+        <h3>Memory</h3>
+        <div class="card">
+          <p class="quiet">Facts about you that the model knows in every chat. It saves one when you tell it, or when you say "remember that…" or "forget that…". They stay on this computer.</p>
+          <label class="st"><span>Remember things between chats</span><input type="checkbox" class="switch" id="mem-on"></label>
+          <label class="st"><span>Search my earlier chats when I refer to them<small>In a project, only that project's chats</small></span><input type="checkbox" class="switch" id="chat-search"></label>
+          <div id="mem-list" class="mem-list"></div>
+          <div class="actions-row" id="mem-actions"></div>
+        </div>
+      </section>
+      <section class="set" data-tab="workspace">
+        <h3>Where your files are saved</h3>
+        <div class="card">
+          <p class="quiet">Pictures, videos, sound, documents and 3D parts you make. If you change the folder, the files move with it.</p>
+          <div id="home-info" class="folder-list"></div>
+          <div class="actions-row" id="home-actions"><button type="button" class="btn-quiet" id="home-pick">Change folder…</button><button type="button" class="btn-quiet" id="home-standard" hidden>Use the standard folder</button></div>
+        </div>
+      </section>
+      <section class="set" data-tab="workspace">
+        <h3>Your folders</h3>
+        <div class="card">
+          <p class="quiet" id="folders-about">Folders the model may read when you ask about them, for example Documents\Projects. It can never change, move or delete anything there, and skips files that usually hold passwords or keys.</p>
+          <div id="folder-list" class="folder-list"></div>
+          <div class="actions-row" id="folder-actions"><button type="button" class="btn-quiet" id="folder-add">Add a folder…</button></div>
+        </div>
+      </section>
+      <section class="set" data-tab="workspace">
+        <h3>Coding workspace</h3>
+        <div class="card">
+          <p class="quiet">Where the model writes and runs code (Python and JavaScript). The programs it runs can only see this folder.</p>
+          <div id="lightinfo" class="kv"></div>
+          <div class="actions-row" id="light-actions"></div>
+          <details id="full-ws" class="full-ws">
+            <summary id="full-ws-title">Full workspace (advanced)</summary>
+            <p class="quiet" id="full-ws-about">A sealed Linux computer inside Windows (WSL) with a terminal, git, npm and pip, for bigger coding projects. No access to your Windows drives or programs, and no administrator rights inside. Needs virtualization and administrator permission once to set up.</p>
+            <div id="wsinfo" class="kv"></div>
+            <div class="actions-row" id="ws-actions"></div>
+          </details>
+          <div class="actions-row ws-choice" id="ws-choice" hidden></div>
+        </div>
+      </section>
+      <section class="set" data-tab="workspace" id="pc-card" hidden>
+        <h3>This computer</h3>
+        <div class="card">
+          <p class="quiet">Turn on Tools → This computer in a chat, or type <code>oakbloom</code> in a terminal, and the model can install programs, change settings and find faults here. Each change is shown to you first, and your system asks for your password when it is needed.</p>
+          <p class="quiet small" id="pc-none">Nothing has been changed yet.</p>
+          <div class="actions-row"><button type="button" class="btn-quiet" id="pc-log">Show the changes</button><button type="button" class="btn-quiet" id="pc-copies">Show copies of changed files</button></div>
+        </div>
+      </section>
+      <section class="set" data-tab="connectors">
+        <h3>Connectors</h3>
+        <div class="card">
+          <p class="quiet">Let the model work in other programs on this computer, for example a CAD program, through MCP (Model Context Protocol). Oakbloom starts a connector when a chat needs it, and asks you before it changes anything.</p>
+          <p class="quiet small">It runs with your rights, outside the workspace, so only add programs you trust.</p>
+          <div id="conn-list" class="folder-list"></div>
+          <details id="conn-add-box" class="conn-add">
+            <summary>Add a connector</summary>
+            <div class="conn-form">
+              <label class="conn-field"><span>Name</span><input id="conn-name" class="pd-input" maxlength="40" placeholder="My program"></label>
+              <div class="conn-field"><label for="conn-cmd">Program</label><div class="conn-prog"><input id="conn-cmd" class="pd-input" maxlength="500" placeholder="The program, or the full path to it" spellcheck="false"><button type="button" class="btn-quiet" id="conn-browse">Browse…</button></div></div>
+              <label class="conn-field"><span>Arguments</span><input id="conn-args" class="pd-input" maxlength="1000" placeholder="Optional, for example mcp" spellcheck="false"></label>
+              <label class="conn-field"><span>Start in</span><input id="conn-cwd" class="pd-input" maxlength="500" placeholder="Optional. A folder the program must be started in; empty means your Parts folder" spellcheck="false"></label>
+              <label class="conn-field conn-notes-field"><span>Steps for the model</span><textarea id="conn-notes" class="pd-input" rows="3" maxlength="5000" placeholder="Optional. How the model should work with this program, step by step, in your own words."></textarea></label>
+              <label class="conn-field"><span>Ask first</span><select id="conn-ask" class="pd-input"><option value="changes" selected>Only before changes</option><option value="always">Before every action</option><option value="never">Never</option></select></label>
+            </div>
+            <div class="actions-row"><button type="button" class="btn-main" id="conn-save">Add</button><button type="button" class="btn-quiet" id="conn-cancel" hidden>Cancel</button><span id="conn-note" class="quiet small" role="status"></span></div>
+          </details>
+        </div>
+      </section>
+      <section class="set" data-tab="connectors">
+        <h3>Tools you can add</h3>
+        <div class="card">
+          <p class="quiet">Search the official MCP Registry for a program or a task. Anyone can publish there and Oakbloom has <b>not</b> checked them, so it asks you before every action they take. Only tools that run on this computer are offered.</p>
+          <form class="tool-search" id="reg-form"><input id="reg-q" type="search" placeholder="Program or task, for example kicad or sqlite" aria-label="Search the MCP Registry" maxlength="60"><button class="btn-quiet" type="submit" id="reg-go">Search</button></form>
+          <div id="reg-list" class="folder-list"></div>
+          <h4>Built into Oakbloom</h4>
+          <p class="quiet small">CadQuery builds 3D parts. uv sets it up, and runs the Python tools from the registry.</p>
+          <label class="st"><span>Show a picture for each step when a part is built from a scan<small>Only for you: the model never gets them</small></span><input type="checkbox" class="switch" id="build-pictures"></label>
+          <div id="tool-list" class="folder-list"></div>
+          <div id="tool-set-up" hidden>
+            <h4>Set up by Oakbloom</h4>
+            <p class="quiet small">You get an Update button when a newer version is out.</p>
+            <div id="tool-added" class="folder-list"></div>
+          </div>
+        </div>
+      </section>
+      <section class="set" data-tab="connectors">
+        <h3>Other programs</h3>
+        <div class="card">
+          <label class="st"><span>Let other programs on this computer use Oakbloom's model<small>For programs with an AI chat that can use an OpenAI-compatible server, such as a CAD program's assistant</small></span><input type="checkbox" class="switch" id="share-on"></label>
+          <div id="share-box" class="share-box" hidden>
+            <div class="share-row"><span class="share-k">Address</span><code id="share-url"></code><button type="button" class="btn-quiet small-btn" data-copy="share-url">Copy</button></div>
+            <div class="share-row"><span class="share-k">Model</span><code id="share-model"></code><button type="button" class="btn-quiet small-btn" data-copy="share-model">Copy</button></div>
+            <div class="share-row"><span class="share-k">Key</span><code id="share-key"></code><button type="button" class="btn-quiet small-btn" data-copy="share-key">Copy</button><button type="button" class="btn-quiet small-btn" id="share-new" title="Make a new key: programs using the old one stop working">New key</button></div>
+            <p class="quiet small">Look for OpenAI-compatible or Custom URL in the program's settings. Oakbloom has to be running: with its window closed it goes on for 30 minutes after a program last used the model, or stops as soon as you close SolidCraft (or all the time, if you choose so under General). The model answers one request at a time.</p>
+          </div>
+        </div>
+      </section>
+      <section class="set" data-tab="about">
+        <h3>Version</h3>
+        <div class="card">
+          <p class="quiet">Your chats, models, memory and settings stay when you update. If a new version does not start, Oakbloom goes back to this one.</p>
+          <div id="update-info" class="kv"></div>
+          <div class="actions-row" id="update-actions"></div>
+          <input type="file" id="update-file" accept=".zip,application/zip" hidden>
+          <div id="gh-update" class="gh-update"></div>
+        </div>
+      </section>
+      <section class="set" data-tab="about">
+        <h3>About</h3>
+        <div class="card">
+          <p class="quiet">Oakbloom AI is free to use, read and change for anything that is not commercial, such as personal use, study, hobby projects, schools and charities. Using it in a business, or selling it, needs permission first.</p>
+          <div class="kv about-kv">
+            <span class="k">Licence</span><span><a href="https://polyformproject.org/licenses/noncommercial/1.0.0" target="_blank" rel="noopener noreferrer">PolyForm Noncommercial 1.0.0</a> (the LICENSE file in Oakbloom's folder)</span>
+            <span class="k">Source code</span><span><a href="https://github.com/oakbloom/oakbloom-ai" target="_blank" rel="noopener noreferrer">github.com/oakbloom/oakbloom-ai</a></span>
+            <span class="k">Other software</span><span>Listed in THIRD-PARTY.md in Oakbloom's folder, each under its own licence</span>
+          </div>
+          <p class="quiet about-tip">If Oakbloom is useful to you, you can buy me a coffee. It stays free either way.</p>
+          <div class="actions-row"><a class="btn-quiet about-support" href="https://ko-fi.com/oakbloom" target="_blank" rel="noopener noreferrer">Support Oakbloom ☕</a></div>
+        </div>
+      </section>
     </div>
   </section>
 

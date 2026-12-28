@@ -55,7 +55,7 @@ if (!LINUX) {
 }
 // 2.109: in Oakbloom's own window on Windows 11 (window.ps1) the page draws the title bar, and is see-through over
 // Windows' backdrop where it has no background of its own. The window says when the backdrop really works
-// ("mica": true); the page tells the window its theme and the background chosen in Setup → About.
+// ("mica": true); the page tells the window its theme and the background chosen in Setup → General.
 const OAKWIN = !LINUX && !!(window.chrome && window.chrome.webview);
 const tellWindow = m => { if (OAKWIN) try { window.chrome.webview.postMessage(m); } catch { /* an older WebView2 */ } };
 if (OAKWIN) {
@@ -75,7 +75,7 @@ const fromWindow = f => { if (OAKWIN) window.chrome.webview.addEventListener('me
 if (GNOMEWIN) {   // the header bar follows Oakbloom's own light or dark choice, not only the desktop's
   const root = document.documentElement, say = () => sayToWindow('theme:' + (root.dataset.theme || 'system'));
   new MutationObserver(say).observe(root, { attributes: true, attributeFilter: ['data-theme'] }); say();
-  fromWindow(d => { if (d.top) root.style.setProperty('--top', `${d.top}px`); if (d.menuButton) document.getElementById('menu').click(); });
+  fromWindow(d => { if (d.top) root.style.setProperty('--top', `${d.top}px`); if (d.menuButton) document.getElementById(document.body.classList.contains('in-setup') ? 'setup-menu' : 'menu').click(); });
   const side = () => { const r = document.getElementById('side').getBoundingClientRect(); sayToWindow(`side:${window.innerWidth > 760 ? Math.round(r.width) : 0}`); };
   window.addEventListener('resize', side); side();
 }
@@ -820,7 +820,7 @@ function refreshActions() {
 }
 
 // ---------- read aloud ----------
-// With the natural voice installed (Setup → Voice & speech), the answer is read by LFM3-Audio on this computer, a few
+// With the natural voice installed (Setup → Voice), the answer is read by LFM3-Audio on this computer, a few
 // sentences at a time: the next piece is made while the current one plays. Otherwise Windows' own voices.
 let speaking = null;
 const voiceState = { installed: false };
@@ -1146,7 +1146,7 @@ function suggestCard(sg) {
     if (newer()) return done(`${sg.name} is added. It works from your next message.`, true);
     done(`${sg.name} is added.`, true); const b = el('button', 'btn-main', `Go on with ${sg.name}`); b.type = 'button'; b.addEventListener('click', send); row.append(b);
   };
-  no.addEventListener('click', () => { if (!sg.goOn || newer()) done(`Not added. You can add ${sg.name} later in Setup → Connectors.`, false); else if (say(sg.says ? sg.says.no : 'Go on without it.')) done('Going on without it.', false); });
+  no.addEventListener('click', () => { if (!sg.goOn || newer()) done(`Not added. You can add ${sg.name} later in Setup → Tools & programs.`, false); else if (say(sg.says ? sg.says.no : 'Go on without it.')) done('Going on without it.', false); });
   add.addEventListener('click', async () => {
     no.remove();
     const here = inlineJob(add); here.set('Starting…', null);
@@ -1410,12 +1410,13 @@ async function loadChats() {
   if (q && !state.chats.length) nav.append(el('div', 'nohits', 'No chats found'));
   for (const id of [...selected]) if (!state.chats.some(c => c.id === id)) selected.delete(id);
   showProjectLabel();
+  $('projects-n').textContent = projects.length || '';
+  $('projects').setAttribute('aria-expanded', String(!!projects.length && !q && !isFolded('Projects')));
   if (q) { for (const c of state.chats) appendChat(nav, c, q); updateSelectBar(); return; }
 
-  // Projects: folders at the top; each opens to show its chats (the one holding the open chat starts open).
-  if (projects.length) {
-    nav.append(groupHeading('Projects', projects.length));
-    if (!isFolded('Projects')) for (const pr of projects) {
+  // Projects: the row above the list opens them here; each opens to show its chats (the one holding the open chat starts open).
+  if (projects.length && !isFolded('Projects')) {
+    for (const pr of projects) {
       const inside = state.chats.filter(c => c.project === pr.id);
       const key = 'proj:' + pr.id;
       const holdsCurrent = state.current && inside.some(c => c.id === state.current.id);
@@ -1524,6 +1525,7 @@ function chatMenu(anchor, row, c) {
     if (c.project) item('No project', () => move(null));
     item('+ New project…', () => { closeChatMenu(); newProjectDialog(move); });
   });
+  item('Select several…', () => { closeChatMenu(); setSelecting(true, c.id); });   // 2.202: was a button of its own above the list
   item('Export as Markdown', () => { closeChatMenu(); exportMarkdown(c.id); });
   item('Print or save as PDF', async () => { closeChatMenu(); await printChat(c.id); });
   const line = el('div', 'cm-line'); line.setAttribute('role', 'separator'); m.append(line);
@@ -1593,6 +1595,7 @@ async function createProject(name) {
   return pr;
 }
 $('new-project').addEventListener('click', () => newProjectDialog());
+$('projects').addEventListener('click', () => { if ((state.projects || []).length) { $('search').value = ''; toggleFold('Projects'); } else newProjectDialog(); });
 // 2.129: a new project is made when it is saved (or when a file is added to it), not when the window opens. Closed without
 // Save, nothing stays. `then` gets the id of the saved project.
 let projectDraft = null;
@@ -1684,10 +1687,9 @@ $('pd-file').addEventListener('change', async () => {
 });
 
 // Select: tick several chats and delete them together.
-function setSelecting(on) {
-  selecting = on; selected.clear();
-  $('select-mode').hidden = $('new-project').hidden = on;   // Done, in the bar below, ends it
-  $('select-bar').hidden = !on;
+function setSelecting(on, first) {
+  selecting = on; selected.clear(); if (on && first) selected.add(first);   // Done, in the bar below, ends it
+  $('select-bar').hidden = !on; updateSelectBar();
   loadChats();
 }
 function updateSelectBar() {
@@ -1696,7 +1698,6 @@ function updateSelectBar() {
   const del = $('sel-del'); del.disabled = !selected.size;
   del.classList.remove('confirm'); del.textContent = 'Delete';
 }
-$('select-mode').addEventListener('click', () => setSelecting(!selecting));
 // Short titles for older chats: the model names each selected chat, one after the other.
 $('sel-title').addEventListener('click', async () => {
   const ids = [...selected]; const model = $('model').value;
@@ -1801,7 +1802,7 @@ async function loadModels() {
     // 2.30.1: a new install has no engine yet; offer to install it instead of "Start".
     if (r.notInstalled) {
       foot.className = 'foot bad'; foot.textContent = 'No engine'; foot.title = 'The engine is not installed yet';
-      const b = el('button', 'start-llama', 'Install'); b.type = 'button'; b.title = 'Install the engine (Setup → Engine)';
+      const b = el('button', 'start-llama', 'Install'); b.type = 'button'; b.title = 'Install the engine (Setup → Model)';
       b.addEventListener('click', e => { e.stopPropagation(); openSetup('engine'); });
       foot.append(b);
       return;
@@ -2194,10 +2195,10 @@ function setBusy(b, background) {
 }
 $('new').addEventListener('click', () => { document.body.classList.remove('side-open'); leaveSetup(); newChat(); });
 // Narrow windows: the menu button shows the chat list over the chat; choosing a chat or clicking outside closes it.
-$('menu').addEventListener('click', e => { e.stopPropagation(); document.body.classList.toggle('side-open'); });
+for (const id of ['menu', 'setup-menu']) $(id).addEventListener('click', e => { e.stopPropagation(); document.body.classList.toggle('side-open'); });
 document.addEventListener('click', e => {
   if (!document.body.classList.contains('side-open')) return;
-  if (!e.target.closest('aside#side') || e.target.closest('.chat:not(.project) .name')) document.body.classList.remove('side-open');
+  if (!e.target.closest('aside#side') || e.target.closest('.chat:not(.project) .name, #side-setup button')) document.body.classList.remove('side-open');
 });
 $('stop').addEventListener('click', () => { if (state.current) { state.stopped = state.current.id; api(`/api/chats/${state.current.id}/stop`, { method: 'POST' }); } });
 
@@ -2406,16 +2407,16 @@ function startEdit(node) {
 let searchTimer = 0;
 $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadChats, 200); });
 $('search').addEventListener('keydown', e => { if (e.key === 'Escape') { $('search').value = ''; loadChats(); input.focus(); } });
-// 2.129: keyboard shortcuts (listed in Setup → About, which Ctrl+/ opens).
+// 2.129: keyboard shortcuts (listed in Setup → General, which Ctrl+/ opens).
 document.addEventListener('keydown', e => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
   const k = e.key.toLowerCase();
-  const go = k === 'k' && !e.shiftKey ? () => { leaveSetup(); $('search').focus(); $('search').select(); }
+  const go = k === 'k' && !e.shiftKey ? () => { leaveSetup(); if (innerWidth <= 760) document.body.classList.add('side-open'); $('search').focus(); $('search').select(); }
     : k === 'o' && e.shiftKey ? () => { document.body.classList.remove('side-open'); leaveSetup(); newChat(); }
     : k === ',' ? () => { if ($('setup').hidden) openSetup(); else closeSetup(); }
     : k === 'u' && !e.shiftKey ? () => { leaveSetup(); $('file').click(); }
     : k === '.' ? () => { if (!$('stop').hidden) $('stop').click(); }
-    : k === '/' ? () => { openSetup('about'); $('keys-card').scrollIntoView({ block: 'nearest' }); } : null;
+    : k === '/' ? () => { openSetup('general'); $('keys-card').scrollIntoView({ block: 'nearest' }); } : null;
   if (go) { e.preventDefault(); go(); }
 });
 // Arrow up in an empty message box: edit the last message.
@@ -2656,7 +2657,7 @@ async function startTalk() {
   finally { talk.asking = false; }
   talk.on = true; $('talk').classList.add('on'); $('talk').title = 'End talk mode (Esc)';
   $('talk-bar').hidden = false;
-  if (!voiceState.installed) flashHint('Tip: download the natural voice in "Setup" → Voice & speech for a much better voice.');
+  if (!voiceState.installed) flashHint('Tip: download the natural voice in "Setup" → Voice for a much better voice.');
   else if (!voiceState.running) api('/api/voice/warm', { method: 'POST' }).then(() => { voiceState.running = true; }).catch(() => {});   // ready before the first answer
   talkLoop();
 }
@@ -2828,27 +2829,29 @@ function showThemeButton() {
   const label = { system: `Theme: same as ${OS_NAME}`, light: 'Theme: light', dark: 'Theme: dark' }[theme];
   b.title = label + ' (click to change)'; b.setAttribute('aria-label', label);
 }
+function setTheme(t) { theme = t; try { localStorage.setItem('oak.theme', theme); } catch {} applyTheme(theme); showThemeButton(); showTheme(); }
+// 2.202: the same choice in Setup → General.
+function showTheme() { for (const b of $('theme-pick').children) { b.classList.toggle('on', b.dataset.theme === theme); b.setAttribute('aria-pressed', String(b.dataset.theme === theme)); } }
+$('theme-pick').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTheme(b.dataset.theme); });
 $('theme').addEventListener('click', () => {
-  theme = { system: 'light', light: 'dark', dark: 'system' }[theme] || 'system';
-  try { localStorage.setItem('oak.theme', theme); } catch {}
-  applyTheme(theme); showThemeButton();
+  setTheme({ system: 'light', light: 'dark', dark: 'system' }[theme] || 'system');
   flashHint({ system: `Theme: same as ${OS_NAME}.`, light: 'Theme: light.', dark: 'Theme: dark.' }[theme]);
 });
 showThemeButton();
 
-// 2.24: after an update, say once (per update) how it went; Setup → Engine keeps the details.
+// 2.24: after an update, say once (per update) how it went; Setup → About & updates keeps the details.
 const updateNews = (tries = 0) => getJson('/api/update').then(u => {
   // Right after an update the updater is still writing down how it went: ask again for up to 30 seconds.
   if (u.finishing && tries < 20) { setTimeout(() => updateNews(tries + 1), 1500); return; }
   const g = u.github && u.github.last;
   if (g && g.newer && !u.staged) {   // 2.27: a newer release on GitHub, said once per version
     let seenGh = ''; try { seenGh = localStorage.getItem('oak.ghSeen') || ''; } catch {}
-    if (seenGh !== g.version) { try { localStorage.setItem('oak.ghSeen', g.version); } catch {} setTimeout(() => flashHint(`Oakbloom ${g.version} is available. Setup → Engine → Download.`), 1500); }
+    if (seenGh !== g.version) { try { localStorage.setItem('oak.ghSeen', g.version); } catch {} setTimeout(() => flashHint(`Oakbloom ${g.version} is available. Setup → About & updates → Download.`), 1500); }
   }
   if (!u.last) return;
   let seen = ''; try { seen = localStorage.getItem('oak.updateSeen') || ''; } catch {}
   if (seen === u.last.at) return;
   try { localStorage.setItem('oak.updateSeen', u.last.at); } catch {}
-  setTimeout(() => flashHint(u.last.ok ? `Updated to Oakbloom ${u.last.version}.` : `${u.last.message.replace(/[^.!?]$/, '$&.')} Details: Setup → Engine.`, u.last.ok ? 8000 : 20000), 1200);   // a failure takes longer to read
+  setTimeout(() => flashHint(u.last.ok ? `Updated to Oakbloom ${u.last.version}.` : `${u.last.message.replace(/[^.!?]$/, '$&.')} Details: Setup → About & updates.`, u.last.ok ? 8000 : 20000), 1200);   // a failure takes longer to read
 }).catch(() => {});
 updateNews();

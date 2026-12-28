@@ -31,7 +31,7 @@ let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', wha
     };
     const css = (pg, sel, prop, pseudo) => pg.evaluate(([s, p, ps]) => getComputedStyle(document.querySelector(s), ps || undefined)[p], [sel, prop, pseudo]);
     let pg = await open('light', true);
-    if (await pg.$('.new')) await pg.click('.new'); await pg.fill('#input', 'Explain in detail how a heat pump works'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(5000); await pg.context().close();
+    if (await pg.$('#new')) await pg.click('#new'); await pg.fill('#input', 'Explain in detail how a heat pump works'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(5000); await pg.context().close();
     for (const scheme of ['light', 'dark']) {
       pg = await open(scheme, true);
       const S = n => OUT ? pg.screenshot({ path: path.join(OUT, `${n}_${scheme}.png`), omitBackground: true }) : null;
@@ -47,19 +47,19 @@ let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', wha
       check(await pg.evaluate(() => /^theme:(light|dark)$/.test(window.__sent[window.__sent.length - 1])), `${scheme}: changing the theme is told to the window`);
       await pg.evaluate(() => { localStorage.removeItem('oak.theme'); }); await pg.reload(); await pg.waitForTimeout(1200);
       await pg.evaluate(() => window.__fromWindow({ mica: true }));
-      await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab="about"]'); await pg.waitForTimeout(500);
-      check(await pg.locator('#win-card').isVisible() && await pg.locator('#win-backdrop button.on').innerText() === (scheme === 'light' ? 'Mica' : 'Acrylic'), `${scheme}: Setup → About offers the window background`);
+      await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab="general"]'); await pg.waitForTimeout(500);
+      check(await pg.locator('#win-card').isVisible() && await pg.locator('#win-backdrop button.on').innerText() === (scheme === 'light' ? 'Mica' : 'Acrylic'), `${scheme}: Setup → General offers the window background`);
       const sbox = await pg.locator('#setup').boundingBox(); check(sbox.y === 40, `${scheme}: Setup sits below the title strip`);
       if (scheme === 'light') {
         await pg.click('#win-backdrop [data-backdrop="acrylic"]'); await pg.waitForTimeout(400);
         check(await pg.evaluate(() => window.__sent.includes('backdrop:acrylic')) && JSON.parse(fs.readFileSync(settingsFile, 'utf8')).windowBackdrop === 'acrylic', 'choosing Acrylic tells the window and is saved');
       }
-      await S('window_about');
+      await S('window_general');
       check(pg.errs.length === 0, `${scheme}: no page errors ${pg.errs.join(' | ')}`);
       await pg.context().close();
     }
     pg = await open('light', false);   // the browser's app window: no strip, no card
-    await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab="about"]'); await pg.waitForTimeout(400);
+    await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab="general"]'); await pg.waitForTimeout(400);
     check(await pg.evaluate(() => !document.documentElement.classList.contains('oak-window')) && await pg.locator('#win-card').isHidden() && (await pg.locator('#main').boundingBox()).y === 0, 'in the browser window nothing changes');
     await pg.context().close();
   } finally { await b.close(); kids.forEach(k => k.kill()); }

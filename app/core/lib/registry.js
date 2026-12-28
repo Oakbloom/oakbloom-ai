@@ -43,7 +43,7 @@ function describe(entry, catalog = []) {
   for (const a of pkg.runtimeArguments || []) {
     if (a.type === 'positional' && a.value === '-y') continue;
     if (kind === 'uvx' && a.type === 'named' && a.name === '--python' && /^[\d.]+$/.test(String(a.value || ''))) { plan.args.unshift('--python', String(a.value)); continue; }
-    return { ...plan, ok: false, why: `It needs a setting Oakbloom can't check (${String(a.name || a.value || 'a runtime option').slice(0, 40)}); add it by hand in Setup → Connectors if you trust it.` };
+    return { ...plan, ok: false, why: `It needs a setting Oakbloom can't check (${String(a.name || a.value || 'a runtime option').slice(0, 40)}); add it by hand in Setup → Tools & programs if you trust it.` };
   }
   const pkgArgs = [];
   for (const a of pkg.packageArguments || []) {
@@ -57,7 +57,7 @@ function describe(entry, catalog = []) {
     else if (e.isRequired) plan.needs.push(e.name);
   }
   plan.pkgArgs = pkgArgs;
-  if (plan.needs.length) return { ...plan, ok: false, why: `It needs settings you fill in yourself (${plan.needs.slice(0, 3).join(', ')}); add it by hand in Setup → Connectors if you trust it.` };
+  if (plan.needs.length) return { ...plan, ok: false, why: `It needs settings you fill in yourself (${plan.needs.slice(0, 3).join(', ')}); add it by hand in Setup → Tools & programs if you trust it.` };
   return { ...plan, ok: true };
 }
 

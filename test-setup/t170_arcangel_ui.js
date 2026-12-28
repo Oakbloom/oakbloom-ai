@@ -20,7 +20,7 @@ const OUT = process.env.SHOTS, REAL = process.env.ARC_REAL, T = 'a'.repeat(64), 
   const b = await chromium.launch(), errors = [];
   try {
     await up();
-    const open = async pg => { await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab=engine]'); await pg.waitForFunction(() => document.querySelector('#hw').textContent.includes('Graphics')); };
+    const open = async pg => { await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab=models]'); await pg.waitForFunction(() => document.querySelector('#hw').textContent.includes('Graphics')); };
     const start = async scheme => { const pg = await (await b.newContext({ viewport: { width: 1100, height: 900 }, colorScheme: scheme, deviceScaleFactor: 2 })).newPage(); pg.on('pageerror', e => errors.push(e.message)); pg.setDefaultTimeout(25000); await pg.goto(`http://127.0.0.1:${core}/#k=${T}`); await pg.waitForSelector('#input'); await wait(500); return pg; };
     const both = async (pg, n) => { if (!OUT) return; fs.mkdirSync(OUT, { recursive: true }); for (const s of ['light', 'dark']) { await pg.emulateMedia({ colorScheme: s }); await pg.locator('#engine-cards').scrollIntoViewIfNeeded(); await wait(150); await pg.screenshot({ path: path.join(OUT, `${n}-${s}.png`) }); } };
     const info = pg => pg.innerText('[data-engine=arc]'), ask = async (pg, q) => { const n = await pg.locator('.msg.assistant, .turn.assistant, .assistant').count(); await pg.fill('#input', q); await pg.keyboard.press('Enter'); await pg.waitForFunction(() => !document.querySelector('#stop, .stop:not([hidden])') || true); return n; };

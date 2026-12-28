@@ -39,11 +39,13 @@ body { font-size: 14px; }
 aside { border-right: 0; }
 #main, .setup { border-left: 1px solid var(--card-line); }
 .brand { font-size: 14px; font-weight: 600; padding: 14px 16px 12px; }
-.new { margin: 0 12px 8px; padding: 6px 12px; border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); border-radius: 4px; background: var(--ctl); font-weight: 400; font-size: 14px; }
-.new:hover { background: var(--ctl-hover); border-color: var(--ctl-line); border-bottom-color: var(--ctl-line-b); }
-.search { margin: 0 12px 10px; padding: 6px 10px; border: 1px solid var(--ctl-line); border-bottom: 1px solid var(--strong-line); border-radius: 4px; background: var(--ctl); font-size: 14px; }
-.search:focus { outline: none; border-bottom: 2px solid var(--acc); padding-bottom: 5px; }
-nav { padding: 0 4px; }
+:root { --side: 4px; }
+.nav-row { border-radius: 4px; padding: 0 12px; position: relative; }
+.projects-row { padding: 0; } #projects { padding-left: 12px; } #new-project { border-radius: 4px; }
+.nav-row:hover, .nav-row:focus-within, #new-project:hover { background: var(--fill); }
+#setup-tabs [aria-selected="true"] { background: var(--fill2); }
+.setup-head { border: 0; }
+#setup-tabs [aria-selected="true"]::before { content: ""; position: absolute; left: 0; top: 10px; width: 3px; height: 16px; border-radius: 2px; background: var(--acc); }
 .chat { border-radius: 4px; margin: 2px 0; position: relative; min-height: 36px; }
 .chat:hover { background: var(--fill); }
 .chat.active { background: var(--fill2); }
@@ -54,8 +56,8 @@ nav { padding: 0 4px; }
 .setup-link:hover, .theme-btn:hover, .chat .icon:hover, .chat .icon[aria-expanded="true"] { background: var(--fill); }
 
 /* Headers */
-header, .setup-head { border-bottom: 1px solid var(--card-line); }
-header .title, .setup-head .title { font-weight: 600; }
+header { border-bottom: 1px solid var(--card-line); }
+header .title { font-weight: 600; }
 
 /* Buttons: 4px corners, light fill, a slightly darker bottom edge; the main action in the accent colour */
 .btn-quiet, .open-ws, select { border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); border-radius: 4px; background: var(--ctl); padding: 5px 12px; font-weight: 400; }
@@ -87,25 +89,19 @@ header .title, .setup-head .title { font-weight: 600; }
 .tools-menu { border: 1px solid var(--card-line); border-radius: 8px; background: var(--card); box-shadow: var(--pop-shadow); }
 .tool-item { border-radius: 4px; }
 .tool-item:hover { background: var(--fill); }
-.tool-item input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; width: 40px; height: 20px; border-radius: 10px; border: 1px solid var(--track); background: transparent; position: relative; cursor: pointer; margin: 0 0 0 auto; }
-.tool-item input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--track); transition: left .12s; }
-.tool-item input[type=checkbox]:checked { background: var(--acc); border-color: var(--acc); }
-.tool-item input[type=checkbox]:checked::after { left: 23px; background: var(--on-acc); }
+:is(.tool-item input[type=checkbox], .switch) { appearance: none; -webkit-appearance: none; flex: none; width: 40px; height: 20px; border-radius: 10px; border: 1px solid var(--track); background: transparent; position: relative; cursor: pointer; margin: 0 0 0 auto; }
+:is(.tool-item input[type=checkbox], .switch)::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--track); transition: left .12s; }
+:is(.tool-item input[type=checkbox], .switch):checked { background: var(--acc); border-color: var(--acc); }
+:is(.tool-item input[type=checkbox], .switch):checked::after { left: 23px; background: var(--on-acc); }
 .think-sec { border-top: 1px solid var(--line); }
 .seg, .m-seg { border: 1px solid var(--ctl-line); border-radius: 4px; background: var(--fill); padding: 2px; gap: 2px; }
 .seg button, .m-seg button { border-radius: 3px; font-weight: 400; color: var(--ink); }
 .seg button.on, .m-seg button.on { background: var(--ctl); color: var(--ink); border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); font-weight: 600; box-shadow: none; }
 
 /* Setup: tabs with a short accent line under the chosen one; cards with 8px corners */
-.setup-tabbar { border-bottom: 1px solid var(--card-line); }
-.setup-tabs { border: 0; background: none; border-radius: 0; padding: 0; gap: 4px; }
-.setup-tabs button { border-radius: 4px; font-weight: 400; color: var(--ink); background: none; box-shadow: none; position: relative; padding: 8px 12px 10px; }
-.setup-tabs button:hover { background: var(--fill); }
-.setup-tabs button[aria-selected="true"] { background: none; font-weight: 600; box-shadow: none; }
-.setup-tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: calc(50% - 10px); bottom: 2px; width: 20px; height: 3px; border-radius: 2px; background: var(--acc); }
 .card, .hw-bar { border: 1px solid var(--card-line); border-radius: 8px; background: var(--card); box-shadow: none; }
-.card h3 { font-size: 14px; font-weight: 600; }
 .pick, .m-card { border: 1px solid var(--card-line); border-radius: 8px; background: var(--bg); }
+.card.bare :is(.m-card, .pick) { background: var(--card); }
 .pick.rec, .m-card.on { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
 .m-bar, .bar, .inline-job .ij-bar { background: var(--fill2); }
 .m-card.on .m-bar > div, .bar > div, .inline-job .ij-bar > div { background: var(--acc); }
@@ -121,10 +117,8 @@ input[type=text], input[type=password], input[type=number], input[type=url] { bo
 .kv .good, .good-text, .inline-job.ok { color: var(--good); }
 
 /* Small things seen on a real Windows 11 PC (2.108) */
-.list-head { padding-left: 16px; padding-right: 10px; }                       /* "Chats" in line with the groups under it */
 .ex { border-radius: 4px; border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); background: var(--ctl); }
 .ex:hover { background: var(--ctl-hover); border-color: var(--ctl-line); border-bottom-color: var(--ctl-line-b); }
-.setup-body { scrollbar-gutter: stable both-edges; }                           /* cards stay put between a short and a long tab */
 .seg button:not(.on), .m-seg button:not(.on) { color: var(--quiet); }          /* the chosen one stands out, also in dark */
 :root[data-theme="dark"] .seg button.on, :root[data-theme="dark"] .m-seg button.on { background: #454545; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg button.on, :root:not([data-theme="light"]) .m-seg button.on { background: #454545; } }

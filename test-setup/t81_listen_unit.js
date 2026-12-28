@@ -64,7 +64,7 @@ const L = require('../app/core/lib/listen');
   srv.close();
 
   // Not set up: transcribe says where to set it up.
-  await assert.rejects(listen.transcribe('AAAA'), /Setup → Voice & speech/);
+  await assert.rejects(listen.transcribe('AAAA'), /Setup → Voice/);
   await listen.remove();
   assert.ok(!fs.existsSync(listen.dir), 'remove deletes the files');
 
