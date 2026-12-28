@@ -13,6 +13,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const platform = require('./lib/platform');
 const WIN = platform.WIN;
 const { WRAP, visible } = require('./lib/computer');
+const { makeText: termText } = require('./lib/termtext');
 
 const ROOT = process.env.OAK_ROOT || (WIN ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Oakbloom2') : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'oakbloom'));
 const PORT = Number(process.env.OAK_PORT) || 3090;
@@ -79,37 +80,8 @@ function output(d) {
 }
 function line(s = '') { if (!atStart) write('\n'); write(s + '\n'); }
 
-// The model's Markdown as it comes: **bold**, `code` and code blocks in colour, the rest as it is.
-function makeText() {
-  let held = '', b = false, code = false, block = false, head = false, start = true;                            // held: what may still become a sign
-  const style = () => (color ? `\x1b[0m${b || head ? '\x1b[1m' : ''}${head ? `\x1b[${GREEN}m` : ''}${code || block ? '\x1b[36m' : ''}` : '');
-  return {
-    add(t) {
-      held += safe(t); let s = '';
-      while (held) {
-        // At the start of a line: a heading without its #, and a point of a list.
-        if (start && !block && !code) {
-          if (/^ *(?:[-*+] *|#{1,6} *)?$/.test(held) && held.length < 12) break;
-          const l = /^( *)[-*+] +(?=\S)/.exec(held), h = /^#{1,6} +/.exec(held); start = false;
-          if (l) { s += `${l[1]}${color ? green('•') + style() : '•'} `; held = held.slice(l[0].length); continue; }
-          if (h) { head = true; s += style(); held = held.slice(h[0].length); continue; }
-        }
-        if (held[0] === '\n') { if (head) { head = false; s += style(); } s += '\n'; held = held.slice(1); start = true; continue; }
-        const m = /^(\*{1,2}|`{1,3})/.exec(held);
-        if (m && m[0].length === held.length && held.length < 3) break;          // maybe more of it comes
-        if (m && m[0] === '```') {
-          if (!block) { const l = /^```[\w+#.-]*\n/.exec(held); if (!l && /^```[\w+#.-]*$/.test(held)) break; if (l) held = '```' + held.slice(l[0].length); }   // the language's name is not shown
-          block = !block; held = held.slice(3); s += style(); continue;
-        }
-        if (m && m[0] === '**' && !block && !code) { b = !b; held = held.slice(2); s += style(); continue; }
-        if (m && m[0] === '`' && !block) { code = !code; held = held.slice(1); s += style(); continue; }
-        const n = Math.max(1, held.slice(1).search(/[*`\n]/) + 1 || held.length); s += held.slice(0, n); held = held.slice(n);
-      }
-      write(s);
-    },
-    end() { if ((held === '`' && code) || (held === '**' && b) || /^```/.test(held)) held = ''; write(held + (color ? '\x1b[0m' : '')); held = ''; b = code = block = head = false; start = true; },
-  };
-}
+// The model's Markdown as it comes (lib/termtext.js, 2.201).
+const makeText = () => { const t = termText({ write, columns: () => (tty ? out.columns || 80 : 0), color, green: GREEN, plain, wait: status }); return { add: s => t.add(safe(s)), end: t.end }; };
 
 // ---------- the Core ----------
 const key = () => { try { return fs.readFileSync(process.env.OAK_KEY_FILE || path.join(ROOT, 'core.key'), 'utf8').trim(); } catch { return ''; } };
@@ -280,7 +252,7 @@ function logo(size = 99) {
 }
 async function welcome(name) {
   const place = process.cwd().replace(os.homedir(), '~'), hello = `${bold(green('Oakbloom AI'))} ${dim(VERSION())}`, wide = out.columns || 80;
-  if (!tty || wide < 68 || (out.rows || 24) < 12) return line(`${hello} ${dim(`${name}, in ${place}. It asks before it changes anything. /exit leaves, /new starts again.`)}`);
+  if (!tty || wide < 68 || (out.rows || 24) < 12) { line(`${hello} ${dim(name)}`); return line(dim(wide < 66 ? 'It asks before it changes anything.\n/help for more, /exit leaves.' : 'It asks before it changes anything. /help for more, /exit leaves.')); }
   const text = [hello, `${name} ${dim('on this computer')}`, dim(place.length > wide - 16 ? `…${place.slice(17 - wide)}` : place)];
   const draw = size => logo(size).map((l, i) => `  ${l}   ${text[i]}\x1b[K\n`).join('');
   line();
@@ -527,7 +499,7 @@ async function showLog() {
   if (last) { const c = (await json('GET', '/api/chats')).filter(x => x.place === 'computer').sort((a, b) => String(b.updated).localeCompare(String(a.updated)))[0]; if (c) { chat = c.id; line(dim(`Going on with: ${safe(c.title)}`)); } else line(dim('There is no earlier chat to go on with, so this is a new one.')); }
   if (pick && !await earlier()) return;
   if (!chat) await newChat();
-  const name = ((m.label && m.label.name) || String(m.model || '').replace(/^.*\//, '').replace(/-GGUF.*|:.*/i, '')).slice(0, 60);
+  const name = ((m.label && m.label.name) || (/^unsloth\/Qwen4-/.test(m.model || '') ? 'Qwen 4' : String(m.model || '').replace(/^.*\//, '').replace(/-GGUF.*|:.*/i, ''))).slice(0, 60);
   if (keys && !only && process.stdin.isTTY) await welcome(name);
   let first = true;
   for (;;) {

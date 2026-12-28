@@ -23,7 +23,7 @@ assert.ok(!html('the file my__init__file').includes('<strong>'), 'a name keeps i
 // tables
 const t = has('| a | b |\n|---|---|\n| x \\| y | 2 |', 'x | y'); assert.equal((t.match(/<td/g) || []).length, 2);
 // code blocks
-const one = s => { const h = html(s); assert.equal((h.match(/<pre/g) || []).length, 1, h); return h; };
+const one = s => { const h = html(s).replace(/<\/?span[^>]*>/g, ''); assert.equal((h.match(/<pre/g) || []).length, 1, h); return h; };
 assert.ok(one(`${F}python title="a.py"\nprint(1)\n${F}\nafter`).includes('print(1)'));
 assert.ok(one(`${F}\`\`markdown\n${F}js\nlet a;\n${F}\n${F}\`\`\nafter`).includes(`${F}js`), 'a block in a block');
 assert.ok(one(`${F}js\nlet a = 1;\n${F}js not the end\n${F}\nafter`).includes('not the end'));
@@ -33,4 +33,15 @@ assert.ok(one(`${F}js\nstill being written`).includes('still being written'));
 assert.ok(!html(`${F}one line${F}`).includes('<pre'), 'marks around one line are no block');
 // a long unlucky line does not hold the window up
 const t0 = Date.now(); html('https://a.se/' + '('.repeat(4000) + '\n**' + '*a'.repeat(4000)); html('[a](https://a.se/' + '(b'.repeat(3000)); html('**' + 'a'.repeat(20000)); assert.ok(Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
+// 2.201: colours in code change nothing of what it says, and nothing gets out of them
+const say = h => h.replace(/<\/?span[^>]*>/g, ''), code = (lang, src) => /<pre><code>([\s\S]*)<\/code><\/pre>/.exec(html(`${F}${lang}\n${src}\n${F}`))[1];
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+for (const [lang, src, ...parts] of [
+  ['python', 'def f(x, y="a \\" # b"):\n    # it\'s "one"\n    return x * 1.5  # end', 'c-key">def<', 'c-fn">f<', 'c-str">&quot;a \\&quot; # b&quot;<', 'c-com"># it&#39;s &quot;one&quot;<', 'c-num">1.5<'],
+  ['js', 'const a = `x ${1}\n"y"`; // <img src=x onerror=alert(1)>\n/* "a\n b" */ let b = \'\';', 'c-key">const<', 'c-com">// &lt;img'],
+  ['html', '<!-- a "b" --><a href="x">t</a>', 'c-com">&lt;!--', 'c-key">a<', 'c-str">&quot;x&quot;<'],
+  ['bash', 'for f in *.txt; do echo "$f#1" ${#f}; done # all', 'c-key">for<', 'c-com"># all<'],
+  ['diff', '-a\n+b\n c', 'c-del">-a<', 'c-add">+b<'], ['unknownlang', 'if "a" 1'], ['', 'if "a" 1'], ['python', '"""never closed\n# x'], ['css', 'a { color: #fff; } /* "x */'],
+]) { const h = code(lang, src); assert.equal(say(h), esc(src), lang); for (const p of parts) assert.ok(h.includes(p), `${lang}: no ${p} in\n${h}`); assert.equal((h.match(/<span/g) || []).length, (h.match(/<\/span/g) || []).length); }
+const c0 = Date.now(); code('python', '"'.repeat(20000) + '\\'.repeat(20000)); code('js', '`'.repeat(1) + 'a\\'.repeat(20000)); code('html', '<'.repeat(30000)); assert.ok(Date.now() - c0 < 2000, 'quick on odd text');
 console.log('t179 markdown: all passed');
