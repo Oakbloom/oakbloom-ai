@@ -42,6 +42,11 @@ function looksOf(z) {
     return { id, font, parts: fonts[font] || [], fill, border, special: [9, 10, 49].includes(id) || (id >= 14 && id <= 22) || (id >= 45 && id <= 47) || (own[id] != null && /[ymdhs%@]/i.test(own[id].replace(/"[^"]*"|\\.|\[[^\]]*\]/g, ''))) };
   });
 }
+// Font(bold=True) in a program leaves out the font's name and size, and the sheet then shows another font than around it: the workbook's own.
+function wholeFonts(xml) {
+  const base = (/<fonts\b[^>]*>\s*<font>([\s\S]*?)<\/font>/.exec(xml) || [])[1] || '', name = /<name\b[^>]*\/>/.exec(base), size = /<sz\b[^>]*\/>/.exec(base); if (!name || !size) return xml;
+  return xml.replace(/<fonts\b[^>]*>[\s\S]*?<\/fonts>/, all => all.replace(/<font>([\s\S]*?)<\/font>/g, (f, x) => `<font>${x}${/<sz\b/.test(x) ? '' : size[0]}${/<name\b/.test(x) ? '' : name[0]}</font>`));
+}
 // Nothing in this look that its neighbour's does not have: none at all, or the program copied the bold and forgot the colour.
 const lessThan = (a, b) => !a || !b || ((!a.font || a.font === b.font || (a.parts.length && a.parts.every(x => b.parts.includes(x)))) && !a.fill && !a.border && (!a.id || a.id === b.id));
 const same = (a, b) => b && (a.formula != null && b.formula != null ? a.formula === b.formula : a.value === b.value);
@@ -91,6 +96,7 @@ function finish(buf, origins = []) {
       return body == null ? `<c${a}/>` : `<c${a}>${body}</c>`;
     }));
   });
+  const styles = book.zip.text('xl/styles.xml') || '', whole = wholeFonts(styles); if (whole !== styles) swap.set('xl/styles.xml', whole);
   const note = [valuesNote(found, 'Mend that in the file.'), styled ? `New cells beside the user's got the same look as their neighbours (${styled}).` : ''].filter(Boolean).join(' ');
   return swap.size || note ? { buffer: swap.size ? zip(book.zip.names.map(n => [n, swap.get(n) || book.zip.bytes(n)])) : null, note } : null;
 }

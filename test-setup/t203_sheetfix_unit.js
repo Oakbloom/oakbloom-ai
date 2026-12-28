@@ -18,8 +18,9 @@ const top = old[0].replace(/ s="1"/g, ' s="4"'), part = S.finish(book([top + '<c
 assert(px.includes('<c r="D1" s="4" t="s">') && px.includes('<c r="D2" s="5"><f>B2*168</f><v>6720</v></c>'), px);
 for (const [look, want] of [[6, 4], [7, 7]]) assert(xml((S.finish(book([top + `<c r="D1" s="${look}" t="s"><v>5</v></c>`, old[1] + '<c r="D2"><f>B2*2</f><v/></c>', old[2]]), [book([top, ...old.slice(1)])])).buffer).includes(`<c r="D1" s="${want}" t="s">`), 'Font(bold=True) is less than the heading, a red one is not');
 const plain = S.finish(book(made), []); assert(xml(plain.buffer).includes('<c r="D1" t="s"><v>5</v></c>') && !/look/.test(plain.note), 'a file of its own keeps its own look');
-assert.strictEqual(S.finish(got.buffer, [mine]), null, 'done once'); assert.strictEqual(S.finish(mine, [mine]), null);
-const bad = S.finish(book([old[0], old[1] + '<c r="D2"><f>A2*2</f><v></v></c>']), []); assert(bad.buffer === null && /Excel will show an error: D2, A2 is text, not a number\. Mend that in the file\./.test(bad.note));
+assert.strictEqual(S.finish(got.buffer, [mine]), null, 'done once'); assert(!S.finish(mine, [mine]).note);
+const st = unzip(got.buffer).text('xl/styles.xml'); assert(st.includes('<font><b val="1"/><sz val="11"/><name val="Calibri"/></font>') && st.includes('<font><name val="Calibri"/><b val="1"/><sz val="11"/></font>'), 'only bold: the name and size of the workbook');
+const bad = S.finish(book([old[0], old[1] + '<c r="D2"><f>A2*2</f><v></v></c>']), []); assert(/Excel will show an error: D2, A2 is text, not a number\. Mend that in the file\./.test(bad.note));
 assert.strictEqual(S.finish(book(made, [['_xmlsignatures/sig1.xml', '<x/>']]), [mine]), null, 'a signed file is not touched'); assert.throws(() => S.finish(Buffer.from('not a workbook, only text')));
 
 const T = L('longtable').short, day = (n, f = i => i * 1.5) => 'date,shop,amount\n' + Array.from({ length: n }, (_, i) => `2026-01-${i + 1},North,${f(i + 1)}`).join('\n') + '\n';
