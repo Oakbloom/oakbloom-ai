@@ -160,8 +160,33 @@ function looksOnce([name, ...a], at) {
   n = n === 'sc.exe' || n === 'where.exe' ? n : n.replace(/\.exe$/, '');
   return Object.prototype.hasOwnProperty.call(PROG, n) && PROG[n] && PROG[n](a) ? at : null;
 }
+// 2.203: a sum with dates ("how many days until…"): every piece must be one of these, so no other command, file or .NET call fits in.
+// A word alone would be a command's name: the only ones are Get-Date, New-TimeSpan, Select-Object and Write-Output with their own switches.
+const SUM = [/\s+|;/y, /'[^'\u2018-\u201b\r\n]*'/y, /\d+(?:\.\d+)?(?![\w.])/y, /\$(?!(?:env|function|variable|global|script|using|private|local)\b)[A-Za-z]\w*(?![\w:?])/iy, /\$(?=\()/y, /[()=,]/y, /[*/%+-](?![A-Za-z])/y,
+  /(?:Get-Date|New-TimeSpan|Write-Output|Select-Object)(?![\w:.\\/-])/iy, /-(?:Date|Format|Year|Month|Day|Hour|Minute|Second|Start|End|Days|Hours|Minutes|ExpandProperty)(?![\w-])/iy, /\|(?=\s*Select-Object\s+-ExpandProperty\s+(?:Days|TotalDays|TotalHours|DayOfWeek|Date)\s*(?:$|[;\n]))/iy, /(?<=-ExpandProperty\s+)(?:Days|TotalDays|TotalHours|DayOfWeek|Date)\b/iy,
+  /\[(?:datetime|timespan|int|double|math|string)\]/iy, /::(?:Parse|ParseExact|Today|Now|Round|Floor|Ceiling|Abs|DaysInMonth|IsLeapYear|new)\b/iy, /\.(?:Days|TotalDays|Hours|TotalHours|Minutes|TotalMinutes|Date|DayOfWeek|DayOfYear|Year|Month|Day|Hour|Minute|AddDays|AddHours|AddMinutes|AddMonths|AddYears|Subtract|ToString|value__)\b/iy];
+function onlySums(command) {
+  const s = String(command || ''); if (s.length > 2000 || !/Get-Date|\[datetime\]/i.test(s)) return false;
+  const walk = t => {
+    for (let i = 0; i < t.length;) {
+      if (t[i] === '"') {                                                                          // "… $($x.Days) …"
+        let j = i + 1;
+        for (; t[j] !== '"'; j++) {
+          if (j >= t.length || /[`\r\n\u201c-\u201e]/.test(t[j])) return false; if (t[j] !== '$') continue;
+          if (t[j + 1] !== '(') { const m = /^\$[A-Za-z]\w*(?![\w:?])/.exec(t.slice(j)); if (!m) return false; j += m[0].length - 1; continue; }
+          const m = /^\$\(((?:[^()"`]|\((?:[^()"`]|\([^()"`]*\))*\))*)\)/.exec(t.slice(j)); if (!m || !walk(m[1])) return false; j += m[0].length - 1;
+        }
+        i = j + 1; if (/[\w$'"]/.test(t[i] || '')) return false; continue;
+      }
+      const hit = SUM.find(re => { re.lastIndex = i; return re.test(t); }); if (!hit) return false; i = hit.lastIndex;
+    }
+    return true;
+  };
+  return walk(s);
+}
 // Does this command only look? cwd: the folder it runs in.
 function onlyLooks(command, cwd = os.homedir()) {
+  if (onlySums(command)) return true;
   const cmds = split(command);
   if (!cmds || !cmds.length || /^[\\/]{2}/.test(cwd)) return false;
   let at = cwd;
