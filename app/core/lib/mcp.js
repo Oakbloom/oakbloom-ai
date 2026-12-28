@@ -17,7 +17,12 @@ const CALL_MS = 5 * 60 * 1000;    // one tool call
 // away at 300 s, just before it was done; a changed size builds the whole part again. The user can always press Stop.
 const CAD_MS = 20 * 60 * 1000;
 const isCadQuery = conn => /(^|[\\/])oak_cq\.py(?=$|["\s])/i.test([].concat((conn && conn.args) || []).join(' '));
-const callMs = conn => (isCadQuery(conn) ? CAD_MS : CALL_MS);
+const callMs = conn => (isCadQuery(conn) ? (Number(process.env.OAK_CAD_MS) || CAD_MS) : CALL_MS);
+// 2.202: Oakbloom's own CadQuery program does one step at a time and cannot be interrupted in one. After a time limit
+// or Stop the step went on in the background and the next step waited behind it (a 20 minute build that was given up
+// could hold the next one for as long again). If the given-up step has not answered this long after, the program is
+// ended; it starts again with the next step. Only Oakbloom's own program: another connector may hold the user's work.
+const LATE_MS = Number(process.env.OAK_CAD_LATE_MS) || 3000;
 // 2.47: what one connector's tools may take of every request, as text. Measured on a test PC: two CAD connectors sent
 // about 15,800 tokens of tool text in every request, half of a 32k model's memory, and most of it was the descriptions of
 // arguments. The model now gets each tool in short form (name, what it does, argument names and types); the full text is
@@ -100,6 +105,12 @@ function childEnv(extra) {
 function client(conn, log) {
   let proc = null, buf = '', nextId = 1, ready = null, tools = [], info = null, err = '';
   const waiting = new Map();
+  const late = new Map();   // steps given up (time limit, Stop) that the program has not answered yet
+  const gaveUp = id => {
+    if (!isCadQuery(conn) || !proc) return;
+    const me = proc;
+    late.set(id, setTimeout(() => { late.delete(id); if (proc === me) { log(`[connector] ${conn.name}: a step that was given up is still running: the program is ended and starts again with the next step`); stop(true); } }, LATE_MS));
+  };
   const failAll = e => { for (const w of waiting.values()) { clearTimeout(w.timer); w.reject(e); } waiting.clear(); };
 
   function send(msg) { if (proc && proc.stdin.writable) proc.stdin.write(JSON.stringify(msg) + '\n'); }
@@ -107,8 +118,8 @@ function client(conn, log) {
     return new Promise((resolve, reject) => {
       if (!proc) return reject(new Error('the connector is not running'));
       const id = nextId++;
-      const timer = setTimeout(() => { waiting.delete(id); send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'timeout' } }); reject(new Error(`no answer within ${Math.round(ms / 1000)} s`)); }, ms);
-      const onAbort = () => { if (!waiting.has(id)) return; clearTimeout(timer); waiting.delete(id); send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'stopped by the user' } }); reject(new Error('stopped')); };
+      const timer = setTimeout(() => { waiting.delete(id); send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'timeout' } }); gaveUp(id); reject(new Error(`no answer within ${Math.round(ms / 1000)} s`)); }, ms);
+      const onAbort = () => { if (!waiting.has(id)) return; clearTimeout(timer); waiting.delete(id); send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'stopped by the user' } }); gaveUp(id); reject(new Error('stopped')); };
       if (signal) { if (signal.aborted) { clearTimeout(timer); return reject(new Error('stopped')); } signal.addEventListener('abort', onAbort, { once: true }); }
       waiting.set(id, { resolve: v => { if (signal) signal.removeEventListener('abort', onAbort); resolve(v); }, reject: e => { if (signal) signal.removeEventListener('abort', onAbort); reject(e); }, timer });
       send({ jsonrpc: '2.0', id, method, params });
@@ -116,6 +127,7 @@ function client(conn, log) {
   }
   function onLine(line) {
     let m; try { m = JSON.parse(line); } catch { return; }   // a program that prints other text to stdout: skipped
+    if (m.id != null && late.has(m.id)) { clearTimeout(late.get(m.id)); late.delete(m.id); return; }
     if (m.id != null && waiting.has(m.id) && (m.result !== undefined || m.error)) {
       const w = waiting.get(m.id); waiting.delete(m.id); clearTimeout(w.timer);
       if (m.error) w.reject(new Error(m.error.message || 'the connector reported an error')); else w.resolve(m.result);
@@ -185,6 +197,7 @@ function client(conn, log) {
   // until it is gone, so Windows lets go of its files.
   function stop(hard = false) {
     const p = proc; proc = null; ready = null; buf = '';
+    for (const t of late.values()) clearTimeout(t); late.clear();
     failAll(new Error('the connector was stopped'));
     if (!p) return Promise.resolve();
     const gone = p.exitCode != null || p.signalCode != null ? Promise.resolve() : new Promise(ok => p.once('exit', ok));

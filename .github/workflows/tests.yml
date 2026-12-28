@@ -189,6 +189,8 @@ jobs:
           node test-setup/t193_arc_flats_unit.js
           node test-setup/t196_small_slope_unit.js
           node test-setup/t203_slit_unit.js
+          node test-setup/t204_cad_stop_unit.js
+          python3 -B test-setup/t204_speed_test.py
           node test-setup/t169_side_walls_unit.js
           node test-setup/t100_cadquery_offer_unit.js
           node test-setup/t100_sizes_unit.js

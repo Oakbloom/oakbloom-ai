@@ -7112,9 +7112,17 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
                     mk['patch'] = patches(mk, log)
                 except Exception as e:
                     log(f'surface patches not looked for ({str(e)[:80]})')
+            # 2.202: the try with sloping flat faces as planes found no such face: recipe and body would be the ones
+            # already made and are not looked at, so they are not made again (half of the step's time on a bracket)
+            if _FACETS_NOW[0] and 'nofacetbuild' not in os.environ.get('OAK_OFF', '') and isinstance(mk.get('patch'), dict) \
+                    and not any(isinstance(sd, dict) and sd.get('facet') is not None for sd in (mk['patch'].get('surf') or [])):
+                return mk, {'err': 'no sloping flat faces'}, None, 0.0
             r = recipe(mk, log)
             body = None
-            if not r.get('err'):
+            # (nor the body, when the recipe kept none of them)
+            same = _FACETS_NOW[0] and 'nofacetbuild' not in os.environ.get('OAK_OFF', '') and not any(
+                sd and sd.get('facet') is not None for sd in (r.get('tsurf') or []) + (r.get('bsurf') or []))
+            if not r.get('err') and not same:
                 try:
                     body = solid_from(r, log)
                 except Exception as e:
@@ -7340,7 +7348,10 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
             _script_turn(design, Dturn)
         except Exception as e:                               # the part is still built
             log(f'design not saved ({e})')
-        if info.get('design') and 'featurelist' not in os.environ.get('OAK_OFF', ''):
+        # 2.202: not for a build of more than 400 faces, as for the build from the sides. Such a levels build is a part
+        # that is not made of flat levels (a bracket with free-form arms: 998 faces, 67 % within 0.3 mm); its list took
+        # 220 of the step's 650 seconds, was refused, and the build itself lost to the one from the sides.
+        if info.get('design') and 'featurelist' not in os.environ.get('OAK_OFF', '') and (int(info.get('faces') or 0) <= 400 or 'listcap' in os.environ.get('OAK_OFF', '')):
             # 2.125: the same part as a CAD program's own features (sketches, extrudes, drafts, fillets, holes), checked
             # against the STEP by building it again from the list
             try:

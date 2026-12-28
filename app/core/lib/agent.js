@@ -1008,12 +1008,28 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   // The parts Oakbloom builds are already in the part's own axes (round 297: turned once more, they lay on their side).
   const partShot = (stl, text) => shot(() => { const p3 = require('./parts3d'); return p3.render([{ tri: p3.readMesh(stl), color: [110, 150, 205] }], { size: 640 }); }, text);
   const pct = sc => (sc ? `${Math.round(sc.w05)}\u00a0% of the scan within 0.5\u00a0mm` : 'not compared');
+  // 2.202: one clock and one status line for the whole of Oakbloom's own build. The line is sent again every 30 s, so
+  // its minutes move in every step (the longest ones, flat levels and the pieces, stood still for up to 20 minutes and
+  // the job looked dead), and the minutes no longer start again at 0 when the pieces follow another build.
+  let jobT0 = 0, jobLine = null, jobNote = '';
+  const sayStage = () => emit({ type: 'status', text: `Oakbloom is building the part: ${jobLine}${jobNote} (${Math.round((Date.now() - jobT0) / 60000)} min so far)…` });
+  const stage = t => { jobLine = t; sayStage(); };
   const buildPieces = async scan => {
     const data = require('./parts3d').sketchesOf(scan), call = cadCall();
     if (!data || !call) return null;
+    jobT0 = Date.now(); jobLine = null; jobNote = '';
+    const jobTick = setInterval(() => { if (jobLine && !signal.aborted) sayStage(); }, +process.env.OAK_STAGE_MS || 30000);
     // 2.70: the build can take over 5 minutes (round 269: 5-6.5 on the race bracket); the engine would put the model to
     // sleep and the next call would load it and read the whole chat again (65-82 s). Keep it awake while building.
-    const awake = llama.keepAwake && !OFF.has('awake') ? setInterval(() => llama.keepAwake(model), 90000) : null;
+    // 2.202: not when the PC's memory is nearly full. The build runs on the processor and needs memory of its own; a
+    // model held awake beside it (about 18 GB on a 32 GB laptop) left 1.5 GB free and a 5 minute step took over 20.
+    // The engine then puts the model to sleep after its usual idle time and loads it again for the answer.
+    let toldTight = false;
+    const awake = llama.keepAwake && !OFF.has('awake') ? setInterval(() => {
+      const os = require('node:os');
+      if (!OFF.has('awaketight') && BP.memoryTight(os.freemem(), os.totalmem())) { if (!toldTight) { toldTight = true; console.log(`[best] ${String(chatId).slice(0, 8)}: memory is nearly full (${Math.round(os.freemem() / 2 ** 20)} MB free): the model is not kept awake during the build`); } return; }
+      llama.keepAwake(model);
+    }, 90000) : null;
     try {
       try { await call('design.use', { design: null }); } catch {}   // a new build: the part of an earlier one is no longer the one in work
       const b = await buildBest(scan, data, call);
@@ -1024,7 +1040,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       inWork = b && (b.method === 'levels' || b.method === 'skin') && b.design ? b.design : undefined;
       try { await call('design.use', { design: inWork || null }); } catch {}
       return b;
-    } finally { if (awake) clearInterval(awake); }
+    } finally { if (awake) clearInterval(awake); clearInterval(jobTick); jobLine = null; }
   };
   // 2.84: two ways to build, and the closer one stays. Pieces from the sketches (above all for prismatic, machined
   // parts; editable, named sizes) and the skin (oak_skin.py: the scan's whole top and whole bottom as one smooth surface
@@ -1043,7 +1059,6 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     let scExe = null; try { scExe = connectors && connectors.program ? connectors.program(/^solidcraft-cli$/i) : null; } catch {}
     const withSc = scExe ? { solidcraft: scExe } : {};
     const ask = async (c, q) => { try { const r = await call(c, q); return BP.failed(r) ? { err: String(r && r.text).replace(/\s+/g, ' ').slice(0, 160) } : BP.readJson(r); } catch (e) { return { err: e.message }; } };
-    const t0 = Date.now(), stage = t => emit({ type: 'status', text: `Oakbloom is building the part: ${t} (${Math.round((Date.now() - t0) / 60000)} min so far)…` });
     stage('looking at what kind of part it is');
     const pick = await ask('scan.pick', { scan, ...(frame ? { frame } : {}) });
     if (!pick || pick.err) { console.log(`[skin] ${id}: no picker (${pick ? pick.err : 'no answer'}); pieces only`); return buildPiecesNow(scan, data, call); }
@@ -1055,8 +1070,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       // each hole from the side is a cut through the two big surfaces (10-20 s): the line is sent again so its minutes move (round 286)
       const line = 'a smooth skin over the scan' + (pick.side_holes ? `, with ${pick.side_holes === 1 ? 'a hole' : pick.side_holes + ' holes'} from the side` : '');
       stage(line);
-      const tick = setInterval(() => stage(line), 30000);
-      let info; try { info = await ask('scan.skin', { scan, step, stl, design, ...(frame ? { frame } : {}) }); } finally { clearInterval(tick); }
+      const info = await ask('scan.skin', { scan, step, stl, design, ...(frame ? { frame } : {}) });
       if (!info || info.err || !info.valid) { console.log(`[skin] ${id}: not built (${info ? info.err || 'not one valid solid' : 'no answer'})`); return null; }
       stage('comparing the skin with the scan');
       // compared here without the chat's memory of earlier compares: this is Oakbloom choosing between its own two builds
@@ -1085,17 +1099,21 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       let c = null, score = null; try { c = p3.compare(stl, scan); score = c.score ? { ...c.score, scan, model: stl } : null; if (score) c.score = score; } catch {}
       // 2.99: built along one direction but not close (openings from the side that are not round stay filled): from
       // its sides as well, and the closer one stays under the same file names.
+      let shownFirst = false;
       if (score && !info.sides && BP.sidesWorthTrying(score, info) && !signal.aborted && !offs.includes('sides') && !offs.includes('sides2')) {
+        shownFirst = true;
         const fs = require('fs'), alt = k => BP.nameFor(dir, scan, 'sides', k), files = [[alt('step'), step], [alt('stl'), stl], [alt('py'), design]];
+        // 2.202: the first version is shown and named while the second is built (it lay in the Parts folder with no word)
+        partShot(stl, `A first version: flat levels and walls, as real faces (${info.faces} faces): ${pct(score)}`);
+        jobNote = firstNote(score, step);
         stage('the part from its three sides as well');
-        const tick2 = setInterval(() => stage('the part from its three sides as well'), 30000);
-        let s3; try { s3 = await ask('scan.sides', { scan, step: alt('step'), stl: alt('stl'), design: alt('py'), ...withSc, ...(frame ? { frame } : {}) }); } finally { clearInterval(tick2); }
+        const s3 = await ask('scan.sides', { scan, step: alt('step'), stl: alt('stl'), design: alt('py'), ...withSc, ...(frame ? { frame } : {}) });
         let c3 = null, sc3 = null;
         if (s3 && !s3.err && s3.valid) { try { c3 = p3.compare(alt('stl'), scan); sc3 = c3.score ? { ...c3.score, scan, model: stl } : null; } catch {} }
         const win = BP.sidesBetter(sc3, score, s3 && info ? { sides: s3.faces, levels: info.faces, patch: info.simple_area < 99.5 && s3.simple_area >= 99.5, slopes: info.slopes || 0 } : null);
         console.log(`[levels] ${id}: along one direction ${Math.round(score.w05)}/${Math.round(score.b05 || 0)} % within 0.5 mm (scan to part / part to scan), ${info.faces} faces; from its sides ${sc3 ? `${Math.round(sc3.w05)}/${Math.round(sc3.b05 || 0)} %, ${s3.faces} faces` : `not built (${s3 ? s3.err || 'not one valid solid' : 'no answer'})`}: ${win ? 'the sides build stays' : 'the levels build stays'}`);
+        jobNote = '';
         if (win) {
-          partShot(stl, `Flat levels and walls, as real faces (${info.faces} faces): ${pct(score)}`);
           try {
             for (const [from, to] of files) { if (to === design) { const a = path.basename(from, '.py'), b2 = path.basename(to, '.py'); fs.writeFileSync(to, fs.readFileSync(from, 'utf8').split(a).join(b2)); fs.unlinkSync(from); } else fs.renameSync(from, to); }
             // 2.134: the sides build's feature list takes the place of the levels build's
@@ -1110,10 +1128,12 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       // replaced is removed.
       const flist = design.replace(/\.py$/, '-features.json');
       if (!info.features || info.features.file !== flist) { try { require('fs').unlinkSync(flist); } catch {} }
-      partShot(stl, `${info.sides ? 'The part from its sides' : 'Flat levels and walls'}, as real faces (${Number(info.faces).toLocaleString('en-GB')} faces): ${pct(score)}`);
+      if (!shownFirst || info.sides) partShot(stl, `${info.sides ? 'The part from its sides' : 'Flat levels and walls'}, as real faces (${Number(info.faces).toLocaleString('en-GB')} faces): ${pct(score)}`);
       console.log(`[levels] ${id}: built in ${info.seconds} s, ${info.levels.join('+')} levels, ${info.regions} regions, ${info.faces} faces, ${(info.round_holes || []).length} round holes, ${(info.side_holes || []).length} from the side, ${(info.rounds || []).reduce((n, r) => n + r.edges, 0)} rounded edges${(info.drafts || []).length ? `, draft ${info.drafts.map(d => d.deg + '° on ' + d.walls).join(', ')}` : ''}; ${score ? `${Math.round(score.w03)}/${Math.round(score.w05)} % of the scan within 0.3/0.5 mm` : 'no compare'}`);
       return score ? { ran: 0, failed: [], edges: 0, slabs: 0, step, stl, compare: c, score, design: info.design || null, names: info.names || [], program: cadName(), method: 'levels', levels: info } : null;
     };
+    // for the user's status line only: no model text
+    function firstNote(sc, file) { return sc ? `; first version ready: ${Math.round(sc.w05)} % within 0.5 mm, ${path.basename(file)}` : ''; }
     const drop = b => { for (const x of b ? [b.step, b.stl, b.design, b.design && b.method === 'skin' && b.design.replace(/\.py$/, '.npz'), b.levels && b.levels.features && b.levels.features.file] : []) { try { if (x) require('fs').unlinkSync(x); } catch {} } };
     const L = await levels();
     if (L && BP.levelsDone(L.score)) {
@@ -1121,7 +1141,9 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       appFiles.add(L.step); if (L.design) appFiles.add(L.design); if (L.levels && L.levels.features) appFiles.add(L.levels.features.file);
       return L;
     }
+    if (L) jobNote = firstNote(L.score, L.step);
     const other = await buildOther();
+    jobNote = '';
     if (!L) return other;
     const kind = other && other.method === 'skin' ? 'skin' : 'pieces';
     let faces = null;
@@ -1163,7 +1185,6 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   };
   const buildPiecesNow = async (scan, data, call) => {
     // 2.81: say which stage the build is at (a cast cover took 13 minutes with nothing new on screen)
-    const t0 = Date.now(), stage = t => emit({ type: 'status', text: `Oakbloom is building the part: ${t} (${Math.round((Date.now() - t0) / 60000)} min so far)…` });
     let cmds = BP.commands(data, { named: !String(process.env.OAK_OFF || '').split(',').includes('named') });
     stage(`${cmds.filter(c => c.command === 'solid.extrude').length} pieces and cuts`);
     await call('file.new', {});

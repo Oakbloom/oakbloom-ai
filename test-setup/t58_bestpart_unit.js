@@ -71,7 +71,7 @@ const plateW = w => extrude(rect(-w, -20, w, 20, 1), [circ(0, 0, 4, 32, true)], 
 stl(scan, plateWith(5)); fs.copyFileSync(scan, good); stl(bad, plateW(24)); stl(worse, plateW(18)); fs.copyFileSync(worse, path.join(D, 'worse2.stl'));   // about 75 % and 57 % within 0.3 mm
 const worse2 = path.join(D, 'worse2.stl'), parts = p3.tools(p => p);
 
-let edgeFile = null, rounded = false, fakeBuilds = null;
+let edgeFile = null, rounded = false, fakeBuilds = null, slowMs = 0;
 async function job(script, { approval = false, choice = 'once', chat = 'x', before = false, pics = null } = {}) {
   const stored = [], events = [], cad = [], reqs = []; let id = 0;
   const store = { messages: () => stored, addMessage: (c, role, content, d) => { stored.push({ id: ++id, role, content, data: d || {} }); return id; }, getChat: () => null };
@@ -88,7 +88,7 @@ async function job(script, { approval = false, choice = 'once', chat = 'x', befo
     // 2.99: Oakbloom's own builds, faked: a picker answer, then scan.levels / scan.sides that write the files they name
     if (fakeBuilds && args.id === 'scan.pick') return { ok: true, text: JSON.stringify({ share: [0.5, 0.5, 0.5], first: 'pieces' }), summary: 'done' };
     if (fakeBuilds && (args.id === 'scan.levels' || args.id === 'scan.sides')) {
-      const k = args.id.slice(5); fs.copyFileSync(fakeBuilds[k], p.stl); fs.writeFileSync(p.step, 'ISO-10303-21; ' + k);
+      const k = args.id.slice(5); if (slowMs) await new Promise(ok => setTimeout(ok, slowMs)); fs.copyFileSync(fakeBuilds[k], p.stl); fs.writeFileSync(p.step, 'ISO-10303-21; ' + k);
       fs.writeFileSync(p.design, `# ${path.basename(p.design, '.py')}: made by ${k}\n`);
       return { ok: true, text: JSON.stringify({ valid: true, faces: k === 'sides' ? 23 : 9, volume: 1000, levels: [2, 1], regions: 3, seconds: 1, design: p.design, names: ['top_1'], round_holes: [], ...(k === 'sides' ? { sides: 3 } : {}) }), summary: 'done' };
     }
@@ -282,6 +282,23 @@ const cmp = model => ['compare_to_scan', { model, scan }];
   fakeBuilds = { levels: near, sides: worse2 };
   r = await job([[['part_sketches', { path: scan }]], 'Done.'], { chat: 'sd3' });
   assert(r.cad.some(c => c.id === 'scan.sides') && !fs.existsSync(sdn('step')) && !fs.existsSync(sdn('py')), 'a sides build that is no closer is removed again');
+  // 2.202: the status line is sent again while a long step runs (it stood still for up to 20 minutes), in every step,
+  // and once a first version exists the line says so and names its file while the next one is built.
+  process.env.OAK_STAGE_MS = '40'; slowMs = 250;
+  fakeBuilds = { levels: near, sides: good };
+  r = await job([[['part_sketches', { path: scan }]], 'Done.'], { chat: 'sd4' });
+  let st = r.events.filter(e => e.type === 'status' && /building the part/.test(e.text)).map(e => e.text);
+  assert(st.filter(t => /flat levels, walls and holes/.test(t)).length >= 3, 'the levels step is said again while it runs: ' + st.join(' | '));
+  const st2 = st.filter(t => /three sides as well/.test(t));
+  assert(st2.length >= 3 && st2.every(t => /; first version ready: \d+ % within 0\.5 mm, scan-plate-levels\.step \(\d+ min so far\)/.test(t)), 'the first version is named while the second is built: ' + st2.join(' | '));
+  fakeBuilds = { levels: near, sides: worse2 };
+  r = await job([[['part_sketches', { path: scan }]], 'Done.'], { chat: 'sd5' });
+  st = r.events.filter(e => e.type === 'status' && /pieces and cuts/.test(e.text)).map(e => e.text);
+  assert(st.length && st.every(t => /first version ready/.test(t)), 'the pieces that follow a first version say so: ' + st.join(' | '));
+  const n0 = r.events.length; await new Promise(ok => setTimeout(ok, 150));
+  assert.strictEqual(r.events.length, n0, 'nothing is said after the build has ended');
+  delete process.env.OAK_STAGE_MS; slowMs = 0;
+  assert(BP.memoryTight(1.5 * 2 ** 30, 32 * 2 ** 30) && BP.memoryTight(1.9 * 2 ** 30, 16 * 2 ** 30) && !BP.memoryTight(6 * 2 ** 30, 32 * 2 ** 30) && BP.memoryTight(4 * 2 ** 30, 64 * 2 ** 30) && !BP.memoryTight(NaN, 0), 'memory nearly full: under 8 % and at least under 2 GB');
   fakeBuilds = null;
   // 2.97: a picture for each step of Oakbloom's own build, for the user only.
   let pics = { saved: [], on: true };
