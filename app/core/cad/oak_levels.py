@@ -11886,6 +11886,15 @@ def lip_room(body, P, Np, per, log=lambda s: None):
         if abs(e - c0) < 0.75:
             continue
         e2 = e + 0.5 * s                                     # (half a millimetre on into the opening: a box that ends on the wall leaves a skin)
+        # the scan must show nothing standing in that room (a channel behind a thin outer wall: its far wall stands
+        # between this one and the part's own, and the cut would take the outer wall away with it)
+        if 'roomclear' not in os.environ.get('OAK_OFF', ''):
+            g_ = min(0.3, 0.25 * abs(e - c0))
+            w_ = (P[:, u] > lo[u] + 0.3) & (P[:, u] < hi[u] - 0.3) & (P[:, v] > lo[v] + 0.3) & (P[:, v] < hi[v] - 0.3) \
+                & ((P[:, j] - c0) * s > g_) & ((e - P[:, j]) * s > g_)
+            if int(w_.sum()) * per > 0.15 * (hi[u] - lo[u]) * (hi[v] - lo[v]):
+                log(f"a wall hidden inside the part along {'xyz'[j]}: the scan shows {int(w_.sum()) * per:.0f} mm2 of surface in the room in front of it, so no room is cut there")
+                continue
         lo[j], hi[j] = min(c0, e2), max(c0, e2)
         cuts.append((j, s, lo, hi))
     kept, first = [], body
