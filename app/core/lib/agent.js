@@ -1073,7 +1073,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         let s3; try { s3 = await ask('scan.sides', { scan, step: alt('step'), stl: alt('stl'), design: alt('py'), ...withSc, ...(frame ? { frame } : {}) }); } finally { clearInterval(tick2); }
         let c3 = null, sc3 = null;
         if (s3 && !s3.err && s3.valid) { try { c3 = p3.compare(alt('stl'), scan); sc3 = c3.score ? { ...c3.score, scan, model: stl } : null; } catch {} }
-        const win = BP.sidesBetter(sc3, score, s3 && info ? { sides: s3.faces, levels: info.faces, patch: info.simple_area < 99.5 && s3.simple_area >= 99.5 } : null);
+        const win = BP.sidesBetter(sc3, score, s3 && info ? { sides: s3.faces, levels: info.faces, patch: info.simple_area < 99.5 && s3.simple_area >= 99.5, slopes: info.slopes || 0 } : null);
         console.log(`[levels] ${id}: along one direction ${Math.round(score.w05)}/${Math.round(score.b05 || 0)} % within 0.5 mm (scan to part / part to scan), ${info.faces} faces; from its sides ${sc3 ? `${Math.round(sc3.w05)}/${Math.round(sc3.b05 || 0)} %, ${s3.faces} faces` : `not built (${s3 ? s3.err || 'not one valid solid' : 'no answer'})`}: ${win ? 'the sides build stays' : 'the levels build stays'}`);
         if (win) {
           partShot(stl, `Flat levels and walls, as real faces (${info.faces} faces): ${pct(score)}`);
