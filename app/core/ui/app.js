@@ -541,6 +541,13 @@ function previewCard(spec, title, opts = {}) {
     if (!r.opened && r.error) flashHint(r.error);
   });
   if (spec.file) btn('Show in folder', `Show ${nameOf(spec.file)} in ${whereOf(spec.file)}`, b => openWorkspace(b, null, spec.file));
+  // 2.203: a page or drawing that is only in the answer can be kept as a file too.
+  if (!spec.file && opts.save) btn('Save', 'Save it as a file in your Downloads folder', b => {
+    const text = spec.html || spec.svg, called = /<title[^>]*>([^<]{1,200})<\/title>/i.exec(text);
+    const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type: page ? 'text/html' : 'image/svg+xml' }));
+    a.download = `${safeFileName(called ? called[1] : title)}.${page ? 'html' : 'svg'}`; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000); flashButton(b, 'Saved');
+  });
   if (opts.extra) btns.append(opts.extra);
   card.reload = load;
   load();
@@ -557,7 +564,7 @@ function showBlockPreviews(node) {
     fold.addEventListener('click', () => { const open = code.classList.toggle('unfolded'); fold.textContent = open ? 'Hide code' : 'Show code'; });
     code.classList.add('folded');
     code.querySelector('.code-bar').insertBefore(fold, code.querySelector('.code-bar .copy'));
-    code.before(previewCard(svg ? { svg: text } : { html: text }, svg ? 'Drawing' : 'Page'));
+    code.before(previewCard(svg ? { svg: text } : { html: text }, svg ? 'Drawing' : 'Page', { save: true }));
   }
 }
 

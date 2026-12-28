@@ -38,6 +38,28 @@ function png(w, h, colour) {
 // A red circle, a blue square and a green triangle on white: what a model that sees must be able to say.
 put('shapes.png', png(600, 300, (x, y) => { const X = x * 600, Y = y * 300; if (Math.hypot(X - 110, Y - 150) < 70) return [210, 40, 40]; if (Math.abs(X - 300) < 65 && Math.abs(Y - 150) < 65) return [40, 70, 200]; if (Y > 80 && Y < 220 && Math.abs(X - 490) < (Y - 80) / 2) return [40, 150, 70]; return [255, 255, 255]; }));
 
+// A scan: an L-shaped bracket, 60 x 40 x 35 mm of 6 mm sheet, two 6.5 mm holes in the foot and one 10 mm hole in the back, with edges as
+// soft as a scanner sees them. The surface of a distance field (surface nets), so it is closed.
+const scan = (size, step, far) => {
+  const n = size.map(v => Math.ceil(v / step) + 4), id = (i, j, k) => (i * n[1] + j) * n[2] + k, at = i => (i - 2.37) * step, d = new Float32Array(n[0] * n[1] * n[2]), point = new Map(), faces = [];
+  for (let i = 0; i < n[0]; i++) for (let j = 0; j < n[1]; j++) for (let k = 0; k < n[2]; k++) d[id(i, j, k)] = far(at(i), at(j), at(k));
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(c => [c & 1, c >> 1 & 1, c >> 2]), edges = corners.flatMap((p, x) => [1, 2, 4].filter(b => !(x & b)).map(b => [x, x | b]));
+  for (let i = 0; i < n[0] - 1; i++) for (let j = 0; j < n[1] - 1; j++) for (let k = 0; k < n[2] - 1; k++) {
+    const v = corners.map(c => d[id(i + c[0], j + c[1], k + c[2])]), sum = [0, 0, 0]; let count = 0;
+    for (const [x, y] of edges) if (v[x] < 0 !== v[y] < 0) { const t = v[x] / (v[x] - v[y]); count++; for (let q = 0; q < 3; q++) sum[q] += corners[x][q] + t * (corners[y][q] - corners[x][q]); }
+    if (count) point.set(id(i, j, k), [i, j, k].map((c, q) => at(c + sum[q] / count)));
+  }
+  for (let i = 1; i < n[0] - 1; i++) for (let j = 1; j < n[1] - 1; j++) for (let k = 1; k < n[2] - 1; k++) for (let q = 0; q < 3; q++) {
+    const to = [i, j, k]; to[q]++; const a = d[id(i, j, k)] < 0, b = d[id(...to)] < 0; if (a === b) continue;
+    const [u, w] = [(q + 1) % 3, (q + 2) % 3], ring = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => { const c = [i, j, k]; c[u] -= x; c[w] -= y; return point.get(id(...c)); }); if (!a) ring.reverse();
+    faces.push([ring[0], ring[1], ring[2]], [ring[0], ring[2], ring[3]]);
+  }
+  const out = Buffer.alloc(84 + 50 * faces.length); out.writeUInt32LE(faces.length, 80);
+  faces.forEach((f, x) => f.flat().forEach((v, y) => out.writeFloatLE(v, 84 + 50 * x + 12 + 4 * y))); return out;
+};
+const slab = (v, a, b) => Math.max(a - v, v - b), hole = (x, y, r) => r - Math.hypot(x, y);
+put('Parts/bracket.stl', scan([60, 40, 35], 0.6, (x, y, z) => Math.max(slab(x, 0, 60), slab(y, 0, 40), slab(z, 0, 35), Math.min(z - 6, y - 6), z < 15 ? Math.max(hole(x - 12, y - 25, 3.25), hole(x - 48, y - 25, 3.25)) : hole(x - 30, z - 22, 5))));
+
 // A folder that needs tidying, and a script that does not work (the folder's name has a space, and nothing is quoted).
 put('Downloads/setup-old.iso', Buffer.alloc(6 * 1024 * 1024)); put('Downloads/movie.mkv', Buffer.alloc(24 * 1024 * 1024)); put('Downloads/notes.txt', 'Router: the manual is in Documents/Manuals\n'); put('Downloads/report (1).pdf', fs.readFileSync(path.join(at, 'contract.pdf'))); put('Downloads/report.pdf', fs.readFileSync(path.join(at, 'contract.pdf')));
 put('Documents/Manuals/router-ax3000.txt', 'AX3000 router\nTo reset it, hold the button on the back for 10 seconds until the light turns orange.\nThe settings page is at http://192.168.50.1\n');

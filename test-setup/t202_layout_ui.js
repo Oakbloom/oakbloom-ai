@@ -28,6 +28,10 @@ const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML
     await pg.evaluate(() => flashHint('A note')); assert(await seen('#hint'), 'a note shows under the box'); await pg.evaluate(() => clearHint());
     await say('hello there'); let m = await box('.box'); assert(m.y + m.height > 700 && !await seen('.examples') && await seen('#hint'), 'the box is at the bottom of a chat'); await shot('chat');
     await pg.click('#new'); assert(await mid(), 'and in the middle again'); await say('what is the capital of France?');
+    // 2.203: a page that is only in the answer runs there and can be saved as a file with the page's own title
+    await pg.evaluate(() => { const d = document.createElement('div'); d.id = 'made'; d.innerHTML = '<div class="code"><div class="code-bar"><span>html</span><button class="copy">Copy</button></div><pre></pre></div>'; d.querySelector('pre').textContent = '<!DOCTYPE html>\n<html><head><title>Countdown: 2027 / Oak</title></head><body><script>document.write("Days left: " + 7)</script></body></html>'; document.querySelector('.msg.ai').append(d); showBlockPreviews(d); });
+    await pg.frameLocator('#made iframe').getByText('Days left: 7').waitFor(); const [got] = await Promise.all([pg.waitForEvent('download'), pg.click('#made .pv-btn:text-is("Save")')]);
+    assert.strictEqual(got.suggestedFilename(), 'Countdown 2027 Oak.html'); assert(fs.readFileSync(await got.path(), 'utf8').startsWith('<!DOCTYPE html>\n<html>')); await shot('page'); await pg.evaluate(() => document.getElementById('made').remove());
     // projects: + makes one, the row opens and folds them
     if (look === 'linux') { await pg.click('#projects'); assert(await seen('#proj-dialog'), 'without projects the row makes the first one'); await pg.fill('#pd-name', 'Shed'); await pg.click('#pd-save'); await pg.locator('.chat.project').waitFor(); }
     else { await pg.click('#projects'); await pg.locator('.chat.project').waitFor(); }

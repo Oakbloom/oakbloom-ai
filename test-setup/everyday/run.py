@@ -86,6 +86,7 @@ def attach(names):
         b = open(os.path.join(HOME, n), "rb").read()
         if n.endswith(".png"): out["images"].append("data:image/png;base64," + base64.b64encode(b).decode())
         elif re.search(r"\.(pdf|docx|xlsx|pptx)$", n): out["files"].append({"name": n, "text": api("POST", "/api/extract", {"name": n, "data": base64.b64encode(b).decode()})["text"]})
+        elif n.endswith(".stl"): r = api("POST", "/api/cadfile", {"name": os.path.basename(n), "data": base64.b64encode(b).decode()}); out["files"].append({"name": r["name"], "text": r["text"]})
         else: out["files"].append({"name": n, "text": b.decode()})
     return out
 def window_say(c, text, files, end, extra={}):

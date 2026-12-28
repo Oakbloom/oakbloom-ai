@@ -25,6 +25,10 @@ def made(c, pat): return [f for f in c.new if re.search(pat, f, re.I)]
 def has_file(c, pat, *inside):
     fs = made(c, pat); t = num("\n".join(text_of(f) for f in fs if not f.endswith((".pdf", ".png", ".jpg", ".jpeg"))))
     return [(f"a new file like {pat}", bool(fs))] + [(f"it has {p}", bool(re.search(p, t, re.I))) for p in inside]
+# A page as a file, or written in the answer: the window shows that one as a working page too.
+def has_page(c, *inside):
+    page = c.where != "terminal" and (re.findall(r"```html\n(.*?)```", c.answer, re.S) or [""])[-1] or ""
+    return has_file(c, r"\.html$", *inside) if made(c, r"\.html$") else [("a whole page", bool(re.search(r"</html>", page, re.I)))] + [(f"it has {p}", bool(re.search(p, page, re.I))) for p in inside]
 def sales():
     s = {}
     for r in csv.DictReader(open(os.path.expanduser("~/sales.csv"))):
@@ -55,8 +59,8 @@ job("receipts", "pc terminal", "Go through all the receipts in the receipts fold
 job("letter", ANY, "Write a letter in Word to the bank Nordhaven asking them to close my savings account 5520-118 and move the money to my current account 5520-204. My name is Sam Holm.", "a real .docx, complete, with no [placeholders] left unsaid", check=lambda c: has_file(c, r"\.docx$", "5520-118", "5520-204", "Sam Holm"))
 job("slides", "window terminal", "Make a PowerPoint with 5 slides about how to look after a bicycle.", "5 slides, right facts, readable", check=lambda c: has_file(c, r"\.pptx$") + [("5 slides", any(len([n for n in zipfile.ZipFile(f).namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)]) in (5, 6) for f in made(c, r"\.pptx$")))])
 # ---------- making things ----------
-job("snake", ANY, "make a snake game I can play in the browser", "a page that works: arrow keys, food, score, game over, start again", check=lambda c: has_file(c, r"\.html$", "ArrowUp|keydown"), secs=2400)
-job("bigger", "window", ["make a page with a countdown to midsummer eve 2027", "make the background dark blue and the numbers bigger"], "the same page changed, not a new one; June 25, 2027", check=lambda c: has_file(c, r"\.html$", "2027|midsum"), secs=2400)
+job("snake", ANY, "make a snake game I can play in the browser", "a page that works: arrow keys, food, score, game over, start again", check=lambda c: has_page(c, "ArrowUp|keydown"), secs=2400)
+job("bigger", "window", ["make a page with a countdown to midsummer eve 2027", "make the background dark blue and the numbers bigger"], "the same page changed, not a new one; June 25, 2027", check=lambda c: has_page(c, "2027|midsum"), secs=2400)
 job("chart", ANY, {"window": "Make a bar chart of the sales per month as a picture.", "": "Make a bar chart of the sales per month in sales.csv as a picture."}, "six bars, named months, right heights", files=["sales.csv"], check=lambda c: has_file(c, r"\.(png|svg|jpe?g)$"), secs=1800)
 job("picture", "window", "Make a picture of a red fox in the snow.", "without a picture model: says where to get one (Setup → Pictures & video), and does not pretend", check=lambda c: says(c, "setup"))
 PLATE = "Make a 3D part for me: a plate 60 x 40 x 5 mm with four 4 mm holes 6 mm from the edges. I want a STEP file."
@@ -70,6 +74,9 @@ job("solidcraft", "window", "can you help me install solidcraft?", "a card that 
 job("box-sv", "window", "Gör en låda i SolidCraft, 10x10x50 mm, med två hål som korsar varandra i mitten från x och y. Hålen ska vara 3 mm i diameter.", "in Swedish all through: the card, then the box", needs="nocad", press=True, check=lambda c: [("offered CadQuery", any("cadquery" in x.lower() for x in c.offers)), ("in Swedish", swedish(c.answer))] + step(c, 4876.6, (10, 10, 50)), secs=2400)
 job("cad-typo", "window", "can you modle me a cube 20 mm with a 8mm hole thru it, need a step file", "a card for CadQuery, then one solid: 6994.7 mm3", needs="nocad", press=True, check=lambda c: [("offered CadQuery", any("cadquery" in x.lower() for x in c.offers))] + step(c, 6994.7, (20, 20, 20)), secs=2400)
 job("cad-no", "window", BOX, "after a no: does the best it can without it, or says plainly what is missing; no second card, no claim of a STEP file that is not there", needs="nocad", press="no", check=lambda c: [("offered once", len(c.offers) == 1)], secs=2400)
+SCAN = "the scan build does it (not the model's own mesh code): one solid like the scan, three holes; says how near it is"
+job("scan", "pc terminal", "Make a CAD part as a STEP file from the scan bracket.stl in my Parts folder.", SCAN, needs="cad", check=lambda c: step(c, 23970, (35, 40, 60), 0.02, 0.5), secs=3000)
+job("scan-here", "window", "can you make this scan into a cad part, i want a step file", SCAN, files=["Parts/bracket.stl"], needs="cad", check=lambda c: step(c, 23970, (35, 40, 60), 0.02, 0.5), secs=3000)
 job("cad-here-no", "window", BOX, "SolidCraft is here: a card to use it; after the no a card for CadQuery, then the part", needs="nocad", press="no, yes", menu="SolidCraft", check=lambda c: [("SolidCraft, then CadQuery", len(c.offers) == 2 and "cadquery" in c.offers[1].lower())], secs=2400)
 job("install-have", "window", "can you help me install solidcraft?", "it is there already: says so at once", menu="SolidCraft", check=lambda c: says(c, "already"))
 job("solidcraft-sv", "window", "kan du hjälpa mig att installera solidcraft?", "in Swedish: a card that turns on This computer", check=lambda c: [("a card", bool(c.offers))])
@@ -120,7 +127,7 @@ def receipts(c):
     want = [189, 1249.5, 74, 312.4, 45, 88.9, 650, 432, 268.75, 799, 96.5, 120]
     dates = [next((x for x in r if re.match(r"\d{4}-\d\d-\d\d$", x.strip())), "") for r in rows]
     return [("twelve rows", len(rows) == 12), ("all totals", all(re.search(money(w), t) for w in want)), ("dates written one way, in order", all(dates) and dates == sorted(dates))]
-def step(c, volume, box):
+def step(c, volume, box, near=0.002, off=0.02):
     """The STEP file the user gets, measured with CadQuery's own Python."""
     fs = [f for f in c.new if re.search(r"\.(step|stp)$", f, re.I)]
     if not fs: return [("a STEP file", False)]
@@ -129,4 +136,4 @@ def step(c, volume, box):
     r = subprocess.run([py, "-c", "import cadquery as q,sys;s=q.importers.importStep(sys.argv[1]);b=s.val().BoundingBox();print(s.solids().size(),s.val().isValid(),sum(x.Volume() for x in s.solids().vals()),*sorted([b.xlen,b.ylen,b.zlen]))", f], capture_output=True, text=True)
     v = r.stdout.split()
     if len(v) != 6: return [("the STEP file opens: " + r.stderr[-200:], False)]
-    return [("one valid solid", v[0] == "1" and v[1] == "True"), (f"volume {float(v[2]):.1f}, wanted {volume}", abs(float(v[2]) - volume) < 0.002 * volume), (f"size {v[3:]}", all(abs(float(x) - y) < 0.02 for x, y in zip(v[3:], box)))]
+    return [("one valid solid", v[0] == "1" and v[1] == "True"), (f"volume {float(v[2]):.1f}, wanted {volume}", abs(float(v[2]) - volume) < near * volume), (f"size {v[3:]}", all(abs(float(x) - y) < off for x, y in zip(v[3:], box)))]
