@@ -37,6 +37,7 @@ class Session:
         self.d = Design()
         self.params = {}    # name -> expression (units taken off)
         self.steps = []     # [(command, params)] that worked, to build again after a change and to write the script
+        self.missed = set() # which of them did nothing when they were made (Oakbloom's own builds)
         self.asked_new = False
         self.clean = None   # 2.93: the script of a part Oakbloom built itself (levels, sides, skin), when that is the part in work
 
@@ -187,6 +188,7 @@ class Session:
                     raise CadError(f'no named value {k}')
             return self.change(ch)
         # modelling commands
+        d.missed = False
         if cmd == 'sketch.create':
             name = p.get('name')
             if not isinstance(name, str) or not name:
@@ -243,8 +245,11 @@ class Session:
         else:
             raise CadError(f'unknown command {cmd!r}. Commands: ' + ', '.join(COMMANDS))
         if record:
+            if d.missed:
+                self.missed.add(len(self.steps))
             self.steps.append((cmd, p))
-        return {'ok': True, 'bodies': len(d.bodies)}
+        notes, d.notes = d.notes, []
+        return {'ok': True, 'bodies': len(d.bodies), **({'note': '; '.join(notes)} if notes else {})}
 
     # ---- 2.93: a part Oakbloom built itself (a script with named sizes on top): its sizes through the same commands ----
     MARK = '# ---- sizes ---'
@@ -374,13 +379,18 @@ class Session:
                 self.num_param(k)
         except Exception as e:
             self.params = old; raise CadError(str(e))
-        steps, params = self.steps, dict(self.params)
-        self.d, self.params, self.steps = Design(), {}, []
-        for c, p in steps:
+        steps, params, missed = self.steps, dict(self.params), self.missed
+        self.d, self.params, self.steps, self.missed = Design(), {}, [], set()
+        for i, (c, p) in enumerate(steps):
             if c == 'parameters.add':
                 self.params[p['name']] = params[p['name']]; self.steps.append((c, p)); continue
             try:
+                self.d.missed = False
                 self.run(c, p)
+                if self.d.missed:                            # 2.200: a hole that a changed size leaves outside the part
+                    self.missed.add(i)
+                    if i not in missed:
+                        errors.append(f'{c} {p.get("name") or p.get("sketch") or ""}: with these sizes this step does nothing, it misses the part')
             except Exception as e:
                 errors.append(f'{c}: {e}')
         first = {p['name']: strip_units(p.get('expression', p.get('value', ''))) for c, p in steps if c == 'parameters.add'}
@@ -487,6 +497,7 @@ S = Session()
 
 def call_tool(name, a):
     a = a or {}
+    S.d.strict = not a.get('own')          # 2.200, own: a step of Oakbloom's own build, where a cut may well find nothing left to cut
     if name == 'call_command':
         cmd, prm = a.get('id') or a.get('command'), a.get('params') or {}
         if cmd not in COMMANDS and isinstance(prm, dict) and prm.get('command') in COMMANDS:   # {id: anything, params: {command, params}}: meant as that command
@@ -495,11 +506,13 @@ def call_tool(name, a):
     if name == 'batch':
         out = []
         for i, c in enumerate(a.get('commands') or []):
+            S.d.strict = True              # a file.new in the batch makes another design
             try:
                 out.append({'command': c.get('command'), 'result': S.run(c.get('command') or c.get('id'), c.get('params') or {})})
             except CadError as e:
                 raise CadError(f'step {i + 1} ({c.get("command")}) failed: {e}. Steps before it were done.')
-        return {'done': len(out), 'results': out} if S.clean else {'done': len(out)}   # the built part's sizes can be read in a batch too
+        notes = [f'step {i + 1} ({r["command"]}): {r["result"]["note"]}' for i, r in enumerate(out) if isinstance(r['result'], dict) and r['result'].get('note') and str(r['command']).startswith('solid.')]
+        return {'done': len(out), 'results': out} if S.clean else {'done': len(out), **({'notes': notes} if notes else {})}   # the built part's sizes can be read in a batch too
     if name == 'find_commands':
         q = str(a.get('query') or '').lower()
         return {k: v for k, v in COMMANDS.items() if q in k.lower() or not q}

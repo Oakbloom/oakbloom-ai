@@ -63,6 +63,8 @@ function sentTag(at) {
   if (isNaN(d)) return '';
   return `\n\n[sent ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}; answer in the language of my own words above, unless I asked for another]`;
 }
+// 2.198: it asked "Which OS are you on?". A chat that works on the computer itself has this in its own rules.
+const SYSTEM = require('./platform').systemName();
 // What the model knows about the app itself. 2.48: with tools it is read on request (oakbloom_help) instead of being sent in
 // every chat (about 570 tokens); without tools it stays in the instructions.
 // 2.112.3: only in oakbloom_help. A chat with everything off gets the text below in its instructions, and should not pay for this.
@@ -99,7 +101,7 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
   const HELP_LINE = byTool ? null : '(Use this when the user asks how the app works; do not search the web for it.) ' + ABOUT.replace(ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH, '');
   const hasLook = tools.some(t => t.function.name === 'look_at_page');
   const lines = [
-    `You are ${who.name}${who.maker ? `, an open AI model made by ${who.maker}` : ''}${who.uncensored ? ' (an uncensored version, changed by someone else)' : ''}, a helpful assistant running locally on the user's own computer in the app Oakbloom AI. Oakbloom is the app, not your name: if asked who you are, say ${who.name}${who.maker ? ` by ${who.maker}` : ''}, running in Oakbloom AI.`,
+    `You are ${who.name}${who.maker ? `, an open AI model by ${who.maker}` : ''}${who.uncensored ? ' (an uncensored version, changed by someone else)' : ''}, a helpful assistant running on the user's own computer${computerRules || !SYSTEM ? '' : ` (${SYSTEM})`} in the app Oakbloom AI. Oakbloom is the app, not your name: if asked who you are, say ${who.name}${who.maker ? ` by ${who.maker}` : ''}, running in Oakbloom AI.`,
     `Today is ${date} (time zone ${tz}). Each message from the user ends with the local time it was sent, as [sent HH:MM; …]; never repeat that tag.`,
     'Answer in the language of the user\'s own words (names, places, the time zone and attached or pasted text do not decide it), unless the user asks for another. ' +
       'Be clear and direct; use Markdown (headings, lists, tables, code blocks) when it helps.',
@@ -887,7 +889,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     // asks), Oakbloom's own export and build go ahead without another question.
     const who = n && connectors.connectorOf(n);
     if (!n || (connectors.needsApproval(n) && !(who && allowedHere.has(who.id)))) return null;
-    return (command, params) => connectors.execute(n, { id: command, params }, signal);
+    return (command, params) => connectors.execute(n, { id: command, params, ...(/cadquery/i.test(who.name) ? { own: true } : {}) }, signal);   // own (2.200): a cut that finds nothing left to cut is no error here
   };
   const saveBest = async score => {
     const call = cadCall(); if (!call || !score.model) return;
@@ -1384,7 +1386,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     let looped = false, sinceCheck = 0, overthought = false;
     const hurryNow = hurry; hurry = false;
     // 2.188: the install the user just said yes to on its card is run as it was shown there; the model starts with its result.
-    const first = rounds === 1 && early ? { name: 'find_tool', args: { query: early.install.name } } : rounds === 1 && !finalRound && tools.computer && tools.computer.first || (endLook ? { name: 'look_at_page', args: { file: tools.computer.unseen } } : null);
+    const first = rounds === 1 && early ? { name: 'find_tool', args: { query: early.query || (early.install || early.suggest).name } } : rounds === 1 && !finalRound && tools.computer && tools.computer.first || (endLook ? { name: 'look_at_page', args: { file: tools.computer.unseen } } : null);
     try {
       last = first ? { content: '', thinking: '', toolCalls: [{ id: require('crypto').randomUUID(), name: first.name, arguments: JSON.stringify(first.args) }], finishReason: 'tool_calls', stats: {} } : await llama.streamChat({
         model, messages, tools: bare ? [] : toolDefs, signal: round.signal,
@@ -1671,7 +1673,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         if (hasScan && !offered && open) {
           const r = await tools.execute('suggest_tool', { id: 'cadquery', reason: 'Oakbloom builds a clean, editable part from a scan with CadQuery.' }, signal).catch(() => null);
           if (r && r.suggest) {
-            refused = { ...r, text: 'This step was not run. Oakbloom builds a part from a scan with CadQuery, and CadQuery is not added on this computer yet. A card with an "Add CadQuery" button is now shown to the user. Tell them in one or two sentences to press Add (about 800 MB, once) and then to send their request again. Do not build the part in another program now.' };
+            refused = { ...r, text: 'This step was not run. Oakbloom builds a part from a scan with CadQuery, and CadQuery is not added on this computer yet. A card with an "Add CadQuery" button is now shown to the user. Tell them in one or two sentences to press Add (about ' + require('./toolbox').CQ_SIZE + ', once) and then to send their request again. Do not build the part in another program now.' };
             console.log(`[cadquery] ${String(chatId).slice(0, 8)}: a scan job without CadQuery; the Add card is shown instead of ${call.name}`);
           }
         }
@@ -1877,8 +1879,9 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     }
     prog.round(done);
     if (early) {                                             // 2.194: the card says it all; the model is not asked
-      const p = early.install, text = p.installed ? `${p.name} is on this computer, but this chat works in a sealed workspace that cannot reach it. The button on the card goes on in "This computer", where I can use it.`
-        : `${p.name} is not installed on this computer. The button on the card installs it and then goes on with the job.`;
+      const p = early.install || early.suggest, text = early.say ? early.say : p.turnOn ? `To install ${p.name} I have to work on the computer itself, and "This computer" is off in this chat. The button on the card turns it on and goes on there: I look up how it is installed, and you allow each change.`
+        : p.installed ? `${p.name} is on this computer, but this chat works in a sealed workspace that cannot reach it. The button on the card goes on in "This computer", where I can use it.`
+        : `${p.name} is not installed on this computer. The button on the card installs it${p.only ? '' : ' and then goes on with the job'}.`;
       emit({ type: 'text', text });
       store.addMessage(chatId, 'assistant', text, { stats: totals(), model });
       console.log(`[programs] ${String(chatId).slice(0, 8)}: ${p.name} offered before the first step`);

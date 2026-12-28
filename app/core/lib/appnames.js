@@ -74,4 +74,29 @@ function askedFor(text) {
   return out;
 }
 
-module.exports = { norm, wordsOf, NOT, generic, menu, menuDirs, askedFor };
+// 2.198: programs that make solid parts, by plain name -> as their makers write it. When one of them is wanted and is not here, Oakbloom's own
+// CAD program can do the job (its STEP files open in all of them). Names that are everyday words too (Fusion, Inventor) need their longer form.
+const CAD = new Map(['SolidCraft', 'SolidWorks', 'Fusion 360', 'Autodesk Fusion', 'Autodesk Inventor', 'Onshape', 'FreeCAD', 'CATIA', 'Creo Parametric', 'Solid Edge', 'Siemens NX', 'Alibre', 'Shapr3D',
+  'Plasticity', 'Tinkercad', 'DesignSpark', 'ZW3D', 'IronCAD', 'CadQuery'].map(n => [norm(n), n]));
+const MAKES = new RegExp(W('make|build|create|design|model|draw|gör|göra|skapa|bygg|bygga|konstruera|modellera|rita'), 'iu');
+const FLAT = new RegExp(W('drawings?|blueprints?|floor ?plans?|render(?:ing|s)?|animations?|simulations?|simulate|ritning(?:ar)?|planlösning|simulering'), 'iu');
+// The CAD program in which this message wants a part made: its plain name, or ''.
+const cadWish = text => (MAKES.test(text) && !FLAT.test(text) && [...askedFor(text).keys()].find(k => CAD.has(k))) || '';
+
+// 2.198: "can you help me install SolidCraft?": plain name -> as it was written. Not "how do I install …" (a question), and not what goes into
+// the workspace or into Oakbloom itself.
+const WANTS = "(?:(?:please|just|snälla|then|now)\\s+|(?:help me(?: to)?|hjälp(?:a)? mig(?: att)?|i(?:'d| would) like (?:you )?to|i (?:want|need) (?:you )?to|jag vill(?: att du)?|jag behöver)\\s+)*";
+const INSTALL = new RegExp(HELLO + WANTS + '(?:download and install|install|installera|installerar)\\s+(?:(?:the|latest|newest|version|of|program|programmet|app|appen|senaste|versionen|av)\\s+)*([^,;:!?()]+)', 'iu');
+const INSIDE = new RegExp(W("a|an|en|ett|it|that|this|them|these|those|everything|all|den|det|dem|allt|in|into|i|packages?|paket(?:et)?|librar(?:y|ies)|bibliotek|modules?|dependenc(?:y|ies)|requirements|plugins?|extensions?|add-?ons?|connectors?|mcp|servers?|tools?|skills?|models?|modell\\w*|voices?|workspace|engine|oakbloom|" +
+  'numpy|scipy|pandas|matplotlib|pillow|requests|opencv|torch|pytorch|tensorflow|flask|django|react|vue|express|typescript|vite|bpy|uv|playwright|chromium|qwen|gemma|muse|whisper|chatterbox|flux|arcangel|llama'), 'iu');
+function installWish(text) {
+  const t = String(text || '').replace(/’/g, "'").trim(), out = new Map(); if (t.length > 400 || /[@/\\]|==|```/.test(t)) return out;
+  for (const s of t.split(/(?<=[.!?])\s+|\n+/)) {
+    const m = INSTALL.exec(s.trim().replace(YOU, '')); if (!m) continue;
+    const w = wordsOf(m[1].split(new RegExp('\\.?\\s+' + W('and|och|on|på|from|från|for|för|åt|till|with|med|using|via|so|så|to|att|please|now|nu|again|igen|tack')))[0].replace(/\s+(?:app|program|programmet)$/i, '')).map(x => x.replace(/[._-]+$/, '')), name = w.join(' ');
+    if (w.length && w.length < 4 && !INSIDE.test(name) && !NOT.has(norm(name)) && norm(name).length > 1) out.set(norm(name), name);
+  }
+  return out;
+}
+
+module.exports = { CAD, cadWish, installWish, norm, wordsOf, NOT, generic, menu, menuDirs, askedFor };

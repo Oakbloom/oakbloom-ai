@@ -100,6 +100,26 @@ b = cq.Workplane().box(20, 20, 10).val(); e = min(b.Edges(), key=lambda x: x.dis
 L = cq.Workplane().box(20, 20, 10).union(cq.Workplane().box(20, 5, 20).translate((0, -7.5, 5))).val(); f = min(L.Edges(), key=lambda x: x.distance(cq.Vertex.makeVertex(0, -5, 5)))
 print(abs(D._swept(b, 'round', 2, e).Volume() - b.fillet(2, [e]).Volume()) < 1e-6, abs(D._swept(L, 'round', 2, f).Volume() - L.fillet(2, [f]).Volume()) < 1e-6, D._swept(b, 'round', 12, e) is None)`]).toString().trim();
   ok(hand === 'True True True', 'hand-built rounds match the kernel, and one too big is refused: ' + hand);
+  // 2.200: the box of a real chat, 10 x 10 x 50 with two crossing 3 mm holes. A small model put a hole outside the part, and was told "done".
+  const batch = async commands => { const m = await rpc('tools/call', { name: 'batch', arguments: { commands: commands.map(([command, params]) => ({ command, params })) } }); return { ok: !m.result.isError, text: m.result.content[0].text }; };
+  const box = [['file.new', {}], ['sketch.create', { name: 'b', plane: 'XY' }], ['sketch.rectangle.center', { sketch: 'b', center: [0, 0], corner: [5, 5] }], ['solid.extrude', { sketch: 'b', distance: 50, operation: 'new' }]];
+  const drill = (name, plane, y, more) => [['sketch.create', { name, plane }], ['sketch.circle.center', { sketch: name, center: [0, y], diameter: 3 }], ['solid.extrude', { sketch: name, operation: 'cut', through_all: true, direction: 'symmetric', name, ...more }]];
+  const full = 5000 - 2 * Math.PI * 2.25 * 10 + 16 / 3 * 1.5 ** 3;
+  let q = await batch([...box, ...drill('hx', 'YZ', 25), ...drill('hy', 'XZ', 25)]);
+  ok(!q.ok && /step 10 \(solid\.extrude\) failed: this step removes nothing: it misses the part/.test(q.text) && /z -26\.5 to -23\.5; the part is .*z 0 to 50 \(on XZ/.test(q.text), 'a cut that misses is an error that says where: ' + q.text);
+  q = await batch(drill('hy2', 'XZ', -25)); ok(q.ok && !/notes/.test(q.text) && Math.abs(await vol() - full) < 0.01, `both holes: ${await vol()} ~ ${full.toFixed(2)}`);
+  q = await batch([...box, ...drill('hx', 'YZ', 25, { direction: 'negative' })]); ok(q.ok && /goes one way only/.test(q.text), 'a hole half through is said: ' + q.text);
+  q = await batch([...box, ...drill('hx', 'YZ', 25).slice(0, 2), ['sketch.circle.center', { sketch: 'hx', center: [0, 80], diameter: 3 }], ['solid.extrude', { sketch: 'hx', operation: 'cut', through_all: true, direction: 'symmetric' }]]); ok(q.ok && /1 of the 2 outlines of this cut miss/.test(q.text), q.text);
+  const lump = (x, z, d) => [['sketch.create', { name: 'l', plane: 'XY', offset: z }], ['sketch.circle.center', { sketch: 'l', center: [x, 0], diameter: 4 }], ['solid.extrude', { sketch: 'l', distance: d, operation: 'join' }]];
+  q = await batch([...box, ...lump(30, 0, 5)]); ok(q.ok && /does not touch the part/.test(q.text), q.text);
+  q = await batch([...box, ...lump(0, 50, 5)]); ok(q.ok && !/notes/.test(q.text), 'a boss on the top face is one part: ' + q.text);
+  q = await batch([...box, ...lump(0, 10, 5)]); ok(!q.ok && /adds nothing/.test(q.text), q.text);
+  // Oakbloom's own build goes on as before; a changed size that leaves a hole outside is told
+  await batch([...box, ['sketch.create', { name: 'far', plane: 'YZ' }], ['sketch.circle.center', { sketch: 'far', center: [0, 90], diameter: 3 }]]);
+  const own = await rpc('tools/call', { name: 'call_command', arguments: { id: 'solid.extrude', params: { sketch: 'far', operation: 'cut', through_all: true, direction: 'symmetric' }, own: true } }); ok(!own.result.isError, 'own steps: no error');
+  await batch([['parameters.add', { name: 'at', expression: '25' }], ['sketch.create', { name: 'h', plane: 'YZ' }], ['sketch.circle.center', { sketch: 'h', center: [0, 'at'], diameter: 3 }], ['solid.extrude', { sketch: 'h', operation: 'cut', through_all: true, direction: 'symmetric', name: 'hole' }]]);
+  let ch = JSON.parse((await call('parameters.change', { changes: { at: '30' } })).text); ok(ch.errors.length === 0, 'a size that fits, with an own step that never cut: ' + ch.errors);
+  ch = JSON.parse((await call('parameters.change', { changes: { at: '70' } })).text); ok(ch.errors.length === 1 && /hole: with these sizes this step does nothing/.test(ch.errors[0]), 'told: ' + ch.errors);
   const u = await call('solid.revolve', {});
   ok(!u.ok && /unknown command/.test(u.text), 'unknown command lists the commands');
   p.kill();
