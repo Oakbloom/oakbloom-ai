@@ -92,6 +92,17 @@ class Session:
             raise CadError(f'{what} must be a point of {n} numbers, e.g. {[0] * n}')
         return [self.value(v, what) for v in p]
 
+    def flat(self, cmd, p):
+        """2.203: a sketch point given as its place in the part, [x, y, z], as the sketch's own [x, y]: on XZ the sketch's y points
+        down, and a hole at z 25 took several tries. Kept as [x, y], so saved scripts are the same as before."""
+        s = self.d.sketches.get(p.get('sketch') or p.get('name')) if cmd.startswith('sketch.') and isinstance(p.get('sketch') or p.get('name'), str) else None
+        if not s:
+            return p
+        down = lambda v: -v if isinstance(v, (int, float)) else f'-({v})'
+        two = {'XY': lambda q: [q[0], q[1]], 'XZ': lambda q: [q[0], down(q[2])], 'YZ': lambda q: [q[1], q[2]]}[s['plane']]
+        one = lambda q: two(q) if isinstance(q, (list, tuple)) and len(q) == 3 else q
+        return {k: one(v) if k in ('center', 'corner') else [one(q) for q in v] if k == 'points' and isinstance(v, (list, tuple)) else v for k, v in p.items()}
+
     def path(self, p):
         if not isinstance(p, str) or not p:
             raise CadError('give path: a full file path')
@@ -106,6 +117,7 @@ class Session:
         p = p or {}
         if not isinstance(p, dict):
             raise CadError('params must be an object')
+        p = self.flat(str(cmd), p)
         d = self.d
         sk = lambda: p.get('sketch') or p.get('name')
         if cmd == 'design.use':   # 2.93, Oakbloom only (not offered to the model): which design the size commands work on
@@ -514,7 +526,8 @@ def made(cmds):
     if S.clean or not S.d.bodies and not S.d.sketches:
         return {}
     if S.d.bodies and any(c.startswith('solid.') or c == 'parameters.change' for c in cmds):
-        return {'part': _sized(S.d.shape())}
+        whole = S.d.shape()
+        return {'part': _sized(whole), 'volume': f'{_n(whole.Volume())} mm3'}
     c, p = S.steps[-1] if S.steps else ('', {})
     if cmds and cmds[-1] == c == 'sketch.rectangle.center':
         pts = S.d.sketches[p.get('sketch') or p.get('name')]['items'][-1][1]['points']

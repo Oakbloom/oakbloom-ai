@@ -38,7 +38,7 @@ const SOLIDCRAFT_STEPS = "Using SolidCraft:\n- These command shapes are checked 
 // SOLIDCRAFT_STEPS stays only as the text these steps are made from). Oakbloom's own small MCP server (core/cad/oak_cq.py) takes the
 // same commands as SolidCraft, so the steps for the model are SolidCraft's with the program's name changed, and the
 // design is saved as a CadQuery script (.py) with the named sizes at its top.
-const CADQUERY_STEPS = SOLIDCRAFT_STEPS.replace('Using SolidCraft:', 'Using CadQuery:').replace('sketch.rectangle.center {center: [x,y], corner: [x,y],', 'sketch.rectangle.center {center: [x,y], size: [width, height],')
+const CADQUERY_STEPS = SOLIDCRAFT_STEPS.replace('Using SolidCraft:', 'Using CadQuery:').replace('a point is [x, y].', 'a point is [x, y], or its place in the part, [x, y, z].').replace('sketch.rectangle.center {center: [x,y], corner: [x,y],', 'sketch.rectangle.center {center: [x,y], size: [width, height],')
   .replace('These command shapes are checked (SolidCraft 0.65)', 'These command shapes are checked')
   .replace('in solidcraft batch', 'in cadquery batch')
   .replace('- You do not need the skill reference or parameters for this. Look up any other command once with find_commands (detail true) and copy its shape exactly.', '- find_commands lists all its commands.')
