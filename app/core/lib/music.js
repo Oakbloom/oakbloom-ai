@@ -21,7 +21,7 @@ const MINI = from('https://huggingface.co/mradermacher/MiniMax-Music3-GGUF/resol
 const OURS = from('https://github.com/oakbloom/oakbloom-ai/releases/download/music-program-dea01b4/');
 const speech = require('./speech');
 const MODELS = [
-  { id: 'ace', name: 'ACE-Step 1.5', maker: 'ACE Studio and StepFun', license: 'MIT', does: 'Songs with singing in many languages, Swedish too, and music without singing.',
+  { id: 'ace', name: 'ACE-Step 1.5', maker: 'ACE Studio and StepFun', license: 'MIT', does: 'Songs with singing in many languages, Swedish too, and music without singing. Fast.',
     build: 'dea01b4', programs: ['ace-lm', 'ace-synth'], libs: ['libgomp.so.1', 'libvulkan.so.1'],
     packs: {
       linux: OURS('acestep-dea01b4-linux-x64.tar.gz', 17729662, '1a5a3f03a32d0a3cad384853bd9247feb4a17d74432e9d8524efd6171847f8a2'),
@@ -35,7 +35,7 @@ const MODELS = [
       vae: ACE('vae-BF16.gguf', 337420928, '0599862ac5d15cd308e1d2e368373aea6c02e25ebd1737ad4a4562a0901b0ef8'),
     } },
   { id: 'minimax', name: 'MiniMax Music 3', maker: 'MiniMax', license: 'MiniMax-Music3 Community License', licenseUrl: 'https://huggingface.co/MiniMaxAI/MiniMax-Music3/blob/main/LICENSE',
-    does: 'Songs with singing, made mostly for English and Chinese.',
+    does: 'Songs with singing, made mostly for English and Chinese, and music without singing. Slow: 3 to 4 minutes for each minute of music on a card with 12 GB. At most 3 minutes long.',
     terms: 'Free to use, also to earn money with, on its maker\'s terms: say that the music is made with AI when you share it, do not copy other people\'s songs or voices, and show the name MiniMax-Music3 in a product you sell. Above 20 million dollars a year you need their permission.',
     needs: { ram: 15e9, vram: 11e9, say: '16 GB' },
     build: speech.BUILD, programs: ['llama-tts'], libs: [...speech.ENGINES.linux.libs, 'libvulkan.so.1'], packs: speech.ENGINES,
@@ -51,6 +51,8 @@ const PLACES = ['--max-seq', '4096'], PIECES = ['--vae-chunk', '256'];
 const MIN_SECONDS = 10, MAX_SECONDS = 240;
 const CODES = 5;                             // ACE-Step's plan has 5 codes for each second of the song
 const FRAMES = 25;                           // MiniMax Music 3 makes 25 frames for each second
+// MiniMax, without singing: the parts of a song and no words. With only "[instrumental]" it ended after 16 to 41 of 60 seconds (tried).
+const NO_SINGING = '[intro]\n[verse]\n[chorus]\n[verse]\n[bridge]\n[chorus]\n[outro]';
 const madeWith = m => `Made with AI in Oakbloom (${m.name})`;
 
 const blockedText = process.platform === 'linux' ? 'The music program did not start on this computer.'
@@ -97,7 +99,16 @@ const DEF = { type: 'function', function: {
   }, required: ['title', 'style'] } } };
 
 // MiniMax's licence asks for a guard against copying real artists, so its model gets no request to sound like one by name.
-const NAMED = /\b(?:in the style of|(?:sounds?|sings?|singing) (?:just )?like|(?:the )?voice of|sung by|imitat\w+|impersonat\w+)\s+(?:the\s+)?(?!\p{Lu}\p{L}*(?:ish|ese|ian|ean|ican|ench|utch|reek|ltic|rdic|abic|atin)\b)\p{Lu}[\p{L}\d]+/u;
+const PLACE = '(?!\\p{Lu}\\p{L}*(?:ish|ese|ian|ean|ican|ench|utch|reek|ltic|rdic|abic|atin)(?!\\p{L}))', WHO = `${PLACE}\\p{Lu}[\\p{L}\\d]+`;
+const NAMED = new RegExp(`(?<!\\p{L})(?:in the (?:style|vein|manner|spirit) of|(?:sounds?|sings?|singing|sounding) (?:just |exactly )?like|(?:the )?voice of|sung by|inspired by|reminiscent of|similar to|à la|imitat\\w+|impersonat\\w+)\\s+(?:the\\s+)?(${WHO})|(?<!\\p{L})(${WHO})[- ](?:style|esque|like)(?!\\p{L})`, 'u');
+// The same in the user's own words ("låter som Adele"); then that name may not stand in the description at all.
+const ASKED = new RegExp(`(?<!\\p{L})(?:like|as|style of|voice of|som|stil|röst|av|by)\\s+(?:the\\s+)?(${WHO})`, 'gu');
+const artistIn = (style, said = '') => {
+  const m = NAMED.exec(style); if (m) return m[1] || m[2];
+  return [...String(said).matchAll(ASKED)].map(x => x[1]).find(n => new RegExp(`(?<!\\p{L})${n}(?!\\p{L})`, 'u').test(style)) || '';
+};
+// Models like to choose a length by themselves (2 to 4 minutes, where the user said "short"). It only counts when the user named one.
+const LENGTH = /\d|(?<!\p{L})(?:(?:half )?(?:a|one|two|three|four|en|ett|två|tre|fyra|halv) )?(?:minut\p{L}*|second\p{L}*|sekund\p{L}*)/iu;
 
 function makeMusic({ root, log = () => {}, freeChatModel = async () => false, run = null, list = MODELS, platform = process.platform, models = () => path.join(root, 'music', 'models') }) {
   const dir = path.join(root, 'music'), tmp = path.join(dir, 'tmp'), stateFile = path.join(dir, 'state.json');
@@ -215,7 +226,7 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
   }
   // The same with MiniMax Music 3, which ends the song itself: the length is only the most it may be.
   async function minimax(m, { style, lyrics, duration, box, attempt }, step, onProgress) {
-    const text = `[Tags]\n${style.replace(/\s+/g, ' ')}\n[Lyrics]\n${lyrics || '[instrumental]'}\n`, frames = duration * FRAMES, made = path.join(box, 'song.wav');
+    const text = `[Tags]\n${style.replace(/\s+/g, ' ')}\n[Lyrics]\n${lyrics || NO_SINGING}\n`, frames = duration * FRAMES, made = path.join(box, 'song.wav');
     fs.rmSync(made, { force: true }); fs.writeFileSync(path.join(box, 'song.txt'), text);
     // The program does not count the sound part (5 GB) when it fits itself to the card, so its memory for the song is kept small, and the
     // second try leaves a third of the planning to the processor.
@@ -281,10 +292,10 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
         if (!style) return bad('the style was empty.', 'empty style');
         const lyrics = String(a.lyrics || '').replace(/\r/g, '').trim();
         if (lyrics.length > 3000) return bad(`the lyrics are too long (${lyrics.length} characters, at most 3000). Shorten them.`, 'too long');
-        const now = inUse(), who = now && now.id === 'minimax' && NAMED.exec(style);
-        if (who) return bad(`this music model may not copy a real artist ("${who[0]}"). Describe the sound itself instead: genre, tempo, instruments, kind of voice.`, 'names an artist');
+        const now = inUse(), who = now && now.id === 'minimax' && artistIn(style, about.said);
+        if (who) return bad(`this music model may not copy a real artist (${who}). Describe the sound itself instead: genre, tempo, instruments, kind of voice.`, 'names an artist');
         try {
-          const r = await make({ style, lyrics, language: String(a.language || '').slice(0, 2).toLowerCase(), seconds: a.seconds }, signal, onProgress);
+          const r = await make({ style, lyrics, language: String(a.language || '').slice(0, 2).toLowerCase(), seconds: LENGTH.test(about.said || '') ? a.seconds : 0 }, signal, onProgress);
           return { ok: true, sound: label(r.sound, title, madeWith(r.model)), summary: `${r.seconds} s`, sources: [],
             text: `Done: the music (${r.seconds} seconds) is now shown to the user in the chat. You cannot hear it yourself, so do not say how it sounds or that it came out right. Answer in one or two short sentences, without a link.` };
         } catch (e) {
@@ -301,4 +312,4 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
   return { status, install, use, remove, make, tools, stop, installed, isBusy: () => busy, dir };
 }
 
-module.exports = { makeMusic, wanted, lengthFor, label, DEF, MODELS, NAMED };
+module.exports = { makeMusic, wanted, lengthFor, label, DEF, MODELS, artistIn };

@@ -16,7 +16,7 @@ const { readWav } = require('../app/core/lib/speech');
 
   let freed = 0;
   const m = M.makeMusic({ root, list, run: RUN, freeChatModel: async () => { freed++; return true; } });
-  const about = { said: 'make a song' };
+  const about = { said: 'make a song of 1 minute' };
   assert.strictEqual(m.tools(about), null, 'nothing downloaded, no tool'); await assert.rejects(m.make({ style: 'x' }), /No music model/);
   fs.mkdirSync(path.join(root, 'music/models'), { recursive: true });
   const put = x => { for (const f of Object.values(x.files)) fs.writeFileSync(path.join(root, 'music/models', f.name), 'test'); }, of = id => m.status().models.find(x => x.id === id);
@@ -52,11 +52,14 @@ const { readWav } = require('../app/core/lib/speech');
   assert(r.ok && r.summary === '20 s', r.text); assert.deepStrictEqual(calls().map(c => [c.name, c.job]), [['llama-tts', { text: `[Tags]\nSwedish folk pop\n[Lyrics]\n${lyrics}\n`, frames: 1500, places: 4096 }]]);
   assert(seen.some(p => p.text === 'Making the song' && p.done === 750 && p.total === 1500) && seen.at(-1).text === 'Finishing the sound'); assert(r.sound.includes('Made with AI') && r.sound.includes('INAM')); assert.strictEqual(r.sound.readUInt32LE(4), r.sound.length - 8);
   const w = readWav(r.sound); assert(w.channels === 2 && w.pcm.length === 20 * 176400); assert(/\.wav$/.test(im.saveSound(r.sound).id));
-  set({}); await t.execute('make_music', { title: 'x', style: 'piano', seconds: 240 }); assert(calls()[0].job.frames === 4500 && calls()[0].job.places >= 2 * 4500 + 60 && /\[instrumental\]/.test(calls()[0].job.text));
+  set({}); await t.execute('make_music', { title: 'x', style: 'piano', seconds: 240 }); assert(calls()[0].job.frames === 4500 && calls()[0].job.places >= 2 * 4500 + 60 && /\[intro\]\n\[verse\]/.test(calls()[0].job.text));
   set({ frames: 10 }); r = await t.execute('make_music', { title: 'x', style: 'rock' }); assert(!r.ok && /ended at once/.test(r.text));
   set({}); r = await t.execute('make_music', { title: 'x', style: 'Pop in the style of Abba, 120 bpm' }); assert(!r.ok && /real artist/.test(r.text) && !fs.existsSync(cfg + '.calls'));
-  for (const x of ['Swedish folk in the style of Swedish ballads', 'in the style of French chanson', 'sounds like a rainy evening', 'Voice of a young woman', 'Warm pop, Rhodes piano']) assert(!M.NAMED.test(x), x);
-  for (const x of ['sounds like Adele', 'sung by Frank Sinatra', 'in the style of the Beatles', 'imitating Elvis']) assert(M.NAMED.test(x), x);
+  for (const x of ['Swedish folk in the style of Swedish ballads', 'in the style of French chanson', 'sounds like a rainy evening', 'Voice of a young woman', 'Warm pop, Rhodes piano', 'Latin-style percussion']) assert(!M.artistIn(x, 'make a song like a summer day'), x);
+  for (const x of ['sounds like Adele', 'sung by Frank Sinatra', 'in the style of the Beatles', 'imitating Elvis', 'a ballad in the vein of Adele', 'an Adele-style piano ballad']) assert(M.artistIn(x), x);
+  assert(M.artistIn('Soulful ballad, Adele, piano', 'Make a song that sounds like Adele about rain')); assert(!M.artistIn('Soulful piano ballad, female voice', 'Make a song that sounds like Adele'));
+  // a length the model chose by itself does not count
+  set({}); await m.tools({ said: 'gör en kort låt' }).execute('make_music', { title: 'x', style: 'pop', lyrics: 'en rad\n'.repeat(6), seconds: 180 }); assert.strictEqual(calls()[0].job.frames, 50 * 25);
   m.remove('minimax'); assert(!of('minimax').installed && of('ace').inUse, 'the other one takes over'); m.remove('ace'); assert(!m.installed());
   set({ blocked: true }); await assert.rejects(M.makeMusic({ root, list, run: RUN }).install('ace'), /did not start|blocked/);
   fs.rmSync(root, { recursive: true, force: true }); console.log('T205 MUSIC TEST PASSED');

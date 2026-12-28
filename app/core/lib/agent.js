@@ -1897,7 +1897,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       // 2.162: what was made is also saved in the user's Oakbloom folder; the model gets the path, for "where is it?".
       if (shots && keepMade && (result.picture || result.video || result.sound)) {
         const a = args || {};
-        try { savedAs = await keepMade(shots[0].id, a.prompt || a.instruction || a.text || a.title); result.text += ` Saved as ${savedAs}`; } catch (e) { console.log(`[made] not saved in the user's folder: ${e.message}`); }
+        try { savedAs = await keepMade(shots[0].id, a.prompt || a.instruction || a.text || String(a.title || '').replace(/[,.;:]+/g, ' ')); result.text += ` Saved as ${savedAs}`; } catch (e) { console.log(`[made] not saved in the user's folder: ${e.message}`); }
       }
       if (typeof result.text === 'string' && result.text.length > FULL_CHARS) result.text = result.text.slice(0, FULL_CHARS) + `\n[the result went on for ${(result.text.length - FULL_CHARS).toLocaleString('en-US')} more characters, which were not kept]`;
       if (!refused) done.push({ name: call.name, ok: connectors && connectors.has(call.name) ? !BP.failed(result) : result.ok !== false, text: result.text, notWritten: result.notWritten });
