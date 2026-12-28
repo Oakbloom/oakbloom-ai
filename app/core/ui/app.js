@@ -1142,11 +1142,11 @@ function suggestCard(sg) {
   // 2.198, sg.goOn: the answer stopped at this card, so its buttons go on with the job, unless the user has written something since.
   const newer = () => !card.isConnected || [...log.querySelectorAll('.msg.user')].some(m => card.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING);
   const goOn = () => {
-    const send = () => { if (say(`${sg.name} is added. Use ${sg.name} for what I asked.`)) done(`${sg.name} is added. Going on with it.`, true); };
+    const send = () => { if (say(sg.says ? sg.says.go : `${sg.name} is added. Use ${sg.name} for what I asked.`)) done(`${sg.name} is added. Going on with it.`, true); };
     if (newer()) return done(`${sg.name} is added. It works from your next message.`, true);
     done(`${sg.name} is added.`, true); const b = el('button', 'btn-main', `Go on with ${sg.name}`); b.type = 'button'; b.addEventListener('click', send); row.append(b);
   };
-  no.addEventListener('click', () => { if (!sg.goOn || newer()) done(`Not added. You can add ${sg.name} later in Setup → Connectors.`, false); else if (say('Go on without it.')) done('Going on without it.', false); });
+  no.addEventListener('click', () => { if (!sg.goOn || newer()) done(`Not added. You can add ${sg.name} later in Setup → Connectors.`, false); else if (say(sg.says ? sg.says.no : 'Go on without it.')) done('Going on without it.', false); });
   add.addEventListener('click', async () => {
     no.remove();
     const here = inlineJob(add); here.set('Starting…', null);
@@ -1222,9 +1222,9 @@ function installCard(p) {
   go.addEventListener('click', () => {
     if (state.busy) { flashHint('Wait until the answer is finished.'); return; }
     if (!pcOn()) { $('research').checked = false; syncResearch(); syncPc(true); }
-    if (say(p.installed ? `Use ${p.name} on this computer for what I asked.${p.start.includes(' ') ? ` It starts with: ${p.start}` : ''}` : p.turnOn ? `Install ${p.name} on this computer. First look up its maker's own way to install it here.` : `Yes, install ${p.name} with this command${p.only ? '' : ', then use it for what I asked'}: ${p.command}`, p.installed || p.turnOn ? null : { install: p.command })) done(p.installed || p.turnOn ? 'Going on in "This computer".' : 'You said yes to installing it.');
+    if (say(p.says ? p.says.go : p.installed ? `Use ${p.name} on this computer for what I asked.${p.start.includes(' ') ? ` It starts with: ${p.start}` : ''}` : p.turnOn ? `Install ${p.name} on this computer. First look up its maker's own way to install it here.` : `Yes, install ${p.name} with this command${p.only ? '' : ', then use it for what I asked'}: ${p.command}`, p.installed || p.turnOn ? null : { install: p.command })) done(p.installed || p.turnOn ? 'Going on in "This computer".' : 'You said yes to installing it.');
   });
-  no.addEventListener('click', () => { if (say('Go on without it.')) done(p.installed ? 'Going on without it.' : 'Not installed.'); });
+  no.addEventListener('click', () => { if (say(p.says ? p.says.no : 'Go on without it.')) done(p.installed ? 'Going on without it.' : 'Not installed.'); });
   row.append(go, no); card.append(row);
   card.answered = () => { if (row.contains(go)) done('Answered.'); };
   return card;

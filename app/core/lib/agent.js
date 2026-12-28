@@ -6,6 +6,7 @@ const LINUX = process.platform === 'linux';   // 2.75: Linux names its own thing
 const path = require('path');
 const BP = require('./bestpart');
 const headway = require('./headway');
+const offertext = require('./offertext');
 // 2.58: per chat, the programs whose steps the user has said yes to (Oakbloom's own save/build may then go ahead).
 const ALLOWED_IN = new Map();
 // 2.58 app first (test round 259: equal or better on plate/gear/race, 2-4x faster, 40 % of the tokens); off: OAK_OFF=appfirst (tests).
@@ -885,6 +886,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   let noSave = 0;                           // 1: asked to remember something, the model answered without saving it
   let noFile = 0;                           // 1: the model claimed a file it never made, and is asked to make it
   let usedConnector = false;              // 2.38: once a connector's tool is used, the answer may take more rounds
+  const asked = () => { const r = rowsNow().filter(m => m.role === 'user' && !(m.data && m.data.hidden)).pop(); return r ? String(r.content || '') : ''; };   // the user's own words, newest
   let rounds = 0, last = null, stuck = 0;
   // 2.58: a scan job goes on while the model gets closer to the scan and is asked to finish when it no longer does
   // (no clock). Oakbloom itself keeps the best part so far as a STEP, and builds the pieces from part_sketches when the
@@ -1887,6 +1889,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (ownStep) { ownDone = true; result.text = finishedText(result.text, ownStep); }
       else if (call.name === 'compare_to_scan' && result.score && rebuiltPart(store.messages(chatId), result.score.model)) result.text = result.text.replace(/export STEP (?:now )?and give your answer/g, 'give your answer (the STEP file is already up to date)');
       if (call.name === 'compare_to_scan' && result.score) { scanOf = result.score.scan; if (prog.compared(result.score, rounds) && usedConnector && !ownStep) await saveBest(result.score); }
+      for (const p of [result.suggest, result.install]) if (p) p.says = offertext.buttons(p, offertext.swedish(asked()));   // 2.201
       store.addMessage(chatId, 'tool', result.text, { toolCallId: call.id, name: call.name, label: connectors && connectors.has(call.name) ? tools.label(call.name, args || {}) : toolNames.includes(call.name) ? undefined : stepName, args: args || {}, ok: result.ok, notWritten: result.notWritten, sketchEnd, summary: result.summary, sources: result.sources, output: result.output, file: result.file, files: result.files, chats: result.chats, local: result.local, loaded: result.loaded, images: shots, buildShots: call.name === 'part_sketches' || traced ? (buildShots.length ? buildShots : undefined) : undefined, forUser: result.forUser || undefined, suggest: result.suggest, install: result.install, needsFull: result.needsFull || undefined });
       if (call.name === 'part_sketches' || traced) buildShots = [];
       emit({ type: 'step', id: call.id, name: call.name, status: result.ok ? 'done' : 'failed', summary: result.summary, sources: result.sources, output: result.output, file: result.file, files: result.files, chats: result.chats, local: result.local, saved: savedAs, image: shots ? shots[0].id : undefined, suggest: result.suggest, install: result.install, needsFull: result.needsFull || undefined });
@@ -1894,9 +1897,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     }
     prog.round(done);
     if (early) {                                             // 2.194: the card says it all; the model is not asked
-      const p = early.install || early.suggest, text = early.say ? early.say : p.turnOn ? `To install ${p.name} I have to work on the computer itself, and "This computer" is off in this chat. The button on the card turns it on and goes on there: I look up how it is installed, and you allow each change.`
-        : p.installed ? `${p.name} is on this computer, but this chat works in a sealed workspace that cannot reach it. The button on the card goes on in "This computer", where I can use it.`
-        : `${p.name} is not installed on this computer. The button on the card installs it${p.only ? '' : ' and then goes on with the job'}.`;
+      const p = early.install || early.suggest, text = offertext.beside(p, early.cad, offertext.swedish(asked()));
       emit({ type: 'text', text });
       store.addMessage(chatId, 'assistant', text, { stats: totals(), model });
       console.log(`[programs] ${String(chatId).slice(0, 8)}: ${p.name} offered before the first step`);

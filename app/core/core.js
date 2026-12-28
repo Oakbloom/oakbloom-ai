@@ -127,8 +127,7 @@ function suggestTools(chat = null) {
     if (!p || p.cad === undefined) return p;
     const r = await self.execute('suggest_tool', { id: 'cadquery', reason: p.cad ? `It makes the part here on your computer. You can open its STEP file in ${p.cad}.` : '' }); if (!r.suggest) return null;
     return { ...r, sources: [], query: p.cad, summary: p.cad ? 'not on this computer' : r.summary, suggest: { ...r.suggest, goOn: true }, text: (p.cad ? `${p.cad} was not found on the user's computer, and you cannot work in it. ` : '') + r.text,
-      say: p.cad ? `I did not find ${p.cad} on this computer, so I cannot work in it. I can make the part myself with CadQuery instead, and you can open its STEP file in ${p.cad}. The button on the card adds CadQuery (${r.suggest.size.replace(/ \(.*/, '')}, once) and then goes on with the job.`
-        : `The button on the card adds CadQuery (${r.suggest.size.replace(/ \(.*/, '')}, once) and then goes on.` };
+      cad: p.cad };
   }
   const self = { cadCard, cadOpen, DEFS: toolboxLib.suggestDefs(open), has: n => n === 'suggest_tool' || n === 'find_tool',
     label: (n, a) => n === 'find_tool' ? `Looking up tools for ${String((a && a.query) || '').slice(0, 30)}` : `Suggesting ${(toolbox.byId(a && a.id) || {}).name || (a && (a.registry || a.id) ? String(a.registry || a.id).split('/').pop() : 'a tool')}`,

@@ -20,6 +20,14 @@ const BOX = 'make a box in SolidCraft, 10x10x50mm with two holes that intesrsect
   assert.strictEqual(one('kan du installera Spotify åt mig?'), 'Spotify');
   for (const t of ['how do I install SolidCraft?', 'should I install Blender?', 'install numpy', 'install the pandas package', 'install it', 'pip install flask', 'install @scope/thing', 'install a theme in VS Code', 'install the Full workspace', 'install git', 'install a better model', 'I installed Blender yesterday', 'make an install script for my app', 'write a guide on how to install Blender']) assert.strictEqual(one(t), undefined, t);
 
+  // ---- 2.201: Oakbloom's own words follow the user's language, and the buttons' messages are no new wish for a card
+  const { swedish, beside, buttons } = L('offertext');
+  for (const t of ['Kan du installera Inkscape åt mig?', 'kan du hjalpa mig att installera solidcraft', 'gör en låda i solidcraft 20x20x5 mm', 'installera gimp']) assert(swedish(t), t);
+  for (const t of [BOX, HELP, 'install SolidCraft', 'blender', '', 'Kannst du mir helfen?', 'Kan du hjelpe meg med å installere GIMP? Jeg vil tegne', 'instala GIMP en mi computadora', 'translate "jag vill inte" to english for me please']) assert(!swedish(t), t);
+  const kinds = [{ id: 'cadquery', name: 'CadQuery', size: 'about 1.3 GB (x)' }, { name: 'SolidCraft', turnOn: true }, { name: 'GIMP', command: 'sudo dnf install -y gimp', only: true }, { name: 'Blender', command: 'sudo dnf install -y blender' }, { name: 'Krita', installed: true, start: 'flatpak run krita' }];
+  for (const c of kinds) for (const sv of [false, true]) { const cad = c.id ? 'SolidCraft' : undefined, t = beside(c, cad, sv), b = buttons(c, sv); assert.strictEqual(swedish(t), sv, t); assert(t.includes(c.name) && !/undefined|null/.test(t + b.go + b.no), t + b.go);
+    assert.strictEqual(cadWish(b.go) + cadWish(b.no), '', b.go); assert.strictEqual(installWish(b.no).size, 0); assert(!c.command || b.go.endsWith(c.command)); if (c.id || c.installed) assert.strictEqual(installWish(b.go).size, 0, b.go); }
+
   // ---- which card
   fs.mkdirSync(path.join(T, 'menu')); fs.writeFileSync(path.join(T, 'menu', 'krita.desktop'), '[Desktop Entry]\nType=Application\nName=Krita\nExec=krita\n');
   const calls = [], p = make({ win: false, has: n => n === 'dnf', dirs: [path.join(T, 'menu')], exec: async (cmd, a) => { calls.push([cmd, ...a].join(' ')); if (cmd !== 'dnf') return { code: 1, out: '' };
@@ -44,8 +52,8 @@ const BOX = 'make a box in SolidCraft, 10x10x50mm with two holes that intesrsect
     await agent.run({ llama, store, tools, chatId: 'c' + Math.random(), model: 'm-30B', signal: new AbortController().signal, emit: e => events.push(e), dataUrl: () => null });
     return { asked, events, last: stored[stored.length - 1].content, tool: stored.find(x => x.role === 'tool') };
   }
-  let c = await chat({ ok: true, sources: [], summary: 's', text: 't', suggest: { id: 'cadquery', name: 'CadQuery', goOn: true }, say: 'Press Add.' });
-  assert(c.asked === 0 && c.last === 'Press Add.' && c.tool.data.suggest.goOn && c.events.some(e => e.type === 'step' && e.suggest));
+  let c = await chat({ ok: true, sources: [], summary: 's', text: 't', suggest: { id: 'cadquery', name: 'CadQuery', goOn: true, size: 'about 1.3 GB' }, cad: 'SolidCraft' });
+  assert(c.asked === 0 && /^I did not find SolidCraft/.test(c.last) && c.tool.data.suggest.goOn && c.events.some(e => e.type === 'step' && e.suggest));
   c = await chat(await p.early(about(HELP))); assert(c.asked === 0 && /To install Solidcraft|To install SolidCraft/.test(c.last) && c.tool.data.install.turnOn);
   c = await chat({ ok: true, sources: [], summary: 's', text: 't', install: { name: 'FreeCAD', only: true, keys: [], command: 'x' } }); assert(/The button on the card installs it\.$/.test(c.last), c.last);
 

@@ -115,14 +115,16 @@ def add_tool(b):
             e = json.loads(l[6:])
             if e["type"] == "error": raise RuntimeError(f"the tool was not added: {e['message']}")
 def press(c):
-    if c.job["press"] == "no": c.cards.clear(); return "Go on without it.", {}
+    if c.job["press"] == "no": p = c.cards[-1][1]; c.cards.clear(); return (p.get("says") or {}).get("no", "Go on without it."), {}
     """The first button of the newest card, and the message it sends (suggestCard and installCard in ui/app.js)."""
     kind, p = c.cards.pop(); c.cards.clear(); extra = {}
     if kind == "suggest":
         add_tool({"registry": p["registry"]} if p.get("unchecked") else {"id": p["id"]})
+        if p.get("goOn") and p.get("says"): return p["says"]["go"], extra
         return (f"{p['name']} is added. Use {p['name']} for what I asked." if p.get("goOn") else "I have added it, go on."), extra
     if kind != "install": return None, extra
     c.where = "pc"                                     # the button turns on "This computer"
+    if p.get("says"): return p["says"]["go"], {"install": p["command"]} if not (p.get("installed") or p.get("turnOn")) else {}
     if p.get("installed"): return f"Use {p['name']} on this computer for what I asked." + (f" It starts with: {p['start']}" if " " in p.get("start", "") else ""), extra
     if p.get("turnOn"): return f"Install {p['name']} on this computer. First look up its maker's own way to install it here.", extra
     return f"Yes, install {p['name']} with this command{'' if p.get('only') else ', then use it for what I asked'}: {p['command']}", {"install": p["command"]}
