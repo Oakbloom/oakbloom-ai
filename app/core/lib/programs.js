@@ -12,6 +12,7 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const platform = require('./platform');
+const { goesWithout } = require('./offertext');
 const { norm, wordsOf, NOT, generic, menu, menuDirs, askedFor, CAD, cadWish, stepWish, installWish, asks } = require('./appnames');
 
 const SAFE = /^[A-Za-z0-9][A-Za-z0-9+._-]{1,100}$/, KEEP_MS = 60 * 60e3;
@@ -140,7 +141,13 @@ function make({ win = platform.WIN, exec = run, has = onPath, dirs = null, log =
   // 2.198: a part wanted in a CAD program that is not here. { cad: its name, '' when they asked for CadQuery itself }, or a card for a program
   // the system's lists do have (FreeCAD), or null. about.cadOpen: CadQuery can be added and was not
   // offered in this chat before, or it is there already (cadReady).
+  // 2.202: "Go on without it" on the card of a CAD program that is on this computer: the part can still be made here, with CadQuery
+  // (left alone, the model searched the web for minutes and made none).
   async function cad(about = {}, text = about.last) {
+    if (goesWithout(text)) {
+      const k = String(about.said || '').split('\n').reverse().map(cadWish).find(Boolean);
+      return k && k !== 'cadquery' && (about.offered || []).includes(k) && (about.cadOpen || about.cadReady) ? { cad: CAD.get(k), without: true } : null;
+    }
     const k = cadWish(text); if (!k && about.cadOpen && stepWish(text)) return { cad: '' }; if (!k || !wished({ ...about, last: text }).has(k)) return null;
     if (k === 'cadquery') return about.cadOpen ? { cad: '' } : null;
     const p = has(k) ? null : await look(new Map([[k, CAD.get(k)]]), true);

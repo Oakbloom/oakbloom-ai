@@ -115,7 +115,7 @@ def add_tool(b):
             e = json.loads(l[6:])
             if e["type"] == "error": raise RuntimeError(f"the tool was not added: {e['message']}")
 def press(c):
-    if c.job["press"] == "no": p = c.cards[-1][1]; c.cards.clear(); return (p.get("says") or {}).get("no", "Go on without it."), {}
+    if c.job["press"] == "no" or (c.job["press"] == "no, yes" and len(c.offers) == 1): p = c.cards[-1][1]; c.cards.clear(); return (p.get("says") or {}).get("no", "Go on without it."), {}
     """The first button of the newest card, and the message it sends (suggestCard and installCard in ui/app.js)."""
     kind, p = c.cards.pop(); c.cards.clear(); extra = {}
     if kind == "suggest":
@@ -148,6 +148,11 @@ def run(j, where):
     old = {x["id"] for x in api("GET", "/api/chats")}
     if where == "terminal": term = Term(c)
     else: c.chat = api("POST", "/api/chats", {})["id"]
+    apps = HOME + "/.local/share/applications"; entry = apps + "/everyday.desktop"; os.makedirs(apps, exist_ok=True)
+    changed = bool(j["menu"]) or os.path.exists(entry)
+    if os.path.exists(entry): os.remove(entry)
+    if j["menu"]: open(entry, "w").write(f"[Desktop Entry]\nType=Application\nName={j['menu']}\nExec={j['menu'].lower()}\n")
+    if changed: time.sleep(61)                                 # the Core reads the menu once a minute
     if j["needs"]: cad(j["needs"] == "cad")
     marks = []
     asks = list(j["ask"]); presses = 0; i = -1

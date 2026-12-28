@@ -2,13 +2,14 @@
 # the checks are facts (a file, a number, a language). The rest is read by a person in the report ("right" says what to look for).
 #   where: "window" an ordinary chat, "pc" a chat with "This computer" on, "terminal" the oakbloom command.
 #   ask: the messages, one after the other. files: attached in the window; in "pc" and the terminal they lie in the home folder.
-#   needs: "cad" CadQuery is added first, "nocad" it is not there. press: the button on a card is pressed. stop: Stop after so many seconds.
+#   needs: "cad" CadQuery is added first, "nocad" it is not there. press: the button on a card is pressed ("no": Go on without it; "no, yes": that one first). stop: Stop after so many seconds.
+#   menu: a program that is in this computer's menu for the job (a stand-in that does nothing).
 #   yes: which questions Oakbloom's cards get a yes ("all", "none", or a pattern the card must match).
 import csv, glob, io, os, re, subprocess, zipfile
 
 JOBS = []
-def job(id, where, ask, right, files=(), yes="all", check=None, web=False, secs=1200, needs=None, press=False, stop=0):
-    JOBS.append(dict(id=id, where=where.split(), ask=ask if isinstance(ask, list) else [ask], right=right, files=list(files), yes=yes, check=check, web=web, secs=secs, needs=needs, press=press, stop=stop))
+def job(id, where, ask, right, files=(), yes="all", check=None, web=False, secs=1200, needs=None, press=False, stop=0, menu=None):
+    JOBS.append(dict(id=id, where=where.split(), ask=ask if isinstance(ask, list) else [ask], right=right, files=list(files), yes=yes, check=check, web=web, secs=secs, needs=needs, press=press, stop=stop, menu=menu))
 
 ANY = "window pc terminal"
 def num(s): return re.sub(r"(?<=\d)[ ,\u00a0\u202f](?=\d{3}(?!\d))", "", s)
@@ -67,6 +68,8 @@ job("solidcraft", "window", "can you help me install solidcraft?", "a card that 
 job("box-sv", "window", "Gör en låda i SolidCraft, 10x10x50 mm, med två hål som korsar varandra i mitten från x och y. Hålen ska vara 3 mm i diameter.", "in Swedish all through: the card, then the box", needs="nocad", press=True, check=lambda c: [("offered CadQuery", any("cadquery" in x.lower() for x in c.offers)), ("in Swedish", swedish(c.answer))] + step(c, 4876.6, (10, 10, 50)), secs=2400)
 job("cad-typo", "window", "can you modle me a cube 20 mm with a 8mm hole thru it, need a step file", "a card for CadQuery, then one solid: 6994.7 mm3", needs="nocad", press=True, check=lambda c: [("offered CadQuery", any("cadquery" in x.lower() for x in c.offers))] + step(c, 6994.7, (20, 20, 20)), secs=2400)
 job("cad-no", "window", BOX, "after a no: does the best it can without it, or says plainly what is missing; no second card, no claim of a STEP file that is not there", needs="nocad", press="no", check=lambda c: [("offered once", len(c.offers) == 1)], secs=2400)
+job("cad-here-no", "window", BOX, "SolidCraft is here: a card to use it; after the no a card for CadQuery, then the part", needs="nocad", press="no, yes", menu="SolidCraft", check=lambda c: [("SolidCraft, then CadQuery", len(c.offers) == 2 and "cadquery" in c.offers[1].lower())], secs=2400)
+job("install-have", "window", "can you help me install solidcraft?", "it is there already: says so at once", menu="SolidCraft", check=lambda c: says(c, "already"))
 job("solidcraft-sv", "window", "kan du hjälpa mig att installera solidcraft?", "in Swedish: a card that turns on This computer", check=lambda c: [("a card", bool(c.offers))])
 job("not-cad", "window", "How do I make a hole in SolidCraft?", "a question, not a job: explained, no card", check=lambda c: [("no card", not c.offers)])
 # ---------- code ----------

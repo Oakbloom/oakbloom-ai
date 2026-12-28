@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.201.0';
+const VERSION = '2.203.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -126,8 +126,8 @@ function suggestTools(chat = null) {
   async function cadCard(p) {
     if (!p || p.cad === undefined) return p;
     const r = await self.execute('suggest_tool', { id: 'cadquery', reason: p.cad ? `It makes the part here on your computer. You can open its STEP file in ${p.cad}.` : '' }); if (!r.suggest) return null;
-    return { ...r, sources: [], query: p.cad, summary: p.cad ? 'not on this computer' : r.summary, suggest: { ...r.suggest, goOn: true }, text: (p.cad ? `${p.cad} was not found on the user's computer, and you cannot work in it. ` : '') + r.text,
-      cad: p.cad };
+    return { ...r, sources: [], query: p.cad, summary: p.cad && !p.without ? 'not on this computer' : r.summary, suggest: { ...r.suggest, goOn: true }, text: (p.cad && !p.without ? `${p.cad} was not found on the user's computer, and you cannot work in it. ` : '') + r.text,
+      cad: p.cad, without: p.without };
   }
   const self = { cadCard, cadOpen, DEFS: toolboxLib.suggestDefs(open), has: n => n === 'suggest_tool' || n === 'find_tool',
     label: (n, a) => n === 'find_tool' ? `Looking up tools for ${String((a && a.query) || '').slice(0, 30)}` : `Suggesting ${(toolbox.byId(a && a.id) || {}).name || (a && (a.registry || a.id) ? String(a.registry || a.id).split('/').pop() : 'a tool')}`,

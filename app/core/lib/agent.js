@@ -1899,7 +1899,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     }
     prog.round(done);
     if (early) {                                             // 2.194: the card says it all; the model is not asked
-      const p = early.install || early.suggest, text = offertext.beside(p, early.cad, offertext.swedish(asked()));
+      const p = early.install || early.suggest, text = offertext.beside(p, early.cad, offertext.swedish(asked()), early.without);
       emit({ type: 'text', text });
       store.addMessage(chatId, 'assistant', text, { stats: totals(), model });
       console.log(`[programs] ${String(chatId).slice(0, 8)}: ${p.name} offered before the first step`);
