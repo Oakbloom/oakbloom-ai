@@ -693,6 +693,13 @@ def _dome(y, k, c3, a3, u3):
         out.append(arc)
         out.append({'command': 'sketch.finish', 'params': {}})
         out.append({'command': 'solid.revolve', 'params': {'axis': {'origin': c3, 'dir': a3}, 'operation': op, 'name': nm}})
+    a_, u_ = np.asarray(a3, float), np.asarray(u3, float)
+    for m, hl in enumerate(y.get('holes') or [], 1):         # holes that open in the face under the rounding stay open
+        nm = f'RoundFoot{k}Hole{m}'
+        out.append({'command': 'sketch.create', 'params': {'plane': {'origin': [round(float(q), 6) for q in np.asarray(hl[:3], float)], 'x_dir': u3, 'y_dir': [round(float(q), 6) for q in np.cross(a_, u_)]}, 'name': nm + 'Sketch', 'offset': 0}})
+        out.append({'command': 'sketch.circle.center', 'params': {'center': [0, 0], 'diameter': round(2 * float(hl[3]), 4)}})
+        out.append({'command': 'sketch.finish', 'params': {}})
+        out.append({'command': 'solid.extrude', 'params': {'distance': round(max(R, top if ext else R) + 0.2, 4), 'operation': 'cut', 'name': nm}})
     return out
 
 
@@ -702,12 +709,12 @@ def _foot(y, k, c3, a3, u3):
     rb, R = float(y['rb']), float(y['r'])
     was, off, top = float(y.get('was', rb)), float(y.get('off', 0.0)), float(y.get('top', R))
     ext = abs(was - rb) + off > 0.02 and top > R + 0.05
-    inner, outer = min(was - off, rb) - 0.2, max(was + off, rb) + 0.05
+    inner, outer = min(float(y.get('was0', was)) - off, rb) - 0.2, max(was + off, rb) + 0.05
     r4 = lambda v: [round(float(q), 4) for q in v]
     h = R * math.sqrt(0.5)
     arc = {'command': 'sketch.arc.three_point', 'params': {'start': r4([0.0, rb + R]), 'through': r4([R - h, rb + R - h]), 'end': r4([R, rb])}}
     clear = [[0.0, inner], [0.0, rb + R], [R, rb + R]] + ([[R, outer], [top, outer], [top, inner]] if ext else [[R, inner]])
-    fill = [[R, rb]] + ([[top, rb], [top, inner]] if ext else [[R, inner]]) + [[-0.2, inner], [-0.2, rb + R], [0.0, rb + R]]
+    fill = [[R, rb]] + ([[top, rb], [top, inner]] if ext else [[R, inner]]) + ([[-0.2, inner], [-0.2, rb - 0.05], [0.0, rb - 0.05], [0.0, rb + R]] if y.get('holes') else [[-0.2, inner], [-0.2, rb + R], [0.0, rb + R]])
     out = []
     for nm, pts, op in ((f'RoundFoot{k}Air', clear, 'cut'), (f'RoundFoot{k}', fill, 'join')):
         out.append({'command': 'sketch.create', 'params': {'plane': {'origin': c3, 'x_dir': a3, 'y_dir': u3}, 'name': nm + 'Sketch', 'offset': 0}})
@@ -716,6 +723,13 @@ def _foot(y, k, c3, a3, u3):
             out.append(arc)
         out.append({'command': 'sketch.finish', 'params': {}})
         out.append({'command': 'solid.revolve', 'params': {'axis': {'origin': c3, 'dir': a3}, 'operation': op, 'name': nm}})
+    a_, u_ = np.asarray(a3, float), np.asarray(u3, float)
+    for m, hl in enumerate(y.get('holes') or [], 1):         # holes that open in the face under the rounding stay open
+        nm = f'RoundFoot{k}Hole{m}'
+        out.append({'command': 'sketch.create', 'params': {'plane': {'origin': [round(float(q), 6) for q in np.asarray(hl[:3], float)], 'x_dir': u3, 'y_dir': [round(float(q), 6) for q in np.cross(a_, u_)]}, 'name': nm + 'Sketch', 'offset': 0}})
+        out.append({'command': 'sketch.circle.center', 'params': {'center': [0, 0], 'diameter': round(2 * float(hl[3]), 4)}})
+        out.append({'command': 'sketch.finish', 'params': {}})
+        out.append({'command': 'solid.extrude', 'params': {'distance': round(max(R, top if ext else R) + 0.2, 4), 'operation': 'cut', 'name': nm}})
     return out
 
 
@@ -1977,7 +1991,7 @@ def write(design, path, step=None, log=lambda s: None):
                 cmds, info['check'] = keep_, again
                 info['left_out'] = left = left + ['sloping, curved and free-form faces']
                 info['features'] = sum(1 for c in cmds if c['command'].startswith('solid.'))
-        late_ = re.compile(r'(WideEnd|LipRoom|BallBoss|RoundFoot)\d+(Ring|Air)?(Sketch)?$')
+        late_ = re.compile(r'(WideEnd|LipRoom|BallBoss|RoundFoot)\d+(Ring|Air|Hole\d+)?(Sketch)?$')
         if not info['check'].get('same') and any(late_.match(str(c['params'].get('name', ''))) for c in cmds):
             # (2.203: what was read on the finished part, a wider hole end, the room under a lip, a boss cut to a ball, does
             # not come out in this list's own build (a cut in a body of all but coinciding sides): the list without it, said so)

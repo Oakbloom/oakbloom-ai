@@ -1154,12 +1154,25 @@ def foot_cut(cq, body, c_):
     # size up to its end. The corner is cleared first and then filled, so that the rounding is one face.
     was, off, top = float(c_.get('was', rb)), float(c_.get('off', 0.0)), float(c_.get('top', R))
     ext = abs(was - rb) + off > 0.02 and top > R + 0.05
-    inner, outer = min(was - off, rb) - 0.2, max(was + off, rb) + 0.05
+    # the face it stands on and the boss's end as this body has them (a body built again from its recipe can stand a
+    # few ten-thousandths off: that left hair faces)
+    lv = [float((np.array(f.Center().toTuple()) - c) @ a) for f in body.Faces() if f.geomType() == 'PLANE' and float(np.array(f.normalAt().toTuple()) @ a) > 0.999999]
+    d0 = min((q for q in lv if abs(q) < 0.005), key=abs, default=0.0)
+    d1 = min((q for q in lv if abs(q - top) < 0.005), key=lambda q: abs(q - top), default=top)
+    if d0 or d1 != top:
+        c, top = c + d0 * a, d1 - d0
+        pl = cq.Plane(origin=tuple(c.tolist()), xDir=tuple(u.tolist()), normal=tuple(np.cross(u, a).tolist()))
+    inner, outer = min(float(c_.get('was0', was)) - off, rb) - 0.2, max(was + off, rb) + 0.05   # ('was0': its narrow end, when it was drawn sloping)
     clear = cq.Workplane(pl).moveTo(inner, 0.0).lineTo(rb + R, 0.0).lineTo(rb + R, R)
     clear = turn(clear.lineTo(outer, R).lineTo(outer, top).lineTo(inner, top) if ext else clear.lineTo(inner, R))
-    fill = cq.Workplane(pl).moveTo(inner, -0.2).lineTo(rb + R, -0.2).lineTo(rb + R, 0.0).threePointArc(mid, (rb, R))
+    if c_.get('holes'):                                      # (with holes under the rounding the fill reaches into the part only under the boss itself: a skirt under the rounding would close them)
+        fill = cq.Workplane(pl).moveTo(inner, -0.2).lineTo(rb - 0.05, -0.2).lineTo(rb - 0.05, 0.0).lineTo(rb + R, 0.0).threePointArc(mid, (rb, R))
+    else:
+        fill = cq.Workplane(pl).moveTo(inner, -0.2).lineTo(rb + R, -0.2).lineTo(rb + R, 0.0).threePointArc(mid, (rb, R))
     fill = turn(fill.lineTo(rb, top).lineTo(inner, top) if ext else fill.lineTo(inner, R))
-    return body.cut(clear).fuse(fill).clean()
+    for h in c_.get('holes') or []:                          # holes that open in the face under the rounding stay open
+        fill = fill.cut(cq.Solid.makeCylinder(float(h[3]), max(R, top if ext else R) + 0.2, cq.Vector(*(np.asarray(h[:3], float) + d0 * a).tolist()), cq.Vector(*a.tolist())))
+    return mended(body.cut(clear).fuse(fill).clean())        # (a hole through the fill can leave a face the kernel calls not valid: the part is right)
 
 
 def seat_cut(cq, body, c_):
@@ -11801,9 +11814,11 @@ def lip_room(body, P, Np, per, log=lambda s: None):
         if f.geomType() == 'PLANE':
             n_ = np.array(f.normalAt().toTuple()) @ R
             j = int(np.argmax(np.abs(n_)))
-            if abs(n_[j]) > 0.9999995:
+            if abs(n_[j]) > (0.9999995 if 'roomaslant' in os.environ.get('OAK_OFF', '') else 0.99999):   # (a wall drawn a quarter of a degree off is still the wall)
                 flats.setdefault((j, 1 if n_[j] > 0 else -1), []).append(float((np.array(f.Center().toTuple()) @ R)[j]))
     walls, tests = [], 0
+    coarse_ = 'roomorder' not in os.environ.get('OAK_OFF', '')
+    cap_ = 24000 if coarse_ else 6000
     for j in range(3):
         for s in (1, -1):
             k = np.nonzero(Np[:, j] * s > 0.995)[0]
@@ -11825,15 +11840,34 @@ def lip_room(body, P, Np, per, log=lambda s: None):
                 cells = {}
                 for a_, b_, i_ in zip(cu.tolist(), cv.tolist(), kk.tolist()):
                     cells.setdefault((a_, b_), []).append(i_)
-                hid = set()
-                for key, idx in cells.items():
-                    if len(idx) * per < 0.3 or tests > 6000:
-                        continue
+                hid, done_ = set(), set()
+
+                def test(key):
+                    nonlocal tests
+                    idx = cells.get(key)
+                    if key in done_ or idx is None or len(idx) * per < 0.3 or tests > cap_:
+                        return
+                    done_.add(key)
                     q = P[idx].mean(0)
                     q[j] = c0 + 0.5 * s
                     tests += 1
                     if ins(q):                               # the body is solid where the scan has air in front of this wall
                         hid.add(key)
+                if coarse_:                                  # every second cell each way first, then outwards from each hit
+                    for key in list(cells):                  # (most walls hide nothing, and the tests ran out before the last one)
+                        if key[0] % 2 == 0 and key[1] % 2 == 0:
+                            test(key)
+                    todo = list(hid)
+                    while todo:
+                        q = todo.pop()
+                        for nb_ in ((q[0] + 1, q[1]), (q[0] - 1, q[1]), (q[0], q[1] + 1), (q[0], q[1] - 1), (q[0] + 1, q[1] + 1), (q[0] - 1, q[1] - 1), (q[0] + 1, q[1] - 1), (q[0] - 1, q[1] + 1)):
+                            if nb_ not in done_:
+                                test(nb_)
+                                if nb_ in hid:
+                                    todo.append(nb_)
+                else:
+                    for key in list(cells):
+                        test(key)
                 while hid:                                   # each connected piece of hidden wall
                     todo, comp = [next(iter(hid))], set()
                     while todo:
@@ -11937,27 +11971,60 @@ def foot_round(body, P, Np, per, log=lambda s: None):
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     flats = [(np.array(f.normalAt().toTuple()), np.array(f.Center().toTuple())) for f in body.Faces() if f.geomType() == 'PLANE']
     kept, seen = [], []
+    cands = []
     for f in body.Faces():
-        if f.geomType() != 'CYLINDER':
-            continue
-        try:
-            cy = BRepAdaptor_Surface(f.wrapped).Cylinder()
-        except Exception:
-            continue
-        rb = float(cy.Radius())
-        ad, al = cy.Axis().Direction(), cy.Axis().Location()
-        a0, o = np.array([ad.X(), ad.Y(), ad.Z()]), np.array([al.X(), al.Y(), al.Z()])
-        j = int(np.argmax(np.abs(a0)))
-        if not 2.0 <= rb <= 60.0 or abs(a0[j]) < 0.999999:
-            continue
-        try:
-            v0_ = f.Vertices()[0].Center()                   # (a point on the wall: the face's own middle lies on the axis)
-            m_ = np.array(v0_.toTuple())
-            out_ = m_ - o - ((m_ - o) @ a0) * a0
-            if float(np.array(f.normalAt(v0_).toTuple()) @ out_) < 0.0:
-                continue                                     # (a hole's wall)
-        except Exception:
-            continue
+        kind = f.geomType()
+        if kind == 'CYLINDER':
+            try:
+                cy = BRepAdaptor_Surface(f.wrapped).Cylinder()
+            except Exception:
+                continue
+            rb = float(cy.Radius())
+            ad, al = cy.Axis().Direction(), cy.Axis().Location()
+            a0, o = np.array([ad.X(), ad.Y(), ad.Z()]), np.array([al.X(), al.Y(), al.Z()])
+            j = int(np.argmax(np.abs(a0)))
+            if not 2.0 <= rb <= 60.0 or abs(a0[j]) < 0.999999:
+                continue
+            try:
+                v0_ = f.Vertices()[0].Center()               # (a point on the wall: the face's own middle lies on the axis)
+                m_ = np.array(v0_.toTuple())
+                out_ = m_ - o - ((m_ - o) @ a0) * a0
+                if float(np.array(f.normalAt(v0_).toTuple()) @ out_) < 0.0:
+                    continue                                 # (a hole's wall)
+            except Exception:
+                continue
+            cands.append((f, j, o, rb, rb))
+        elif kind not in ('PLANE', 'TORUS', 'SPHERE') and 'bosssloped' not in os.environ.get('OAK_OFF', ''):
+            # a boss drawn with a sloping side all the way (its outline was read on the rounding): a face turned round
+            # one of the part's axes, a little wider at one end
+            try:
+                vs_, tr_ = f.tessellate(0.05, 0.1)
+                Q = np.array([q.toTuple() for q in vs_])
+                if len(Q) < 24 or f.Area() < 15.0:
+                    continue
+                Qn = np.array([f.normalAt(cq.Vector(*q.tolist())).toTuple() for q in Q[::max(1, len(Q) // 40)]])
+                Qs = Q[::max(1, len(Q) // 40)]
+            except Exception:
+                continue
+            for j in range(3):
+                u_, v_ = [q for q in range(3) if q != j]
+                tq = Q[:, j] - Q[:, j].mean()
+                A = np.c_[2.0 * Q[:, u_], 2.0 * Q[:, v_], np.ones(len(Q)), tq, tq * tq]
+                sol = np.linalg.lstsq(A, Q[:, u_] ** 2 + Q[:, v_] ** 2, rcond=None)[0]
+                rho = np.hypot(Q[:, u_] - sol[0], Q[:, v_] - sol[1])
+                fit = np.sqrt(np.maximum(sol[2] + sol[0] ** 2 + sol[1] ** 2 + sol[3] * tq + sol[4] * tq * tq, 1e-9))
+                sect = len(set(np.floor((np.arctan2(Q[:, v_] - sol[1], Q[:, u_] - sol[0]) + math.pi) / (math.pi / 6)).astype(int).tolist()))
+                if float(np.sqrt(np.mean((rho - fit) ** 2))) > 0.03 or sect < 11 or not 2.0 <= rho.min() <= rho.max() <= 60.0 or rho.max() - rho.min() > 3.0 or rho.max() - rho.min() < 0.05:
+                    continue
+                o = np.zeros(3)
+                o[u_], o[v_], o[j] = float(sol[0]), float(sol[1]), float(Q[:, j].mean())
+                rad = Qs - o
+                rad[:, j] = 0.0
+                if float(np.mean((Qn * rad).sum(1) > 0.0)) < 0.9:
+                    continue                                 # (a hole's wall)
+                cands.append((f, j, o, float(rho.min()), float(rho.max())))
+                break
+    for f, j, o, rb, rhi in cands:
         for s_ in (1.0, -1.0):                               # the boss stands up along a from a face at its foot
             a = np.zeros(3)
             a[j] = s_
@@ -11975,7 +12042,7 @@ def foot_round(body, P, Np, per, log=lambda s: None):
             if len(near) * per < 15.0:
                 continue
             # the face the boss stands on: a flat face of the part looking along a, under the sloping points
-            lev = sorted({round(float((c_ - o) @ a), 3) for n_, c_ in flats if float(n_ @ a) > 0.999999})
+            lev = sorted({round(float((c_ - o) @ a), 6) for n_, c_ in flats if float(n_ @ a) > 0.999999})
             u_, v_ = [q for q in range(3) if q != j]
             best = None
             for tf in lev:
@@ -12012,7 +12079,7 @@ def foot_round(body, P, Np, per, log=lambda s: None):
                 t2 = w2 @ a
                 rho2 = np.linalg.norm(w2 - t2[:, None] * a, axis=1)
                 rms = float(np.sqrt(np.mean((np.hypot(rho2 - rc, t2 - tc) - R) ** 2)))
-                if rms > 0.04 or abs(rc - R - rb) > 0.5 or abs(tc - R - (tf + float((o - o2) @ a))) > 0.15:
+                if rms > 0.04 or not rb - 0.5 <= rc - R <= rhi + 0.5 or abs(tc - R - (tf + float((o - o2) @ a))) > 0.15:
                     continue                                 # (no one circle, or it does not touch both the boss and the face)
                 if best is None or len(k) > len(best[0]):
                     best = (k, R, tf, rms, o2, rc - R)
@@ -12031,20 +12098,49 @@ def foot_round(body, P, Np, per, log=lambda s: None):
                 continue                                     # (the part is that rounding there already)
             bb_ = f.BoundingBox()
             top = max(float((np.array([bb_.xmin, bb_.ymin, bb_.zmin]) - o) @ a), float((np.array([bb_.xmax, bb_.ymax, bb_.zmax]) - o) @ a)) - tf
+            ends_ = [q - tf for q in lev if abs(q - tf - top) < 0.25]     # (a sloping face's box is loose: the boss ends on its flat end)
+            if ends_:
+                top = min(ends_, key=lambda q: abs(q - top))
             c = o2 + (tf - float((o2 - o) @ a)) * a
-            g = {'foot': {'c': [round(float(q), 4) for q in c], 'a': a.tolist(), 'rb': round(float(rb2), 3), 'r': R, 'was': round(rb, 4), 'off': round(float(np.linalg.norm((o2 - o) - ((o2 - o) @ a) * a)), 4), 'top': round(top, 4)}, 'cut': True, 'made': 'foot'}
+            g = {'foot': {'c': [round(float(q), 6) for q in c], 'a': a.tolist(), 'rb': round(float(rb2), 3), 'r': R, 'was': round(rhi, 4), **({'was0': round(rb, 4)} if rhi > rb + 1e-6 else {}), 'off': round(float(np.linalg.norm((o2 - o) - ((o2 - o) @ a) * a)), 4), 'top': round(top, 6)}, 'cut': True, 'made': 'foot'}
+            holes, bad = [], False                             # holes along the boss that open under the rounding
+            for f2 in body.Faces():
+                if f2.geomType() != 'CYLINDER':
+                    continue
+                try:
+                    c2 = BRepAdaptor_Surface(f2.wrapped).Cylinder()
+                except Exception:
+                    continue
+                d2, l2 = c2.Axis().Direction(), c2.Axis().Location()
+                if abs(abs(float(np.array([d2.X(), d2.Y(), d2.Z()]) @ a)) - 1.0) > 1e-6:
+                    continue
+                h0 = np.array([l2.X(), l2.Y(), l2.Z()])
+                h0 = h0 + float((c - h0) @ a) * a
+                dd, rh = float(np.linalg.norm(h0 - c)), float(c2.Radius())
+                b2 = f2.BoundingBox()
+                ts = [float((np.array(q) - c) @ a) for q in ((b2.xmin, b2.ymin, b2.zmin), (b2.xmax, b2.ymax, b2.zmax))]
+                if dd < 0.05 or dd - rh > rb2 + R or dd + rh < rb2 or max(ts) < -0.05 or min(ts) > 0.05:
+                    continue                                 # (the boss itself or its own hole, clear of the rounding, or not reaching the face)
+                if dd - rh < rb2 + 0.02:
+                    bad = True                               # (it cuts into the boss too: left as it is)
+                elif not any(np.linalg.norm(h0 - np.array(q[:3])) < 0.01 for q in holes):
+                    holes.append([float(q) for q in h0] + [rh])   # (as the part has them, to the last digit: the cut lies on the hole's own wall)
+            if bad:
+                continue
+            if holes:
+                g['foot']['holes'] = holes
             if os.environ.get('OAK_LDBG'):
                 log(f'     {g}')
             try:
                 nb = foot_cut(cq, body, g['foot'])
                 n2 = near_share(nb, P[k], 1500, 0.1) if nb.isValid() and len(nb.Solids()) == 1 else 0.0
-                if n2 >= 0.9 and len(nb.Faces()) <= len(body.Faces()) + 2:
+                if n2 >= 0.9 and len(nb.Faces()) <= len(body.Faces()) + 2 + 3 * len(holes):
                     body = nb.Solids()[0]
                     kept.append(g)
                     seen.append((rb, o, (j, s_)))
                     log(f"a round boss of d {2 * rb2:.2f} with a rounded foot of r {R:.2f} in the scan ({len(k) * per:.0f} mm2, all the way round along {'xyz'[j]}): its foot made that rounding")
                 else:
-                    log(f"a round boss of d {2 * rb2:.2f} with a rounded foot of r {R:.2f} in the scan: not kept ({round(100 * n2)} % of the rounding within 0.1 mm, {len(nb.Faces()) - len(body.Faces())} more faces)")
+                    log(f"a round boss of d {2 * rb2:.2f} with a rounded foot of r {R:.2f} in the scan: not kept ({round(100 * n2)} % of the rounding within 0.1 mm, {len(nb.Faces()) - len(body.Faces())} more faces, valid {nb.isValid()}, {len(nb.Solids())} solids)")
             except Exception as e:
                 log(f"a round boss with a rounded foot in the scan: {str(e)[:80]}")
     return body, kept

@@ -36,6 +36,35 @@ for name, off in (('with', ''), ('without', 'roundfoot')):
             o['feat'] = [c['params'].get('name') for c in json.load(open(name + '-features.json'))['commands'] if c['command'] == 'solid.revolve']
     out[name] = o
 os.environ['OAK_OFF'] = ''
+# a boss that the build drew with one sloping side all the way, and a hole that opens under the rounding: the part
+# as such a build leaves it, read against the real part's surface
+import numpy as np, oak_skin as S
+def part(foot):
+    p = cq.Workplane('XY').rect(90, 60).extrude(9)
+    if foot:
+        p = p.union(cq.Workplane('XY').workplane(offset=-4.6).center(12, -3).circle(12).extrude(4.6))
+        p = p.edges(cq.selectors.BoxSelector((-1, -16, -0.1), (25, 10, 0.1))).fillet(3.6)
+    else:
+        p = p.union(cq.Solid.makeCone(12.9, 11.8, 4.6, cq.Vector(12, -3, 0), cq.Vector(0, 0, -1)))
+    for x, y, d in ((12, -3, 16), (27.6, -3, 16), (-36, 20, 9)):
+        p = p.cut(cq.Workplane('XY').workplane(offset=-5).center(x, y).circle(2.0).extrude(d + 5))
+    return p.val()
+real, drawn = part(True), part(False)
+v, t = real.tessellate(0.01, 0.05)
+T = np.array([[q.x, q.y, q.z] for q in v])[np.array(t)]
+N = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+A = 0.5 * np.linalg.norm(N, axis=1)
+N = N / np.maximum(np.linalg.norm(N, axis=1), 1e-30)[:, None]
+P, Nf = S.sample(T, N, A, 300000, seed=13)[:2]
+for name, off in (('sloped', ''), ('sloped_off', 'bosssloped')):
+    os.environ['OAK_OFF'] = off
+    log = []
+    nb, cuts = L.foot_round(drawn, P, Nf, float(A.sum()) / len(P), log.append)
+    out[name] = {'log': log, 'cuts': len(cuts), 'holes': len((cuts[0]['foot'].get('holes') or [])) if cuts else 0, 'valid': bool(nb.isValid()), 'volume': nb.Volume(), 'faces': len(nb.Faces()),
+                 'torus': [round(f._geomAdaptor().Torus().MinorRadius(), 2) for f in nb.Faces() if f.geomType() == 'TORUS'], 'cones': sum(1 for f in nb.Faces() if f.geomType() == 'CONE'),
+                 'again': (lambda b2: [bool(b2.isValid()), round(b2.Volume(), 1)])(L.foot_cut(cq, drawn, cuts[0]['foot'])) if cuts else None}
+out['sloped_true'] = [real.Volume(), len(real.Faces()), drawn.Volume()]
+os.environ['OAK_OFF'] = ''
 print(json.dumps(out))
 `], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 }).trim().split('\n').pop());
 const w = r.with, o = r.without;
@@ -51,4 +80,11 @@ ok(w.said === 1, 'the build says that it made one rounded foot');
 ok(new RegExp(`valid True, ${w.faces} faces`).test(w.script), 'the design script builds the same part by itself: ' + w.script);
 ok(w.list && JSON.stringify(w.feat) === JSON.stringify(['RoundFoot1Air', 'RoundFoot1']), 'the feature list builds the same part, the foot as two turned outlines: ' + JSON.stringify(w.feat));
 ok(!o.err && o.torus.length === 0 && Math.abs(o.volume - r.true) > Math.abs(w.volume - r.true) + 50, 'without the rule the foot is steps, further from the real part: ' + JSON.stringify(o.torus) + ' ' + o.volume);
+{ const g = r.sloped, f = r.sloped_off, [tv, tf, dv] = r.sloped_true;
+  ok(g.cuts === 1 && g.valid && g.log.some(l => /boss of d 24\.0\d with a rounded foot of r 3\.6\d .*its foot made that rounding/.test(l)), 'a boss drawn with a sloping side all the way gets its upright side and rounded foot: ' + JSON.stringify(g.log));
+  ok(g.torus.length === 1 && Math.abs(g.torus[0] - 3.6) < 0.06 && g.cones === 0, 'one rounded face, no slope left: ' + JSON.stringify(g.torus) + ' ' + g.cones);
+  ok(g.holes === 1 && Math.abs(g.volume - tv) < 0.002 * tv && Math.abs(dv - tv) > 5 * Math.abs(g.volume - tv), `the hole that opens under the rounding stays open (volume ${g.volume} against ${tv}; as drawn ${dv})`);
+  ok(g.faces <= tf + 3, 'about the faces of the real part: ' + g.faces + ' against ' + tf);
+  ok(g.again && g.again[0] && Math.abs(g.again[1] - g.volume) < 0.5, 'the cut made again from its record is the same part: ' + JSON.stringify(g.again));
+  ok(f.cuts === 0 && f.cones === 1, 'without the rule the sloping boss stays'); }
 console.log('t205_round_foot_unit: ' + n + ' passed');
