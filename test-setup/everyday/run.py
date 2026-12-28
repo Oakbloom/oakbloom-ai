@@ -129,6 +129,12 @@ def press(c):
     if p.get("turnOn"): return f"Install {p['name']} on this computer. First look up its maker's own way to install it here.", extra
     return f"Yes, install {p['name']} with this command{'' if p.get('only') else ', then use it for what I asked'}: {p['command']}", {"install": p["command"]}
 
+def whole(ms):
+    """The answer as the user reads it: also what was written between the steps. Empty when nothing came after the last step."""
+    last = max((i for i, m in enumerate(ms) if m["role"] == "user"), default=-1)
+    said = [m["content"] or "" for m in ms[last + 1:] if m["role"] in ("assistant", "error")]
+    return "\n\n".join(x for x in said if x.strip()) if said and said[-1].strip() else ""
+
 # What no answer may have, whatever was asked.
 def smells(c):
     t = c.answer; s = []
@@ -168,7 +174,7 @@ def run(j, where):
         why = term.say(q, j["secs"]) if term else window_say(c, q, j["files"] if i == 0 and where == "window" else [], at + (j["stop"] if i == 0 and j["stop"] else j["secs"]), extra)
         if term and not c.chat: c.chat = next((x["id"] for x in api("GET", "/api/chats") if x["id"] not in old), None)
         ms = api("GET", f"/api/chats/{c.chat}")["messages"] if c.chat else []
-        c.answers.append(next((m["content"] or "" for m in reversed(ms) if m["role"] in ("assistant", "error")), "")); marks.append((q, time.time() - at)); c.log += json.dumps(ms, ensure_ascii=False)
+        c.answers.append(whole(ms)); marks.append((q, time.time() - at)); c.log += json.dumps(ms, ensure_ascii=False)
         if why and not (i == 0 and j["stop"]): break
         if j["press"] and c.cards and presses < 3 and not term:
             presses += 1; q, extra = press(c)
