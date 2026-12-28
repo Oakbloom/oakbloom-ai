@@ -24,5 +24,6 @@
  "lib/update.js": 3,
  "lib/workspace.js": 21,
  "terminal.js": 4,
+ "ui/markdown.js": 1,
  "ui/setup.js": 9
 }

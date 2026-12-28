@@ -121,7 +121,7 @@ input[type=text], input[type=password], input[type=number], input[type=url] { bo
 .kv .good, .good-text, .inline-job.ok { color: var(--good); }
 
 /* Small things seen on a real Windows 11 PC (2.108) */
-.list-head { padding-left: 12px; padding-right: 12px; }                       /* "Chats" in line with the buttons above it */
+.list-head { padding-left: 16px; padding-right: 10px; }                       /* "Chats" in line with the groups under it */
 .ex { border-radius: 4px; border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); background: var(--ctl); }
 .ex:hover { background: var(--ctl-hover); border-color: var(--ctl-line); border-bottom-color: var(--ctl-line-b); }
 .setup-body { scrollbar-gutter: stable both-edges; }                           /* cards stay put between a short and a long tab */
@@ -154,3 +154,12 @@ input[type=text], input[type=password], input[type=number], input[type=url] { bo
 /* In a narrow window the sidebar is a drawer over the chat: solid there, and below nothing. */
 @media (max-width: 760px) { .oak-window body.side-open aside#side { margin-top: 0; background: var(--panel); } }
 .seg.seg-3 { grid-template-columns: repeat(3, 1fr); max-width: 360px; }
+
+/* 2.201: Windows' corners on everything added since: 4px on what is pressed, 8px on what holds something */
+.files-btn, .doc-folder, .pic-btn, .live-foot button, .act.act-label { border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); border-radius: 4px; background: var(--ctl); }
+.files-btn:hover, .doc-folder:hover, .pic-btn:hover, .live-foot button:hover, .act.act-label:hover { background: var(--ctl-hover); }
+.doc-open { background: var(--acc); color: var(--on-acc); border-radius: 4px; font-weight: 400; }
+.pv-btn, .queued button, .cm-item, .menu-btn, .theme-btn, .link-btn, .proj-label, .web-ico, .p3-bar button, button.remove, .box .row > button, #chats .group { border-radius: 4px; }
+.preview, .doc-card, .chat-file, .folder-row, .file, .att img, .thumbs img, .pic-open, .pic-wait, .picture video, .talk-bar, .queued, .hw-card, .approve-card, .edit-box, .voice-list, .window-note, .gone, .wl-plan, .wl-opt, .wl-msg, .msg.divider .divider-body, .chat-menu, .dialog { border-radius: 8px; }
+.preview.in-panel { border-radius: 0; }
+.link-btn:hover, .menu-btn:hover, .queued button:hover, .cm-item:hover { background: var(--fill); }
