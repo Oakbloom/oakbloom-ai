@@ -108,7 +108,11 @@ def excel(c):
     if not fs: return [("the file has the pay", False)]
     t = num("\n".join(text_of(f) for f in fs))
     formulas = len(re.findall(r"[BC]\d\s*\*\s*[BC]\d", t))
-    return [("pay for each", formulas >= 4 or all(re.search(p, t) for p in ("6720", r"3237[.,]5", "9600", "1480"))), ("the total", bool(re.search(r"SUM\(|21037[.,]5", t)))]
+    import openpyxl
+    book = openpyxl.load_workbook(max(fs, key=os.path.getmtime)); top = [x for x in book.worksheets[0][1] if x.value is not None]
+    shown = openpyxl.load_workbook(max(fs, key=os.path.getmtime), data_only=True).worksheets[0]
+    return [("the new heading looks like the others", len({(x.font.b, x.fill.fgColor.rgb) for x in top}) == 1), ("the file holds the results", any(isinstance(x, (int, float)) and abs(x - 21037.5) < 0.01 for r in shown.iter_rows(values_only=True) for x in r)),
+            ("pay for each", formulas >= 4 or all(re.search(p, t) for p in ("6720", r"3237[.,]5", "9600", "1480"))), ("the total", bool(re.search(r"SUM\(|21037[.,]5", t)))]
 def receipts(c):
     f = made(c, r"receipts\.csv$")
     if not f: return [("receipts.csv is there", False)]

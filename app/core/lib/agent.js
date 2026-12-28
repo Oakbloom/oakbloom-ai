@@ -274,7 +274,7 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
 function withFiles(content, files) {
   if (!files || !files.length) return content;
   // at (2.203): where the file itself is, for the steps that work with it (lib/attached.js).
-  const blocks = files.map(f => `<file name="${String(f.name).replace(/"/g, "'")}"${f.at ? ` saved_at="${f.at}"` : ''}>\n${f.text}\n</file>`);
+  const blocks = files.map(f => `<file name="${String(f.name).replace(/"/g, "'")}"${f.at ? ` saved_at="${f.at}"` : ''}>\n${f.short || f.text}\n</file>`);
   // A model rebuilt the user's workbook with create_document: right numbers, but the user's own formats and other sheets were gone.
   const kinds = [...new Set(files.filter(f => f.at).map(f => ({ x: 'openpyxl', d: 'python-docx', p: 'python-pptx' }[(/\.([xdp])(?:ls|oc|pt)[xm]$/i.exec(f.name) || [])[1]?.toLowerCase()])).filter(Boolean))];
   if (kinds.length) blocks.push(`(To change ${files.length > 1 ? 'such a file' : 'this file'}, change the saved one with run_python and ${kinds.join(', ')} and save it under a new name: its look stays. create_document only makes new, plain files.)`);

@@ -259,6 +259,12 @@ function counted(list) {
   })));
   return { rows: out, found };
 }
+// The same in words, for the model.
+function valuesNote(all, mend) {
+  const bad = all.filter(x => x.error), good = all.filter(x => !x.error), said = [...good.filter(x => x.total), ...good.filter(x => !x.total)].slice(0, 12);
+  return [said.length ? `The formulas give ${said.map(x => `${x.cell} = ${+x.value.toFixed(4)}`).join(', ')}${good.length > said.length ? ' and so on' : ''}.` : '',
+    bad.length ? `Excel will show an error: ${bad.slice(0, 5).map(x => `${x.cell}, ${x.error}`).join('; ')}. ${mend}` : ''].filter(Boolean).join(' ');
+}
 const rowsOf = (sheet, how) => withTotals((sheet.rows || []).slice(0, 100000).map(r => (Array.isArray(r) ? r : [r])), { asTyped: sheet.asTyped, ...how });
 const hasHeader = (sheet, rows) => sheet.header !== false && rows.length > 1 && rows[0].every(v => typeof v === 'string' && !v.startsWith('='));
 const filterEnd = rows => (rows.length > 2 && isTotal(rows[rows.length - 1]) ? rows.length - 1 : Math.max(1, rows.length));   // 2.129: a total row stays at the bottom when the list is sorted
@@ -383,13 +389,11 @@ function build(args) {
     const wrong = [], made = []; for (const s of sheets) rowsOf(s, { wrong, made });
     const changed = made.length ? `Totals written as formulas: ${made.slice(0, 5).join(', ')}${made.length > 5 ? ' and more' : ''}.` : '';
     const check = wrong.length ? `Check the total${wrong.length > 1 ? 's' : ''}: ${wrong.slice(0, 5).map(w => `${w.cell} says ${w.n}, but the numbers above it add up to ${w.sum} (${w.formula})`).join('; ')}. If it is meant to be their sum, create the file again with the formula.` : '';
-    const all = counted(sheets.slice(0, 50).map((s, i) => ({ ...s, name: s.name || `Sheet${i + 1}` }))).found, bad = all.filter(x => x.error), good = all.filter(x => !x.error);
-    const said = [...good.filter(x => x.total), ...good.filter(x => !x.total)].slice(0, 12);
-    const values = [said.length ? `The formulas give ${said.map(x => `${x.cell} = ${+x.value.toFixed(4)}`).join(', ')}${good.length > said.length ? ' and so on' : ''}.` : '',
-      bad.length ? `Excel will show an error: ${bad.slice(0, 5).map(x => `${x.cell}, ${x.error}`).join('; ')}. Make the file again with that mended.` : ''].filter(Boolean).join(' ');
+    const all = counted(sheets.slice(0, 50).map((s, i) => ({ ...s, name: s.name || `Sheet${i + 1}` }))).found;
+    const values = valuesNote(all, 'Make the file again with that mended.');
     const note = [changed, check, values].filter(Boolean).join('\n');
     return { buffer, kind: 'excel', note, summary: `Excel workbook, ${sheets.length} sheet${sheets.length > 1 ? 's' : ''}, ${cells.toLocaleString('en-GB')} rows` };
   } catch (e) { return { error: e.message }; }
 }
 
-module.exports = { makeDocx, makeXlsx, build, DEF, zip, crc32 };
+module.exports = { makeDocx, makeXlsx, build, DEF, zip, crc32, valuesNote };

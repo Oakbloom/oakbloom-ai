@@ -204,6 +204,11 @@ class Session:
             dia = self.value(dia, 'diameter') if dia is not None else 2 * self.value(p.get('radius'), 'radius')
             d.circle(sk(), self.pt(p.get('center', [0, 0]), 2, 'center'), dia)
         elif cmd == 'sketch.rectangle.center':
+            if p.get('size') is not None:   # 2.203: the full width and height (a corner was taken for the size: a plate twice as big)
+                c, w = p.get('center') or [0, 0], p['size']
+                self.pt(c, 2, 'center'); self.pt(w, 2, 'size')
+                half = lambda a, b: a + b / 2 if not isinstance(a, str) and not isinstance(b, str) else f'({b}) / 2' if a == 0 else f'({a}) + ({b}) / 2'
+                p = {k: v for k, v in p.items() if k != 'size'} | {'corner': [half(a, b) for a, b in zip(c, w)]}
             d.rectangle(sk(), self.pt(p.get('center', [0, 0]), 2, 'center'), self.pt(p.get('corner'), 2, 'corner'))
         elif cmd in ('sketch.spline.fit_tolerance', 'sketch.spline.fit_point', 'sketch.spline'):
             pts = p.get('points')
@@ -463,7 +468,7 @@ COMMANDS = {
     'sketch.create': '{name, plane: "XY"|"XZ"|"YZ", offset?}',
     'sketch.line': '{sketch, points: [[x,y],...], closed?: true}',
     'sketch.circle.center': '{sketch, center: [x,y], diameter}',
-    'sketch.rectangle.center': '{sketch, center: [x,y], corner: [x,y]}',
+    'sketch.rectangle.center': '{sketch, center: [x,y], size: [width, height]}',
     'sketch.spline.fit_tolerance': '{sketch, points: [[x,y],...], tolerance?}',
     'solid.extrude': '{sketch, distance, operation: "new"|"join"|"cut", direction?: "negative"|"symmetric", through_all?: true, name?}',
     'solid.pattern.circular': '{features: [name], axis: "Z" | {origin: [x,y,z], dir: [x,y,z]}, count}',

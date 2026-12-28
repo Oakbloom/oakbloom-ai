@@ -112,18 +112,25 @@ const missingPackages = () => wantedPackages().filter(p => !fs.existsSync(path.j
 function packageStatus() {
   try { const of = wantedPackages().length; return { have: of - missingPackages().length, of, busy: !!fetching }; } catch { return null; }
 }
+async function fetchPackage(p) {
+  const r = await fetch(p.url || PACKAGES_URL() + p.file, { signal: AbortSignal.timeout(10 * 60000) });
+  if (!r.ok) throw new Error(`${p.file}: HTTP ${r.status}`);
+  const body = Buffer.from(await r.arrayBuffer());
+  if (crypto.createHash('sha256').update(body).digest('hex') !== p.sha256) throw new Error(`${p.file} did not match its checksum`);
+  const to = path.join(cacheDir(), p.file), part = `${to}.${process.pid}-${++parts}.part`;
+  fs.writeFileSync(part, body); fs.renameSync(part, to);
+}
+let parts = 0, office = null;
+// The small ones for Office files, at once, also while the big ones are still on their way.
+function fetchOffice() {
+  if (!office) office = (async () => { fs.mkdirSync(cacheDir(), { recursive: true }); for (const p of missingPackages().filter(x => x.url)) await fetchPackage(p); })().finally(() => { office = null; });
+  return office;
+}
 function fetchPackages() {
   if (!fetching) fetching = (async () => {
     fs.mkdirSync(cacheDir(), { recursive: true });
-    const want = missingPackages(); let n = 0;
-    for (const p of want) {
-      const r = await fetch(p.url || PACKAGES_URL() + p.file, { signal: AbortSignal.timeout(10 * 60000) });
-      if (!r.ok) throw new Error(`${p.file}: HTTP ${r.status}`);
-      const body = Buffer.from(await r.arrayBuffer());
-      if (crypto.createHash('sha256').update(body).digest('hex') !== p.sha256) throw new Error(`${p.file} did not match its checksum`);
-      const to = path.join(cacheDir(), p.file);
-      fs.writeFileSync(to + '.part', body); fs.renameSync(to + '.part', to); n++;
-    }
+    const want = missingPackages().sort((a, b) => !a.url - !b.url); let n = 0;
+    for (const p of want) { if (fs.existsSync(path.join(cacheDir(), p.file))) continue; await fetchPackage(p); n++; }
     return n;
   })().finally(() => { fetching = null; });
   return fetching;
@@ -284,6 +291,11 @@ async function runPython({ file, code, timeout_seconds } = {}, signal) {
   else return { ok: false, text: 'Error: give "file" (a .py file in the workspace) or "code".', summary: 'nothing to run' };
   if (input != null && SHELL_LINE.test(input)) return needsFull('that is a shell command, not Python.');
   fs.mkdirSync(cacheDir(), { recursive: true });
+  // 2.203: a program that wants an Office package which is not here yet waits for it (the model otherwise fetched it by hand, each time).
+  let program = input; if (program == null) try { program = fs.readFileSync(path.resolve(folder(), target), 'utf8'); } catch { program = ''; }
+  if (/^\s*(?:from|import)\s[^#\n]*\b(openpyxl|docx|pptx|xlsxwriter|pypdf|pandas)\b/m.test(program) && missingPackages().some(p => p.url)) {
+    let late; await Promise.race([fetchOffice().catch(e => console.log(`[workspace] Office packages: ${e.message}`)), new Promise(ok => { late = setTimeout(ok, 60000); if (signal) signal.addEventListener('abort', ok, { once: true }); })]); clearTimeout(late);
+  }
   const started = Date.now();
   const before = snapshot();
   // 2.43: the Parts folder is mounted read-only at /parts (Node lets the runner read it, never write it).

@@ -251,7 +251,7 @@ installed.configure(ROOT);
 const memory = require('./lib/memory');
 memory.configure(DATA);
 docs.configure(DATA);
-const attached = require('./lib/attached'); attached.configure(DATA);   // 2.203: the attached files themselves
+const longtable = require('./lib/longtable'), attached = require('./lib/attached'); attached.configure(DATA);   // 2.203: the attached files themselves
 folders.configure(docs);      // PDF, Word, Excel and PowerPoint files in the user's folders (2.32.6: was never connected)
 ctx.configure(DATA);
 lightws.configure({ root: path.join(ROOT, 'light'), folder: HOME.workspace, projects: projectDirs.root() });
@@ -938,7 +938,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     if (here) ws = here;
     else if (!ws) files = await wsNow();
     // 2.203: what the user attached is there from the first step that works in the folder.
-    if (ws) ws = attached.into(ws, { files: () => attached.filesIn(store.messages(chatId)), write: here ? async (f, bytes) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, bytes, { flag: 'wx' }); } : ws.writeBytes });
+    if (ws) ws = attached.into(ws, { files: () => attached.filesIn(store.messages(chatId)), write: here ? async (f, bytes) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, bytes, { flag: 'wx' }); } : ws.writeBytes, where: here ? null : ws === lightws ? lightws.wsPath : workspace.windowsPathOf });
     // The chat's Thinking choice, turned into what this model understands (nothing for its default).
     const think = thinking.requestFields((store.getChat(chatId) || {}).thinking, model);
     let thought = false;
@@ -1219,6 +1219,8 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
     content = head;
   }
   files = files.map(f => (f.text.length > pasteLimit && !/^\[doc:[0-9a-f]{12}\]/.test(f.text) ? { ...f, text: docs.keep(f.name, f.text, pasteLimit).text, chars: f.text.length } : f));
+  // 2.203: of a long table the model sees the start and the odd rows, and works with the file (needs a folder it can work in).
+  if (lightws.status().ready || (store.getChat(chatId) || {}).place === 'computer') files = files.map(f => { const short = f.at && !f.short && longtable.short(f.name, f.text); return short ? { ...f, short } : f; });
   if (!content && !saved.length && !files.length) return sendJson(res, 400, { error: 'the message is empty' });
 
   return answer(res, chatId, model, body.webSearch, emit => {

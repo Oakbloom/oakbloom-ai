@@ -22,6 +22,9 @@ const A = L('attached'), root = path.join(T, 'Workspace'); fs.mkdirSync(root); A
   assert.strictEqual(ws().version, 7); await ws().execute('run_python', {});
   assert.deepStrictEqual(ran, [['run_python', 'hours.xlsx,sales.csv']]); assert(fs.readFileSync(path.join(root, h.at)).equals(xlsx), 'the bytes as they were');
   fs.writeFileSync(path.join(root, s.at), 'changed'); await ws().execute('run_python', {}); assert.strictEqual(fs.readFileSync(path.join(root, s.at), 'utf8'), 'changed');
+  // another chat with the same file: the same place while the file is as it was, its own once it was changed, and put back when it was deleted
+  assert.strictEqual(give([{ name: 'hours.xlsx', text: '## Sheet: A\nAda,40' }], 'c9')[0].at, 'attached/hours.xlsx'); assert.strictEqual(give([{ name: 'sales.csv', text: 'a,b\n1,2\n' }], 'c9')[0].at, 'attached/sales (3).csv');
+  fs.rmSync(path.join(root, h.at)); assert.strictEqual(give([{ name: 'hours.xlsx', text: '## Sheet: A\nAda,40' }], 'c9')[0].at, 'attached/hours.xlsx'); await ws().execute('run_python', {}); assert(fs.existsSync(path.join(root, h.at)));
   assert.strictEqual(A.into(null, {}), null); assert(/files are there: attached\/hours\.xlsx, attached\/sales\.csv\. Open them/.test(ws().attached())); assert.strictEqual(A.into(base, { files: () => [], write }).attached(), '');
   // a deleted chat takes along the copy that is still as it was, not the changed one
   const gone = L('chatfiles').filesOf({ chats: [rows], others: () => [], workspace: root, projects: path.join(T, 'Projects'), parts: T, made: { pathOf: () => null }, copyOf: () => null, original: A.bin });
@@ -38,3 +41,4 @@ const A = L('attached'), root = path.join(T, 'Workspace'); fs.mkdirSync(root); A
   assert.strictEqual(fn('q', [f('a.csv', 'attached/a.csv')]), '<file name="a.csv" saved_at="attached/a.csv">\nT\n</file>\n\nq');
   assert(/<\/file>\n\n\(To change this file, change the saved one with run_python and openpyxl .*\)\n\nq$/.test(fn('q', [f('a.XLSX', 'attached/a.XLSX')])));
   assert(/such a file.*openpyxl, python-docx/.test(fn('q', [f('a.xlsx', 'x'), f('b.docx', 'y')]))); }
+assert(/unpackArchive\([^\n]*extractDir/.test(require('node:fs').readFileSync(__dirname + '/../app/core/lib/light-runner.mjs', 'utf8')), 'packages never unpack into the user\'s folder');

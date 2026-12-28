@@ -23,6 +23,7 @@ const some = (n, one, many = one + 's') => (n === 1 ? `a ${one}` : `${n} ${many}
 function outline(cmd, p) {
   if (/^sketch\.circle/.test(cmd)) { const d = p.diameter != null ? p.diameter : num(p.radius) === null ? null : 2 * num(p.radius); return { kind: 'circle', d: d === null ? null : mm(d), at: list(p.center).map(num), r: num(d) / 2 }; }
   if (/^sketch\.rectangle/.test(cmd)) {
+    if (cmd === 'sketch.rectangle.center' && p.size != null) { const s = list(p.size).map(num), at = list(p.center || [0, 0]).map(num); return s.length === 2 && at.length === 2 && ![...s, ...at].includes(null) ? { kind: 'rectangle', w: Math.abs(s[0]), h: Math.abs(s[1]), at } : { kind: 'rectangle' }; }
     const c = list(p.center || [0, 0]).map(num), k = list(p.corner).map(num), ok = cmd === 'sketch.rectangle.center' && c.length === 2 && k.length === 2 && ![...c, ...k].includes(null);
     return ok ? { kind: 'rectangle', w: 2 * Math.abs(k[0] - c[0]), h: 2 * Math.abs(k[1] - c[1]), at: c } : { kind: 'rectangle' };
   }

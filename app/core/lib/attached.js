@@ -42,6 +42,8 @@ function stamp(files, { chat, root, folder = '', full = false }) {
       for (let i = 2; ; i++) {
         const key = name.toLowerCase(), u = used[key];
         if (u && u.id === id && u.chat === chat) break;
+        // The same file in another chat has the same place, as long as nobody changed or deleted it there.
+        if (u && u.id === id) { const there = path.join(root, 'attached', name); let now = null; try { now = fs.readFileSync(there); } catch { /* not there */ } if (!now || now.equals(fs.readFileSync(bin(id)))) { if (!now && u.placed) { delete u.placed; changed = true; } break; } }
         if (!u && !fs.existsSync(path.join(root, 'attached', name))) { used[key] = { id, chat }; changed = true; break; }
         name = `${stem} (${i})${ext}`;
       }
@@ -53,8 +55,9 @@ function stamp(files, { chat, root, folder = '', full = false }) {
 }
 
 // A workspace whose first step in an answer puts the chat's attached files in place. files(): those of the chat's messages;
-// write(at, bytes): how a file is written there.
-function into(ws, { files, write }) {
+// write(at, bytes): how a file is written there. where(path): where a file of the folder is on this computer (none: "This computer",
+// where the files are the user's own and only what was approved happens to them).
+function into(ws, { files, write, where = null }) {
   if (!ws) return ws;
   let done = false;
   const place = async signal => {
@@ -69,7 +72,18 @@ function into(ws, { files, write }) {
   };
   // Said when the workspace is switched on: a model that only saw the path in the message still typed the whole file into its program.
   const attached = () => { const at = files().map(f => f.at); return at.length ? ` The user's ${at.length > 1 ? 'files are' : 'file is'} there: ${at.join(', ')}. Open ${at.length > 1 ? 'them' : 'it'} from there, do not type the contents again.` : ''; };
-  return Object.create(ws, { attached: { value: attached }, execute: { value: async (name, args, signal, onProgress) => { await place(signal); return ws.execute(name, args, signal, onProgress); } } });
+  return Object.create(ws, { attached: { value: attached }, execute: { value: async (name, args, signal, onProgress) => { await place(signal); const r = await ws.execute(name, args, signal, onProgress); return where && r && r.files && name.startsWith('run_') ? finished(r, files(), where) : r; } } });
+}
+// The workbooks a program just saved: their formulas' results and the look of new cells (lib/sheetfix.js).
+function finished(result, files, where) {
+  let origins = null; const notes = [];
+  for (const f of result.files.filter(x => /\.xls[xm]$/i.test(x)).slice(0, 4)) try {
+    origins = origins || files.filter(x => /\.xls[xm]$/i.test(x.name)).map(x => { try { return fs.readFileSync(bin(x.orig)); } catch { return null; } }).filter(Boolean);
+    const at = where(f), done = require('./sheetfix').finish(fs.readFileSync(at), origins); if (!done) continue;
+    if (done.buffer) fs.writeFileSync(at, done.buffer);
+    if (done.note) notes.push(`${f}: ${done.note}`);
+  } catch (e) { console.log(`[sheet] ${e.message}`); }                    // the file stays as the program wrote it
+  return notes.length ? { ...result, text: `${result.text}\n${notes.join('\n')}` } : result;
 }
 // The files with a place in these messages, each place once.
 function filesIn(messages) {

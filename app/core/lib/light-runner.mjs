@@ -54,7 +54,7 @@ try {
   const uses = n => new RegExp(String.raw`^\s*(?:from|import)\s[^#\n]*\b${n}\b`, 'm').test(program), asked = Object.keys(WHEELS).filter(uses);
   if (uses('pandas') && /excel/i.test(program)) asked.push('openpyxl');
   const have = fs.readdirSync(cache);
-  for (const n of new Set(asked.flatMap(a => WHEELS[a]))) { const w = have.find(f => f.startsWith(n + '-') && f.endsWith('.whl')); if (w) py.unpackArchive(new Uint8Array(fs.readFileSync(`${cache}/${w}`)), 'whl'); }
+  for (const n of new Set(asked.flatMap(a => WHEELS[a]))) { const w = have.find(f => f.startsWith(n + '-') && f.endsWith('.whl')); if (w) py.unpackArchive(new Uint8Array(fs.readFileSync(`${cache}/${w}`)), 'whl', { extractDir: py.runPython('import site; site.getsitepackages()[0]') }); }   // (without a place it unpacks into the user's folder)
   const needs = asked.some(a => a === 'docx' || a === 'pptx') ? '\nimport lxml, typing_extensions' + (asked.includes('pptx') ? ', PIL' : '') : '';
   await py.loadPackagesFromImports(program + also + needs, { messageCallback: m => { if (/^Loading|^Loaded/.test(m)) process.stderr.write(`[${m}]\n`); },
     errorCallback: m => {

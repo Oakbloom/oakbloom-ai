@@ -20,6 +20,7 @@ a.deepStrictEqual(plainLines('call_command', { id: 'sketch.create', params: { na
 a.strictEqual(cadShort('call_command', { id: 'timeline.delete', params: {} }), 'run timeline delete');
 // a block drawn with its hole in it; a circle outside it is not called a hole; nothing is made up when a size is a sum
 const drawn = (c, corner = [10, 10]) => plainLines('batch', { commands: [s('sketch.create', { name: 'p' }), s('sketch.rectangle.center', { sketch: 'p', corner }), s('sketch.circle.center', { sketch: 'p', center: c, diameter: 6 }), s('solid.extrude', { sketch: 'p', distance: 8 })] })[0];
+require('node:assert').strictEqual(plainLines('batch', JSON.parse(JSON.stringify(plate).replace('"corner":[20,15]', '"size":[40,30]'))).join(), plainLines('batch', plate).join(), 'a rectangle by its size (2.203)');
 a.strictEqual(drawn([0, 0]), 'Make a block of 20 × 20 × 8 mm, with a round hole, 6 mm across'); a.strictEqual(drawn([30, 0]), 'Make a shape from the outline “p”, 8 mm thick'); a.strictEqual(drawn([0, 0], ['w / 2', 10]), 'Make a shape from the outline “p”, 8 mm thick');
 // many steps, broken calls, other programs
 a.strictEqual(plainLines('batch', { commands: Array.from({ length: 20 }, (_, i) => s('parameters.add', { name: `n${i}`, expression: '1 mm' })) }).at(-1), 'and 13 more steps, all under Details');
