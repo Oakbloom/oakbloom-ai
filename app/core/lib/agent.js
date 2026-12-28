@@ -936,8 +936,9 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   // 2.203: a part made later in the chat that is clearly further from the scan than Oakbloom's own build is said to
   // be so, by the app (asked to change a place on the built part, the model drew the part again from nothing: a
   // whole wall was gone, 75 % against 91 %, and its answer said that it worked). The first build stays as it is.
+  // Not after a plain question, where the model only compared something.
   const worseNote = last => {
-    if (OFF.has('worsesaid') || !last || typeof last.w03 !== 'number') return '';
+    if (OFF.has('worsesaid') || !last || typeof last.w03 !== 'number' || !stepExported(rowsNow())) return '';   // only when this answer wrote a part
     const row = rowsNow().filter(m => m.role === 'assistant' && m.data && m.data.built).pop(), b = row && row.data.built;
     return SS.worse(last, b, offertext.swedish(asked()));
   };
