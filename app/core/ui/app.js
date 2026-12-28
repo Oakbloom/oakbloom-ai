@@ -97,6 +97,11 @@ function speedLine(s) {
   if (s.rounds > 1) parts.push(`${s.rounds} rounds`);
   return parts.join(' · ');
 }
+// 2.203: with little room (the 3D view open beside the chat) only the speed and the total show; the rest shows when you point at it.
+function showSpeed(node, line) {
+  node.title = line;
+  node.replaceChildren(...line.split(' · ').filter(Boolean).map((t, i) => el('span', /^(wrote|read) |rounds$/.test(t) ? 'more' : null, (i ? ' · ' : '') + t)));
+}
 // 2.37: 3D and CAD files a message can carry (saved in the Parts folder; the model gets their path).
 const CAD_EXT = /\.(stl|step|stp|3mf|obj|iges|igs|ply|glb|gltf|dxf)$/i;
 // 2.201: line icons in the text colour, for the steps, files, folders and cards (emoji had each system's own colours and sizes).
@@ -384,10 +389,10 @@ function makeTurn() {
   turn.stopLive = () => {
     if (!speed.classList.contains('live')) return;
     const l = turn.lastLive;
-    speed.textContent = l ? `${l.tokensPerSecond} tok/s · wrote ${l.tokens}` : '';
+    showSpeed(speed, l ? `${l.tokensPerSecond} tok/s · wrote ${l.tokens}` : '');
     speed.classList.remove('live');
   };
-  turn.setSpeed = (s, live) => { if (live) turn.lastLive = s; speed.textContent = live ? `Writing… ${s.tokensPerSecond} tok/s · ${s.tokens} so far` : speedLine(s); speed.classList.toggle('live', !!live); };
+  turn.setSpeed = (s, live) => { if (live) turn.lastLive = s; if (live) { speed.removeAttribute('title'); speed.textContent = `Writing… ${s.tokensPerSecond} tok/s · ${s.tokens} so far`; } else showSpeed(speed, speedLine(s)); speed.classList.toggle('live', !!live); };
   turn.setStatus('');
   return turn;
 }
@@ -1057,9 +1062,14 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') $('viewer').
 
 // ---------- log / scrolling ----------
 const log = $('log');
-let stick = true;
-log.addEventListener('scroll', () => { stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80; });
-function keepScrolled() { if (stick) log.scrollTop = log.scrollHeight; }
+// The log stays at its end until you scroll up. 2.203: only a move upwards lets go of the end: a picture that got its height
+// just after the chat opened looked like a scroll away from it, and the chat stood above its end.
+let stick = true, lastTop = 0;
+const atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+log.addEventListener('scroll', () => { if (atEnd()) stick = true; else if (log.scrollTop < lastTop) stick = false; lastTop = log.scrollTop; });
+function keepScrolled() { if (stick) { log.scrollTop = log.scrollHeight; lastTop = log.scrollTop; } }
+log.addEventListener('load', keepScrolled, true);   // every picture and page in the chat, once it has its height
+new ResizeObserver(keepScrolled).observe(log);      // the window or the message box changed its size
 function clearLog() { forgetFiles(); Part3D.forget(); log.querySelectorAll('.msg').forEach(n => n.remove()); $('empty').hidden = false; }
 
 log.addEventListener('click', e => {
@@ -1128,7 +1138,7 @@ function renderChat(messages, chat) {
   for (const c of cards) if (newest && c.compareDocumentPosition(newest) & Node.DOCUMENT_POSITION_FOLLOWING) c.answered();   // answered by a later message
   if (turn) turn.flush();
   refreshActions();
-  log.scrollTop = log.scrollHeight; stick = true;
+  stick = true; keepScrolled();
 }
 // 2.40: the model suggests a tool (2.72: a built-in one, or one from the MCP Registry). Only the user adds it, with the button here; the clicked
 // button turns into the download's progress. The card also shows when the chat is opened again.

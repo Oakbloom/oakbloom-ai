@@ -849,6 +849,8 @@ a.btn-quiet.about-support { text-decoration: none; display: inline-block; }
 .msg-foot .actions, .msg-foot .speed { margin: 0; }
 .msg-foot .actions { margin-left: -7px; }   /* the first picture in line with the text */
 .msg-foot .speed.live { order: -1; }
+.msg-foot { container-type: inline-size; }
+@container (max-width: 640px) { .msg-foot .speed .more { display: none; } }   /* 2.203: one line beside the 3D view */
 .msg.asking .msg-foot { display: none; }   /* it waits for you, not the other way round */
 .msg .error.by-user { color: var(--quiet); font-size: 13px; }
 /* The Tools menu opens above the whole message box, not over what is written in it. */
