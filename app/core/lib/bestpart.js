@@ -520,7 +520,12 @@ function levelsWin(levels, other, kind, faces) {
 // 2.161: and a sides build of real faces only takes over from a levels build with a free-form patch when it is no
 // further off (within 0.5 and within 0.1 mm) and has at most twice the faces: clean faces beat a patch.
 const sidesCleaner = (sides, levels, faces) => !!sides && !!levels && !!faces && faces.patch === true && sum5(sides) >= sum5(levels) && sum1(sides) >= sum1(levels) && faces.sides <= 2 * faces.levels + 20;
-const sidesBetter = (sides, levels, faces) => sidesCleaner(sides, levels, faces) || sidesBetter0(sides, levels, faces);
+// 2.196: and from a levels build whose sloping faces were cut into its blocks afterwards (it draws a part along one
+// direction that has faces along none), when the sides build is no further off within 0.5 mm, closer within 0.1 mm
+// (3 points, both ways together) and has at most twice the faces: a chain spacer's levels build, 16 faces with its
+// four chamfers cut, had lost the seats of its two holes that the sides build, 26 faces, draws.
+const sidesTruer = (sides, levels, faces) => !!sides && !!levels && !!faces && faces.slopes > 0 && sum5(sides) >= sum5(levels) && sum1(sides) >= sum1(levels) + 3 && faces.sides <= 2 * faces.levels + 20;
+const sidesBetter = (sides, levels, faces) => sidesCleaner(sides, levels, faces) || sidesTruer(sides, levels, faces) || sidesBetter0(sides, levels, faces);
 const sidesBetter0 = (sides, levels, faces) => !!sides && !!levels && sum5(sides) > sum5(levels) + 2 && !(faces && faces.sides > 4 * faces.levels + 40 && !(faces.sides <= 300 && sum5(sides) >= sum5(levels) + 15))
   && !(faces && faces.sides > faces.levels && sum5(sides) <= sum5(levels) + 6 && sum1(sides) < sum1(levels) - 20)
   // 2.139: nor with half as many faces again when the levels build is already close (90 % both ways within 0.5 mm),
@@ -532,7 +537,8 @@ const sidesBetter0 = (sides, levels, faces) => !!sides && !!levels && sum5(sides
 // matters more than the time.) Under 50 % the levels build is no starting point and the other builds decide.
 // 2.161: a close levels build that holds a free-form patch (not all of its surface flat or round) is tried from its
 // sides too: they draw the same place with real faces when they can (the Prusa belt holder's bolt hole and groove).
-const sidesWorthTrying = (s, build) => !!s && s.w05 >= 50 && (!levelsDone(s) || !!(build && typeof build.simple_area === 'number' && build.simple_area < 99.5));
+// 2.196: and so is one whose sloping faces were cut into its blocks afterwards.
+const sidesWorthTrying = (s, build) => !!s && s.w05 >= 50 && (!levelsDone(s) || !!(build && typeof build.simple_area === 'number' && build.simple_area < 99.5) || !!(build && build.slopes > 0));
 const levelsDone = s => !!s && s.w05 >= 97 && (typeof s.b05 !== 'number' || s.b05 >= 95);
 // Worth keeping next to a closer skin, as the clean version (a warped print: the skin follows the warp).
 const levelsKept = s => !!s && s.w05 >= 70;

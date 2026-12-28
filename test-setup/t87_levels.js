@@ -48,7 +48,7 @@ const sec = t => +((Date.now() - t) / 1000).toFixed(1);
       t = Date.now(); r = await call('scan.sides', { scan, step: step2, stl: stl2, design: py2, ...withSc, ...(frame ? { frame } : {}) });
       const s3 = BP.failed(r) ? { err: r.text.slice(0, 300) } : BP.readJson(r); s3.s = sec(t);
       if (!s3.err && s3.valid) { try { s3.score = P3.compare(stl2, scan).score; } catch (e) { s3.compare_err = e.message; } }
-      const win = BP.sidesBetter(s3.score, b.score, { sides: s3.faces, levels: b.faces, patch: b.simple_area < 99.5 && s3.simple_area >= 99.5 });
+      const win = BP.sidesBetter(s3.score, b.score, { sides: s3.faces, levels: b.faces, patch: b.simple_area < 99.5 && s3.simple_area >= 99.5, slopes: b.slopes || 0 });
       console.log(`${label}: levels ${b.faces} faces, ${fmt(b.score)}; from its sides ${s3.score ? `${s3.faces} faces, ${fmt(s3.score)}, ${s3.s} s` : 'not built: ' + (s3.err || s3.compare_err || 'not valid')}: ${win ? 'the sides build stays' : 'the levels build stays'}`);
       if (win) { try { fs.unlinkSync(path.join(OUT, `${label}-levels-features.json`)); } catch {}   // 2.125: the replaced build's feature list goes with it
         try { fs.renameSync(py2.replace(/\.py$/, '-features.json'), path.join(OUT, `${label}-levels-features.json`)); } catch {}   // 2.134: the sides build's list in its place

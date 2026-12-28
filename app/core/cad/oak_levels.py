@@ -7207,7 +7207,7 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
                     log(f'rounded bodies not kept ({round(100 * n2, 1)} % against {round(100 * near, 1)} % within 0.3 mm, {len(body.Faces())} -> {len(b2.Faces())} faces)')
             except Exception as e:
                 log(f'rounded bodies: {str(e)[:100]}')
-    if best[0] < 0.97 and len(best[3].Faces()) <= SLOPE_FACES:
+    if best[0] < (0.97 if 'tinyramps' in os.environ.get('OAK_OFF', '') else 0.995) and len(best[3].Faces()) <= SLOPE_FACES:
         # 2.145: a sloping flat face that this direction drew as a square block: cut to its plane
         near, r, mk, body = best
         try:
@@ -7304,6 +7304,8 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
     except Exception:
         pass
     info['left_out'] = out_
+    if any(g_.get('slope') for g_ in rec.get('cuts') or []):   # (2.196: this build's sloping faces were cut into its blocks afterwards)
+        info['slopes'] = len([g_ for g_ in rec['cuts'] if g_.get('slope')])
     if rec.get('patterns'):
         info['patterns'] = [_pattern_info(rec, q) for q in rec['patterns']]
     if rec.get('mirror'):
@@ -10985,6 +10987,7 @@ def _inside_pts(body, P, want=None, any_=False):
 
 SLOPE_MM2 = 20.0     # a sloping flat face of the scan inside the body counts from this area on
 SLOPE_FACES = 300    # not looked for on a body of more faces (the race bracket's 1,122-face levels build: minutes, for nothing)
+SLOPE_SMALL = 8.0    # (2.196: from this area on, with a bar on the gain that goes with the face's size)
 SLOPE_GAIN = 0.003   # and its cut stays when the part comes this much closer to the scan
 
 
@@ -11295,6 +11298,11 @@ def slope_cuts(body, P, Np, per, score, log=lambda s: None):
     slo = np.abs(Np).max(1) < 0.99
     ins, far = _inside_pts(body, P, slo)
     sl = ins & slo
+    # 2.196: a small sloping face counts too (the Prusa motor plate's foot is a wedge of 3 x 6 mm that was drawn as a
+    # block: 14 mm2 of it lie inside the body). The part then has to come closer by three quarters of that face's share
+    # of the scan at least (and by 0.1 %), where the fixed bar asks more than so small a face can give. (Half the share
+    # and 0.05 % let a flat spot of 9 mm2 on a free-form face through: a cut for no gain.)
+    SLOPE_MM2 = globals()['SLOPE_MM2'] if 'tinyramps' in os.environ.get('OAK_OFF', '') else SLOPE_SMALL
     if sl.sum() * per < SLOPE_MM2:
         return body, []
     Y = P[_inside_pts(body, P, ~slo)[0]]                     # square faces of the scan inside the body: of cuts not made (yet)
@@ -11321,6 +11329,10 @@ def slope_cuts(body, P, Np, per, score, log=lambda s: None):
             n = Nx[best].mean(0)
             n /= np.linalg.norm(n)
         left &= ~best
+        if best.sum() * per < globals()['SLOPE_MM2'] and (Nx[best] @ n > 0.9976).mean() < 0.7:
+            # (2.196: a small face has to be flat by its normals too, 70 % within 4 degrees. A strip of a rounded edge
+            #  lies within the 0.12 mm as well, and its cut left a chamfer that ended in a notch: a door latch)
+            continue
         o = X[best].mean(0)
         j = int(np.argmin(np.abs(n)))
         found.append({'n': n, 'o': o, 'j': j, 'm': best, 'lo': float(X[best][:, j].min()), 'hi': float(X[best][:, j].max()), 'free': [True, True]})
@@ -11347,6 +11359,34 @@ def slope_cuts(body, P, Np, per, score, log=lambda s: None):
                 if not body.isInside(cq.Vector(*q.tolist())):
                     f[e_], f['free'][k_] = float(c[f['j']] + sg * (t + 0.5)), False
                     break
+    if 'tinyramps' not in os.environ.get('OAK_OFF', ''):
+        vs = np.array([v.toTuple() for v in body.Vertices()])
+        for f in found:
+            # 2.196: an end set onto a face where the part itself ends (a wedge standing out of a wall, as long as its
+            # block): the cut runs a millimetre on, or a wall of no thickness is left standing in that face
+            for k_, (e_, sg) in enumerate((('lo', -1.0), ('hi', 1.0))):
+                if f['free'][k_]:
+                    continue
+                Xm = X[f['m']]
+                nr_ = Xm[np.abs(Xm[:, f['j']] - f[e_]) < 1.5]
+                if not len(nr_):
+                    continue
+                c = nr_.mean(0) - 0.3 * f['n']
+                c[f['j']] = f[e_] + sg * 0.3
+                if not body.isInside(cq.Vector(*c.tolist())):
+                    f[e_] += sg * 1.0
+            # and a plane that passes a corner line of the body by a hair goes through it (else a face a few
+            # thousandths wide is left along that line)
+            d = (vs - f['o']) @ f['n']
+            k = (np.abs(d) < 0.05) & (vs[:, f['j']] > f['lo'] - 1e-3) & (vs[:, f['j']] < f['hi'] + 1e-3)
+            if k.sum() >= 2 and np.ptp(d[k]) < 0.01:
+                vk = vs[k][np.argsort(vs[k][:, f['j']])]
+                t_ = vk[-1] - vk[0]
+                if np.linalg.norm(t_) > 1.0:                 # (the plane turned by that hair too, to hold the line itself)
+                    t_ /= np.linalg.norm(t_)
+                    n_ = f['n'] - (f['n'] @ t_) * t_
+                    f['n'] = n_ / np.linalg.norm(n_)
+                f['o'] = f['o'] + float((vk[0] - f['o']) @ f['n']) * f['n']
     for a in found:                                          # two faces that meet end to end along one axis
         for b in found:
             if a is b or a['j'] != b['j'] or not (a['free'][1] and b['free'][0]) or abs(a['hi'] - b['lo']) > 1.5:
@@ -11358,6 +11398,7 @@ def slope_cuts(body, P, Np, per, score, log=lambda s: None):
                 a['hi'] = b['lo'] = 0.5 * (a['hi'] + b['lo'])
             a['free'][1] = b['free'][0] = False
     cuts, base = [], None
+    nd_ = 4 if 'tinyramps' in os.environ.get('OAK_OFF', '') else 7        # (2.196: four decimals left the cut a hair off the body's own faces: faces of no area)
     for f in found:
         n, o, j, best, lo, hi = f['n'], f['o'], f['j'], f['m'], f['lo'], f['hi']
         if hi - lo < 1.0:
@@ -11376,10 +11417,14 @@ def slope_cuts(body, P, Np, per, score, log=lambda s: None):
             foot = X[best][np.abs(X[best][:, q] - e) < 0.5][:40]
             deep = sum(body.isInside(cq.Vector(*(f_ + 1.5 * d - 0.3 * n).tolist())) for f_ in foot)
             if len(foot) and deep > 0.6 * len(foot):
+                e0_, big_ = e, 0.0
                 for fc in body.Faces():
-                    if fc.geomType() == 'PLANE' and abs(abs(fc.normalAt().toTuple()[q]) - 1.0) < 1e-6 and abs(fc.Center().toTuple()[q] - e) < 0.8:
-                        e = fc.Center().toTuple()[q]
-                frm[str(q)] = round(float(e), 4)
+                    if fc.geomType() == 'PLANE' and abs(abs(fc.normalAt().toTuple()[q]) - 1.0) < 1e-6 and abs(fc.Center().toTuple()[q] - (e if nd_ == 4 else e0_)) < 0.8:
+                        if nd_ == 4:
+                            e = fc.Center().toTuple()[q]
+                        elif fc.Area() > big_:               # (2.196: the biggest such face, not the last one met)
+                            e, big_ = fc.Center().toTuple()[q], fc.Area()
+                frm[str(q)] = round(float(e), nd_)
         # the scan's own faces beyond the plane, between the ends, where the body has its faces: the part is there
         up = (P - o) @ n                                     # (a face that curves a little lies up to a millimetre off its plane: that is the same face)
         over = (~far) & (up > 0.35) & ((up > 1.0) | (Np @ n < 0.9)) & (P[:, j] > lo + 0.2) & (P[:, j] < hi - 0.2)
@@ -11391,7 +11436,7 @@ def slope_cuts(body, P, Np, per, score, log=lambda s: None):
         if over.sum() > 0.1 * best.sum():
             log(f'a sloping face of {best.sum() * per:.0f} mm2 inside the part: no cut (the scan has {over.sum() * per:.0f} mm2 of the part beyond it)')
             continue
-        g = {'slope': {'o': [round(float(v), 4) for v in o], 'n': [round(float(v), 6) for v in n], 'axis': j, 'lo': round(lo, 4), 'hi': round(hi, 4), **({'from': frm} if frm else {})}}
+        g = {'slope': {'o': [round(float(v), nd_) for v in o], 'n': [round(float(v), max(6, nd_)) for v in n], 'axis': j, 'lo': round(lo, nd_), 'hi': round(hi, nd_), **({'from': frm} if frm else {})}}
         nb = cut_boxes(body, [g], log)
         if not g.get('cut') or len(nb.Faces()) > len(body.Faces()) + 4:
             log(f"a sloping face of {best.sum() * per:.0f} mm2 inside the part: its cut not kept ({'no sound solid' if not g.get('cut') else f'{len(body.Faces())} -> {len(nb.Faces())} faces'})")
@@ -11410,7 +11455,7 @@ def slope_cuts(body, P, Np, per, score, log=lambda s: None):
             continue
         base = score(body) if base is None else base
         now = score(nb)
-        if now < base + SLOPE_GAIN:
+        if now < base + (SLOPE_GAIN if 'tinyramps' in os.environ.get('OAK_OFF', '') else max(0.001, min(SLOPE_GAIN, 0.75 * best.sum() / len(P)))):
             log(f'a sloping face of {best.sum() * per:.0f} mm2 inside the part: its cut not kept ({100 * now:.1f} % against {100 * base:.1f} % within 0.3 mm)')
             continue
         log(f"a sloping flat face of {best.sum() * per:.0f} mm2 that was drawn as a block: cut to its plane, {len(body.Faces())} -> {len(nb.Faces())} faces, {100 * base:.1f} -> {100 * now:.1f} % within 0.3 mm")

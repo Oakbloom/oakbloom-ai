@@ -46,7 +46,7 @@ ok(q.faces[1] <= r.true_faces + 1, `no more faces than the real part has: ${q.fa
 ok(q.near > 0.99, 'the scan lies on it: ' + q.near);
 const sl = q.cuts.map(c => c.slope);
 ok(sl.every(c => c.axis === 0 && Math.abs(c.n[1] - c.n[2]) < 0.02 && Math.abs(Math.abs(c.n[0]) - 0.0872) < 0.02) && sl[0].n[0] * sl[1].n[0] < 0, 'each a plane sloping 45 degrees and leaning 5 degrees to its side: ' + JSON.stringify(sl));
-ok(sl.some(c => Math.abs(c.lo + 15) < 1e-6) && sl.some(c => Math.abs(c.hi - 15) < 1e-6), 'their outer ends on the block\'s own walls: ' + JSON.stringify(sl.map(c => [c.lo, c.hi])));
+ok(sl.some(c => Math.abs(c.lo + 16) < 1e-6) && sl.some(c => Math.abs(c.hi - 16) < 1e-6), 'their outer ends run 1 mm out through the block\'s own walls (2.196): ' + JSON.stringify(sl.map(c => [c.lo, c.hi])));
 ok(sl.every(c => c.from && Math.abs(c.from['2'] - 6) < 1e-6 && Object.keys(c.from).length === 1), 'and each ends on the plate the ramp comes down onto: ' + JSON.stringify(sl.map(c => c.from)));
 ok(Math.abs(r.again - q.volume) < 1e-6 * q.volume, 'the cuts as written rebuild the same part (the design script\'s way)');
 ok(r.same.cuts.length === 0 && r.same.faces[0] === r.same.faces[1], 'a build that is the part already is left alone: ' + JSON.stringify(r.same.log));
