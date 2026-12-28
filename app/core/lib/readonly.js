@@ -9,10 +9,10 @@ const os = require('node:os');
 // Splits a command line into simple commands of plain words. null: something in it (a variable, a substitution, a file
 // written with >, a loop, a job in the background) that this file does not follow.
 function split(text) {
-  const cmds = []; let words = [], w = null, i = 0;
+  const cmds = []; let words = [], w = null, i = 0, piped = false;            // piped: what the command before it writes goes into it
   const s = String(text || '').replace(/\\\n/g, ' ');
   const endWord = () => { if (w !== null) { words.push(w); w = null; } };
-  const endCmd = () => { endWord(); if (words.length) { cmds.push(words); words = []; return true; } return false; };
+  const endCmd = () => { endWord(); if (words.length) { words.piped = piped; piped = false; cmds.push(words); words = []; return true; } return false; };
   const add = (c, glob) => { w = w || { t: '', glob: false, quoted: false }; w.t += c; if (glob) w.glob = true; };
   while (i < s.length) {
     const c = s[i];
@@ -40,7 +40,7 @@ function split(text) {
     if (c === '&' && s.startsWith('&>/dev/null', i)) { endWord(); i += 11; continue; }
     if (c === '&' && s[i + 1] !== '&') return null;
     if (c === '|' && s[i + 1] === '&') return null;
-    if (c === '&' || c === '|') { if (!endCmd()) return null; i += s[i + 1] === c ? 2 : 1; continue; }
+    if (c === '&' || c === '|') { if (!endCmd()) return null; piped = c === '|' && s[i + 1] !== c; i += s[i + 1] === c ? 2 : 1; continue; }
     if (c === ';' || c === '\n') { endCmd(); i++; continue; }
     if (c === ' ' || c === '\t') { endWord(); i++; continue; }
     if (c === '~' && w === null && /^~(?=\/|\s|$|[|;&])/.test(s.slice(i))) { add(os.homedir()); i++; continue; }
@@ -152,22 +152,23 @@ function ofSystem(name) {
   return false;
 }
 
-// Does this command only look? cwd: the folder it runs in. A "cd" in it moves the folder for what follows.
+// One simple command that only looks: the folder the next one runs in (a "cd" moves it). null: it does more, or it is not known.
+function looksOnce([name, ...args], at) {
+  if (name.quoted || name.glob) return null;
+  if (name.t === 'cd') return args.length > 1 || (args[0] && (args[0].glob || args[0].t === '-')) ? null : path.resolve(at, args[0] ? args[0].t : os.homedir());
+  if (args.length === 1 && args[0].t === '--version' && !args[0].quoted && ofSystem(name.t)) return at;
+  const f = Object.prototype.hasOwnProperty.call(OK, name.t) && OK[name.t];
+  if (typeof f !== 'function' || !f(args, at)) return null;
+  // Whatever the program: no word of it may be a file that is not to be read (these only name or list files).
+  if (!NAMES.has(name.t) && args.some(w => !flag(w) && w.t && fs.existsSync(path.resolve(at, w.t)) && !mayRead(w.t, at))) return null;
+  return at;
+}
+// Does this command only look? cwd: the folder it runs in.
 function onlyLooks(command, cwd = os.homedir()) {
   const cmds = split(command);
   if (!cmds || !cmds.length) return false;
   let at = cwd;
-  for (const [name, ...args] of cmds) {
-    if (name.quoted || name.glob) return false;
-    if (name.t === 'cd') { if (args.length > 1 || (args[0] && (args[0].glob || args[0].t === '-'))) return false; at = path.resolve(at, args[0] ? args[0].t : os.homedir()); continue; }
-    if (args.length === 1 && args[0].t === '--version' && !args[0].quoted && ofSystem(name.t)) continue;
-    const f = Object.prototype.hasOwnProperty.call(OK, name.t) && OK[name.t];
-    if (typeof f !== 'function') return false;
-    if (!f(args, at)) return false;
-    // Whatever the program: no word of it may be a file that is not to be read (these only name or list files).
-    if (!NAMES.has(name.t) && args.some(w => !flag(w) && w.t && fs.existsSync(path.resolve(at, w.t)) && !mayRead(w.t, at))) return false;
-  }
-  return true;
+  return cmds.every(c => (at = looksOnce(c, at)) !== null);
 }
 
-module.exports = { onlyLooks, mayRead, split };
+module.exports = { onlyLooks, looksOnce, mayRead, split };
