@@ -44,6 +44,18 @@ const CHATS = {
     const ALL = '21.4 tok/s · wrote 2547 · read 6475 in 45.2 s · 164.7 s total · 4 rounds'; let l = await line(); if (l.text !== ALL || l.h > 24 || l.foot > 36) bad.push('with room: ' + JSON.stringify(l));
     await pg.evaluate(() => openPanel({ html: '<p>Hello</p>' }, 'A page')); await pg.waitForTimeout(400); l = await line(); if (l.text !== '21.4 tok/s · 164.7 s total' || l.tip !== ALL || l.h > 24 || l.foot > 36) bad.push('beside the pane: ' + JSON.stringify(l));
     if (await gap() > 2) bad.push(`beside the pane: ${await gap()} px above its end`);
+    // 2.204: while an answer is written a small move upwards stays, coming down follows again, and Stop leaves the chat at its end
+    await pg.evaluate(() => { closePanel(); newChat(); }); await pg.fill('#input', 'slowtool please'); await pg.keyboard.press('Enter');
+    await pg.waitForFunction(() => { const l = document.getElementById('log'); return l.scrollHeight > l.clientHeight + 150; }, null, { timeout: 30000 }); await pg.mouse.move(700, 300);
+    const top = () => pg.evaluate(() => document.getElementById('log').scrollTop);
+    for (const [name, turns] of [['one turn of 40 px', [40]], ['a slow move, 8 px at a time', [8, 8, 8]]]) {
+      if (await gap() > 2) bad.push(`${name}: not at the end before it`);
+      for (const d of turns) { await pg.mouse.wheel(0, -d); await pg.waitForTimeout(60); }
+      await pg.waitForTimeout(150); const at = await top(); await pg.waitForTimeout(700); if (Math.abs(await top() - at) > 1 || await gap() < 15) bad.push(`${name}: moved from ${at} to ${await top()}, ${await gap()} px above the end`);
+      await pg.mouse.wheel(0, 5000); await pg.waitForTimeout(400); if (await gap() > 2) bad.push(`${name}: does not follow again, ${await gap()} px above the end`);
+    }
+    if (!await pg.locator('#stop').isVisible()) bad.push('the answer was over too soon for this test');
+    await pg.click('#stop'); await pg.getByText('Continue', { exact: true }).waitFor(); await pg.waitForTimeout(300); if (await gap() > 2) bad.push(`after Stop: ${await gap()} px above the end`);
     await pg.screenshot({ path: `${OUT}/end-${scheme}.png` }); assert.deepStrictEqual(errs, []); await pg.context().close();
   }
   await b.close(); assert.deepStrictEqual(bad, []); console.log('a chat opens at its end: all passed'); end(0);

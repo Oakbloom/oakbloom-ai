@@ -831,6 +831,7 @@ function refreshActions() {
     bar.append(actionButton('copy', 'Copy message', b => navigator.clipboard.writeText(u._text || '').then(() => flashButton(b, 'Copied'))));
     if (u.dataset.id) bar.append(actionButton('edit', 'Edit message', () => startEdit(u)));
   }
+  keepScrolled();   // 2.204: the buttons under a stopped answer take a line of their own
 }
 
 // ---------- read aloud ----------
@@ -1065,8 +1066,12 @@ const log = $('log');
 // The log stays at its end until you scroll up. 2.203: only a move upwards lets go of the end: a picture that got its height
 // just after the chat opened looked like a scroll away from it, and the chat stood above its end.
 let stick = true, lastTop = 0;
-const atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-log.addEventListener('scroll', () => { if (atEnd()) stick = true; else if (log.scrollTop < lastTop) stick = false; lastTop = log.scrollTop; });
+// 2.204: the smallest move upwards lets go (a slow touchpad); coming down to near the end takes hold again.
+log.addEventListener('scroll', () => {
+  const top = log.scrollTop, left = log.scrollHeight - top - log.clientHeight;
+  if (left < 2 || (top > lastTop && left < 80)) stick = true; else if (top < lastTop) stick = false;
+  lastTop = top;
+});
 function keepScrolled() { if (stick) { log.scrollTop = log.scrollHeight; lastTop = log.scrollTop; } }
 log.addEventListener('load', keepScrolled, true);   // every picture and page in the chat, once it has its height
 new ResizeObserver(keepScrolled).observe(log);      // the window or the message box changed its size
