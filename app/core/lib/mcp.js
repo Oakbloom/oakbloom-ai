@@ -8,6 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
+const { cut, cadShort } = require('./plainsteps');
 
 const PROTOCOL = '2025-06-18';
 const START_MS = 30000;           // starting and the first handshake (a CAD kernel can take a while)
@@ -293,10 +294,10 @@ function toResult(r) {
     try {
       const j = JSON.parse(leadingJson(text));   // SolidCraft adds a note line after the JSON
       const pick = j && typeof j === 'object' && !Array.isArray(j) ? ['message', 'summary', 'status', 'result'].map(k => j[k]).find(v => typeof v === 'string' && v.trim()) : null;
-      first = pick || (Array.isArray(j) ? `${j.length} items` : Object.entries(j || {}).filter(([, v]) => v !== null && typeof v !== 'object').map(([k, v]) => `${k}: ${v}`).join(', ') || 'done');
-    } catch { first = text.replace(/\s+/g, ' ').slice(0, 60); }
+      first = pick || (Array.isArray(j) ? `${j.length} items` : Object.entries(j || {}).filter(([, v]) => v !== null && typeof v !== 'object').map(([k, v]) => (k === 'done' && typeof v === 'number' ? `${v} ${v === 1 ? 'step' : 'steps'} done` : `${k}: ${v}`)).join(', ') || 'done');
+    } catch { first = text; }
   }
-  out.summary = out.ok ? (png && !first ? 'picture' : first.slice(0, 60)) : first.replace(/^Error from the connector:\s*/, '').slice(0, 80);
+  out.summary = out.ok ? (png && !first ? 'picture' : cut(first, 90)) : cut(first.replace(/^Error from the connector:\s*/, ''), 120);
   if (!out.ok) out.output = text.slice(0, 2000);
   return out;
 }
@@ -304,9 +305,10 @@ function toResult(r) {
 // Readable step line: "SolidCraft: execute solid.extrude".
 function labelFor(conn, tool, args) {
   const a = args || {};
-  if (tool === 'call_command' && typeof a.id === 'string' && a.id) return `${conn.name}: ${a.id.replace(/[._]+/g, ' ').slice(0, 60)}`;   // 2.135: was "CadQuery: call command"
+  const cad = cadShort(tool, a); if (cad) return `${conn.name}: ${cad}`;   // 2.202: was "CadQuery: batch"
+  if (tool === 'call_command' && typeof a.id === 'string' && a.id) return `${conn.name}: ${cut(a.id.replace(/[._]+/g, ' '), 60)}`;   // 2.135: was "CadQuery: call command"
   const detail = typeof a.command === 'string' ? a.command : typeof a.name === 'string' ? a.name : typeof a.path === 'string' ? a.path : '';
-  return `${conn.name}: ${tool.replace(/_/g, ' ')}${detail ? ' ' + String(detail).slice(0, 60) : ''}`;
+  return `${conn.name}: ${tool.replace(/_/g, ' ')}${detail ? ' ' + cut(detail, 60) : ''}`;
 }
 
 // Tool parameters as the engine wants them (an object schema), without fields that confuse small models' templates.
@@ -444,7 +446,7 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
       return { ok: false, needsUser: true, summary: `waiting for your OK in ${c.conn.name}`,
         text: `${c.conn.name}'s page is open in Oakbloom but has not connected yet. The first time, ${c.conn.name} asks the user to accept a note about their data. ` +
           `Ask the user to click "${c.conn.name}" at the top of the chat, accept the note there, and then ask you again. Do not try other ways to open it.`, sources: [] };
-    })().catch(e => ({ ok: false, text: `Error: ${c.conn.name}'s page could not be opened: ${e.message} Do not try ${c.conn.name} again in this answer: go on with what you have (for a scan: the sizes from find_features) and tell the user at the end that ${c.conn.name} could not be used.`, summary: e.message.slice(0, 80), sources: [] }))
+    })().catch(e => ({ ok: false, text: `Error: ${c.conn.name}'s page could not be opened: ${e.message} Do not try ${c.conn.name} again in this answer: go on with what you have (for a scan: the sizes from find_features) and tell the user at the end that ${c.conn.name} could not be used.`, summary: cut(e.message, 120), sources: [] }))
       .finally(() => opening.delete(id)));
     return opening.get(id);
   }
@@ -613,7 +615,7 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
       notes: () => [...started.map(c => ({ name: c.conn.name, instructions: c.instructions().slice(0, 1500), guide: String(c.conn.notes || '').slice(0, 5000), partsDir, scan: !!usesAny(c.conn) && (!namedIds.size || namedIds.has(c.conn.id)), slug: slug(c.conn.name), catalog: catalogs.get(c.conn.id) || null })),
         ...dormant().map(c => ({ name: c.name, dormant: true, what: String(what(c) || '').slice(0, 80) }))],
       has: n => map.has(n) || (n === 'use_program' && dormant().length > 0) || ((n === 'search_tools' || n === 'call_tool') && hidden.size > 0),
-      label: (n, args) => { if (n === 'search_tools') return `Searching the tools: ${String((args && args.query) || '').slice(0, 50)}`; if (n === 'use_program') return `Switching on ${String((args && args.name) || 'a program').slice(0, 40)}`; const m = map.get(n); return m ? labelFor(m.c.conn, m.tool.name, args) : null; },
+      label: (n, args) => { if (n === 'search_tools') return `Searching the tools: ${cut(args && args.query, 50)}`; if (n === 'use_program') return `Switching on ${cut((args && args.name) || 'a program', 40)}`; const m = map.get(n); return m ? labelFor(m.c.conn, m.tool.name, args) : null; },
       // Does this call need the user's yes first?
       needsApproval(n) {
         const m = map.get(n); if (!m) return false;
@@ -707,7 +709,7 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
           if (onChange && r && r.ok !== false && !(m.tool.annotations && m.tool.annotations.readOnlyHint) && !(Array.isArray(m.c.conn.readOnly) && m.c.conn.readOnly.includes(m.tool.name))) onChange(m.c, chatId);
           return r;
         }
-        catch (e) { return { ok: false, text: `Error: ${m.c.conn.name} could not do this: ${e.message}`, summary: e.message.slice(0, 80), sources: [] }; }
+        catch (e) { return { ok: false, text: `Error: ${m.c.conn.name} could not do this: ${e.message}`, summary: cut(e.message, 120), sources: [] }; }
       },
     };
   }

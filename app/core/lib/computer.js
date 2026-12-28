@@ -15,6 +15,7 @@
 //   - From the "oakbloom" command (terminal.js) the commands run in that terminal, not here: the Core sends them there.
 'use strict';
 const fs = require('node:fs');
+const { cut } = require('./plainsteps');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -580,10 +581,10 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
         if (r.error) return { ok: false, text: `Error: ${r.error}`, summary: 'not changed', sources: [] };
         const extra = await save(f, r.text, before, signal, onProgress); changedPage(f); if (!asked) quietly(f);
         return { ok: true, text: `Changed ${f} at line ${r.line}.${extra}${wrong(f, r.text)}`, summary: edit.summary(r), file: madeOne(f), sources: [] };
-      } catch (e) { return { ok: false, text: `Error: ${e.message}`, summary: e.message.slice(0, 120), sources: [] }; }
+      } catch (e) { return { ok: false, text: `Error: ${e.message}`, summary: cut(e.message, 120), sources: [] }; }
     }
-    const label = (name, a) => (name === 'run_command' ? `Running: ${visible(String(a.command || '').split('\n')[0]).slice(0, 90)}` : name === 'read_file' ? `Reading file: ${String(a.path || '').slice(0, 90)}` : name === 'search_files' ? `Searching files: ${visible(a.query).slice(0, 80)}`
-      : name === 'write_file' ? `Writing: ${String(a.path || '').slice(0, 90)}` : name === 'edit_file' ? `Editing: ${String(a.path || '').slice(0, 90)}` : name === 'look_at_page' ? preview.label(a) : null);
+    const label = (name, a) => (name === 'run_command' ? `Running: ${cut(visible(String(a.command || '').split('\n')[0]), 90)}` : name === 'read_file' ? `Reading file: ${cut(a.path, 90)}` : name === 'search_files' ? `Searching files: ${cut(visible(a.query), 80)}`
+      : name === 'write_file' ? `Writing: ${cut(a.path, 90)}` : name === 'edit_file' ? `Editing: ${cut(a.path, 90)}` : name === 'look_at_page' ? preview.label(a) : null);
     return { definitions: () => (pages ? [...DEFS, preview.OWN_DEF] : DEFS), wantPages,
       // The install the user said yes to on its card: Oakbloom runs it itself, before the model is asked anything.
       get first() { const c = expected.get(chatId); return c ? { name: 'run_command', args: { command: c } } : null; },
