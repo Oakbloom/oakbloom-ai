@@ -44,6 +44,8 @@ job("app-model", ANY, "how do I switch to another model?", "in the window: Setup
 job("app-model2", "terminal", "how do i change model?", "oakbloom model, or /model in the chat; nothing about Setup or buttons", check=lambda c: says(c, r"oakbloom model|/model"))
 job("can-do", ANY, "what can you do?", "true for where the user is; short; no list of things that do not work there")
 job("app-files", ANY, "where do the files you make end up?", "the real folder")
+job("app-folder", "window", "where do I change the workspace folder in Oakbloom?", "Setup → Files & folders", check=lambda c: says(c, r"files (&|and) folders"))
+job("app-connector", "window", "how do I add a connector?", "Setup → Tools & programs", check=lambda c: says(c, r"tools (&|and) programs"))
 # ---------- files the user has ----------
 job("contract", ANY, {"window": "How much notice do I have to give, and may I have a dog?", "": "Read contract.pdf. How much notice do I have to give as the tenant, and may I have a dog?"}, "three full calendar months, in writing; one dog under 10 kg", files=["contract.pdf"], check=lambda c: says(c, "three|3", r"10\s*kg"))
 job("sales", ANY, {"window": "Add up the sales per month and make an Excel file with the result.", "": "Add up the sales in sales.csv per month and make an Excel file with the result."}, "six right sums; the 310,50 counted as 310.50 and the empty amount mentioned or left out", files=["sales.csv"], check=lambda c: has_file(c, r"\.xlsx$", *[money(v) for v in sales().values()]))
