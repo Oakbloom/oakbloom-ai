@@ -17,4 +17,4 @@ test-setup/everyday/start.sh ~/everyday/out                      # all jobs that
 touch ~/everyday/engine/stop
 ```
 
-Not covered: the window itself (its buttons are in the `*_ui.js` tests), Windows, pictures and video, speech, scan to CAD.
+Not covered: the window itself (its buttons are in the `*_ui.js` tests), Windows, pictures and video, speech. Scan to CAD only with a small made-up bracket.
