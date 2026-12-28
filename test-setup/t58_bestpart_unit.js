@@ -304,6 +304,12 @@ const cmp = model => ['compare_to_scan', { model, scan }];
   assert.strictEqual(r.events.length, n0, 'nothing is said after the build has ended');
   delete process.env.OAK_STAGE_MS; slowMs = 0;
   assert(BP.memoryTight(1.5 * 2 ** 30, 32 * 2 ** 30) && BP.memoryTight(1.9 * 2 ** 30, 16 * 2 ** 30) && !BP.memoryTight(6 * 2 ** 30, 32 * 2 ** 30) && BP.memoryTight(4 * 2 ** 30, 64 * 2 ** 30) && !BP.memoryTight(NaN, 0), 'memory nearly full: under 8 % and at least under 2 GB');
+  // 2.203: the answer names the places that are off (the comparison's own list), not only percentages
+  const cmpN = p3.compare(near, scan);
+  const sp = BP.saidPlaces(cmpN.text);
+  assert(sp.length >= 2 && /^- (Shape in the scan that this part does not have|Surface on this part that the scan does not have)/.test(sp[0]) && /x -?[\d.]+.*\(up to [\d.]+ mm\)/.test(sp[0]) && /orange and red places/.test(sp[sp.length - 1]), 'a build that is off: its places are said: ' + JSON.stringify(sp) + cmpN.text);
+  assert.deepStrictEqual(BP.saidPlaces(p3.compare(scan, scan).text), [], 'a build that matches: nothing is added');
+  assert.deepStrictEqual(BP.saidPlaces('Places where the scan has shape the model does not match (over 0.3 mm):\n- x 1 to 2, y 0, z 3: up to 0.4 mm'), [], 'places under 0.5 mm are not named');
   fakeBuilds = null;
   // 2.97: a picture for each step of Oakbloom's own build, for the user only.
   let pics = { saved: [], on: true };

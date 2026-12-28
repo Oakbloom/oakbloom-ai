@@ -985,6 +985,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     if ((k.drafts || []).length) lines.push(`- Walls with a draft: ${k.drafts.map(d => `${d.deg}° on ${d.walls}`).join(', ')}.`);
     const w = [[0.1, sc.w01], [0.3, sc.w03], [0.5, sc.w05]].filter(x => pc(x[1]) !== null);
     if (w.length) lines.push(`- Against the scan: ${w.map(([t, v]) => `${pc(v)} % within ${t} mm`).join(', ')}.`);
+    // 2.203: where it is off, not only how much: the comparison's own list of places (it stood in the model's tool
+    // result only; the answer gave percentages while a pocket's walls were 2 mm too thick). The three furthest each
+    // way, from 0.5 mm; none is said plainly too.
+    if (b.compare && b.compare.text && !OFF.has('saidplaces')) lines.push(...BP.saidPlaces(b.compare.text));
     return lines.join('\n');
   };
   // 2.74: with CadQuery the design is a Python script: its named sizes stand at its top, and running it writes the STEP again.

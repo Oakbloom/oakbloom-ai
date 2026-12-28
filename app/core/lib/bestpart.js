@@ -565,4 +565,15 @@ const LOFT_S = Number(process.env.OAK_LOFT_S) || 420, LOFT_CHECK_S = 180, LOFT_E
 // 2.202: is the PC's memory nearly full (under 8 % of it free, and at least under 2 GB)? Then the model is not held
 // awake while Oakbloom builds a part on the processor.
 const memoryTight = (free, total) => Number.isFinite(free) && Number.isFinite(total) && total > 0 && free < Math.max(2 * 2 ** 30, 0.08 * total);
-module.exports = { memoryTight, skinWins, wantsSkin, levelsWin, sidesBetter, sidesWorthTrying, levelsDone, levelsKept, sidesKept, readJson, farWorse, LOFT_S, LOFT_CHECK_S, LOFT_EVERY_S, commands, failedSketches, recuts, retries, checks, checksNote, fillCommands, loftCommands, edgeCommands, runEdges, notWorse, run, failed, nameFor, progress, to3d, GAIN, MORE_ROUNDS, MAX_ROUNDS, FAIL_RUN, SAME_ERROR };
+// 2.203: the places a comparison lists (compare()'s own lines), as lines for Oakbloom's answer to the user: the three
+// furthest each way, from 0.5 mm.
+function saidPlaces(text) {
+  const L = String(text || '').split('\n');
+  const from = head => { const i = L.findIndex(l => l.startsWith(head)), out = []; for (let q = i + 1; i >= 0 && q < L.length && L[q].startsWith('- '); q++) { const m = /^- (.+): up to ([\d.]+) mm$/.exec(L[q]); if (m && +m[2] >= 0.5) out.push(`${m[1]} (up to ${m[2]} mm)`); } return out.slice(0, 3); };
+  const lacks = from('Places where the scan has shape the model does not match'), extra = from('Places where the model has surfaces the scan does not have'), out = [];
+  if (lacks.length) out.push(`- Shape in the scan that this part does not have, furthest first: ${lacks.join('; ')}.`);
+  if (extra.length) out.push(`- Surface on this part that the scan does not have: ${extra.join('; ')}.`);
+  if (out.length) out.push('  These are the orange and red places in the picture; check them before using the part.');
+  return out;
+}
+module.exports = { memoryTight, saidPlaces, skinWins, wantsSkin, levelsWin, sidesBetter, sidesWorthTrying, levelsDone, levelsKept, sidesKept, readJson, farWorse, LOFT_S, LOFT_CHECK_S, LOFT_EVERY_S, commands, failedSketches, recuts, retries, checks, checksNote, fillCommands, loftCommands, edgeCommands, runEdges, notWorse, run, failed, nameFor, progress, to3d, GAIN, MORE_ROUNDS, MAX_ROUNDS, FAIL_RUN, SAME_ERROR };
