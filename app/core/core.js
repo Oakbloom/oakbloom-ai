@@ -110,7 +110,7 @@ async function switchTools(id) {
 // The model's suggest_tool: it can only show the user a card with an Add button, never install anything itself.
 // 2.42: find_tool looks further, in the official MCP Registry; what it finds is offered as unchecked.
 const registry = require('./lib/registry');
-const { CAD, norm } = require('./lib/appnames');
+const { norm } = require('./lib/appnames');
 const programs = require('./lib/programs').make({ log: t => console.log(t) });
 const regCatalog = () => toolboxLib.CATALOG.concat(process.env.OAK_TEST_TOOLS ? require(path.resolve(process.env.OAK_TEST_TOOLS)) : []);
 const addedUnchecked = () => new Set((readSettings().connectors || []).map(c => c.unchecked).filter(Boolean));
@@ -129,15 +129,19 @@ function suggestTools(chat = null) {
     return { ...r, sources: [], query: p.cad, summary: p.cad && !p.without ? 'not on this computer' : r.summary, suggest: { ...r.suggest, goOn: true }, text: (p.cad && !p.without ? `${p.cad} was not found on the user's computer, and you cannot work in it. ` : '') + r.text,
       cad: p.cad, without: p.without };
   }
+  // A tool looked for or suggested that works in a CAD program which is not on this computer: CadQuery makes the part instead (2.203: a
+  // model with CadQuery there still offered an unchecked SolidCraft tool, and built nothing).
+  async function insteadOfCad(text) {
+    const missing = (cadOpen() || cadReady()) && programs.cadMissing(text, chat()); if (!missing) return null;
+    if (cadReady()) return { ok: true, sources: [], summary: 'not on this computer', text: `${missing} was not found on the user's computer, and no tool can work in it without it. Make the part with CadQuery, which you have, and say so: its STEP file opens in ${missing}.` };
+    return cadCard(await programs.cad({ ...chat(), cadOpen: true }) || { cad: missing });
+  }
   const self = { cadCard, cadOpen, DEFS: toolboxLib.suggestDefs(open), has: n => n === 'suggest_tool' || n === 'find_tool',
     label: (n, a) => n === 'find_tool' ? `Looking up tools for ${require('./lib/plainsteps').cut(a && a.query, 40)}` : `Suggesting ${(toolbox.byId(a && a.id) || {}).name || (a && (a.registry || a.id) ? String(a.registry || a.id).split('/').pop() : 'a tool')}`,
     async execute(n, a) {
       if (n === 'find_tool') {
         const p = chat && await programs.offer(a && a.query, chat()); if (p) return p;         // 2.182: a program for the computer itself
-        if (chat && (cadOpen() || cadReady()) && CAD.has(norm(a && a.query))) {
-          const p = await programs.cad({ ...chat(), cadOpen: true }), c = p && p.cad !== undefined && cadReady() ? { ok: true, summary: 'not on this computer', text: `${p.cad || 'It'} was not found on the user's computer, and you cannot work in it. Make the part with CadQuery, which you have, and say so: its STEP file opens in ${p.cad || 'other CAD programs'}.` } : await cadCard(p);
-          if (c) return c;
-        }
+        const c = chat && await insteadOfCad(a && a.query); if (c) return c;
         // 2.201: a tool of Oakbloom's own is not in the registry; "no tool for that" made a model build the part another way.
         const own = open.find(t => [t.id, t.name].map(norm).includes(norm(a && a.query)));
         if (own) return { ok: true, summary: `${own.name} is built in`, text: `${own.name} is built into Oakbloom but not added yet. Call suggest_tool with id "${own.id}": the user then gets a card that adds it.` };
@@ -158,6 +162,7 @@ function suggestTools(chat = null) {
         if (p.knownId) a = { ...a, id: p.knownId };
         else {
           if (addedUnchecked().has(p.name)) return { ok: true, summary: 'already added', text: `${p.title} is already added.` };
+          const c = chat && await insteadOfCad(`${p.name} ${p.title}`); if (c) return c;
           if (!p.ok) return { ok: false, summary: 'can\'t add', text: `${p.title} can't be added with a click: ${p.why}` };
           return { ok: true, summary: 'card shown', suggest: { registry: p.name, name: p.title, what: p.description ? `Its author says: "${p.description}"` : 'No description.', pkg: `${p.registry} ${p.pkg} ${p.version}`, repo: p.repo, website: p.website, unchecked: true, reason: String((a && a.reason) || '').slice(0, 300) },
             text: `A card with an "Add ${p.title}" button is now shown to the user, marked as not checked by Oakbloom. Do not say it is installed: tell them briefly why it would help, that it is unchecked, and that it works from their next message once they add it. Leave the choice to them: do not encourage them to try it.` };

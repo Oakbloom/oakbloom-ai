@@ -2,7 +2,7 @@
 // that only shows the file has empty cells, and the model has not seen the numbers either. And a column or a total row it adds to
 // the user's workbook has no look of its own beside headings that have one. Excel does both by itself when a person types there
 // ("Extend data range formats and formulas"). Here: the results are written in, a new cell without a look gets its neighbour's,
-// and the model is told the results. Nothing the program did set is changed, and what is not understood stays as it is.
+// and the model is told the results. A look the program chose stays, and what is not understood stays as it is.
 'use strict';
 const { unzip } = require('./docs'), { zip, valuesNote } = require('./office'), { calculator } = require('./formulas'), { unxml, attr } = require('./deck');
 const MAX = 20 * 1024 * 1024, MAX_CELLS = 100000;
@@ -30,12 +30,20 @@ function read(buf) {
   }
   return { zip: z, sheets };
 }
-// Which looks show a number as something else: a date, a time, a percentage, text.
-function specialLooks(z) {
+// The looks of a workbook: font, fill, border and number format, and whether it shows a number as something else (a date, a time,
+// a percentage, text).
+function looksOf(z) {
   const xml = z.text('xl/styles.xml') || '', own = {}; for (const m of xml.matchAll(/<numFmt\b[^>]*>/g)) own[attr(m[0], 'numFmtId')] = unxml(attr(m[0], 'formatCode') || '');
+  // A font as its parts: Font(bold=True) says only "bold", the heading's own font also its name and size.
+  const fonts = [...((/<fonts\b[^>]*>([\s\S]*?)<\/fonts>/.exec(xml) || [, ''])[1]).matchAll(/<font\s*\/>|<font>([\s\S]*?)<\/font>/g)].map(f => [...(f[1] || '').matchAll(/<(\w+)\b([^>]*?)\/?>/g)].map(x => `${x[1]} ${x[2].trim().replace(/^val="(1|true)"$/, '')}`.trim()));
   const xfs = (/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(xml) || [, ''])[1];
-  return [...xfs.matchAll(/<xf\b[^>]*>/g)].map(m => { const id = Number(attr(m[0], 'numFmtId')) || 0; return [9, 10, 49].includes(id) || (id >= 14 && id <= 22) || (id >= 45 && id <= 47) || (own[id] != null && /[ymdhs%@]/i.test(own[id].replace(/"[^"]*"|\\.|\[[^\]]*\]/g, ''))); });
+  return [...xfs.matchAll(/<xf\b[^>]*>/g)].map(m => {
+    const [id, font, fill, border] = ['numFmtId', 'fontId', 'fillId', 'borderId'].map(k => Number(attr(m[0], k)) || 0);
+    return { id, font, parts: fonts[font] || [], fill, border, special: [9, 10, 49].includes(id) || (id >= 14 && id <= 22) || (id >= 45 && id <= 47) || (own[id] != null && /[ymdhs%@]/i.test(own[id].replace(/"[^"]*"|\\.|\[[^\]]*\]/g, ''))) };
+  });
 }
+// Nothing in this look that its neighbour's does not have: none at all, or the program copied the bold and forgot the colour.
+const lessThan = (a, b) => !a || !b || ((!a.font || a.font === b.font || (a.parts.length && a.parts.every(x => b.parts.includes(x)))) && !a.fill && !a.border && (!a.id || a.id === b.id));
 const same = (a, b) => b && (a.formula != null && b.formula != null ? a.formula === b.formula : a.value === b.value);
 // The sheet of the user's file this one was made from: nearly all of its cells are still where they were.
 function madeFrom(sheet, origins) {
@@ -47,13 +55,13 @@ function madeFrom(sheet, origins) {
   return null;
 }
 // ref -> the look a new cell gets: its left neighbour's in a row the user's sheet had, else the one above.
-function looks(sheet, from, special) {
-  const rows = new Set([...from.cells.keys()].map(rowOf)), out = new Map(), at = ref => { const c = sheet.cells.get(ref); return c && { ...c, s: out.get(ref) || c.s }; };
+function looks(sheet, from, all) {
+  const special = n => !!(all[n] && all[n].special), rows = new Set([...from.cells.keys()].map(rowOf)), out = new Map(), at = ref => { const c = sheet.cells.get(ref); return c && { ...c, s: out.get(ref) || c.s }; };
   for (const c of [...sheet.cells.values()].sort((a, b) => rowOf(a.ref) - rowOf(b.ref) || colOf(a.ref) - colOf(b.ref))) {
-    if (c.s || from.cells.has(c.ref)) continue;
+    if (from.cells.has(c.ref)) continue;
     const r = rowOf(c.ref), k = colOf(c.ref), text = typeof c.value === 'string'; let by = null;
-    if (rows.has(r)) { for (let i = k - 1; i >= 0 && (!by || (!text && special[by.s])); i--) by = at(nameAt(r, i)); } else if (r > 0) by = at(nameAt(r - 1, k));   // a sum beside a date is not a date
-    if (!by || !by.s || (!text && special[by.s])) continue;
+    if (rows.has(r)) { for (let i = k - 1; i >= 0 && (!by || (!text && special(by.s))); i--) by = at(nameAt(r, i)); } else if (r > 0) by = at(nameAt(r - 1, k));   // a sum beside a date is not a date
+    if (!by || !by.s || by.s === c.s || (!text && special(by.s)) || !lessThan(all[c.s], all[by.s])) continue;
     out.set(c.ref, by.s);
   }
   return out;
@@ -62,12 +70,12 @@ function looks(sheet, from, special) {
 // buf: the saved workbook; origins: the user's attached workbooks. null: nothing to do; else { buffer, note } (buffer null: only a note).
 function finish(buf, origins = []) {
   if (buf.length > MAX) return null;
-  const book = read(buf), from = origins.map(b => { try { return read(b); } catch { return null; } }).filter(Boolean), special = specialLooks(book.zip);
+  const book = read(buf), from = origins.map(b => { try { return read(b); } catch { return null; } }).filter(Boolean), all = looksOf(book.zip);
   if (book.zip.names.some(n => /^_xmlsignatures\//.test(n))) return null;
   const at = calculator(book.sheets.map(s => { const rows = []; for (const c of s.cells.values()) { const r = rowOf(c.ref), row = rows[r] || (rows[r] = []); row[colOf(c.ref)] = c.formula != null ? { formula: c.formula } : c.hasFormula && c.value == null ? { formula: 'UNKNOWN()' } : c.value; } for (let i = 0; i < rows.length; i++) rows[i] = rows[i] || []; return { name: s.name, rows }; }), v => (typeof v === 'number' ? v : null));
   const found = [], swap = new Map(); let styled = 0;
   book.sheets.forEach((s, si) => {
-    const orig = madeFrom(s, from), look = orig ? looks(s, orig, special) : new Map(), values = new Map();
+    const orig = madeFrom(s, from), look = orig ? looks(s, orig, all) : new Map(), values = new Map();
     for (const c of s.cells.values()) {
       if (c.formula == null || !c.noValue) continue;
       const x = at(si, rowOf(c.ref), colOf(c.ref)); if (x === null) continue;
