@@ -16,7 +16,7 @@ if ($LASTEXITCODE -ne 0) { throw "Oakbloom $From did not start (code $LASTEXITCO
 function Core { Get-Process -Id ([int](Get-Content (Join-Path $root 'core.pid'))) -ErrorAction SilentlyContinue }
 function Ask($method, $path, $file) {
     $h = @{ 'X-Oak-Key' = (Get-Content (Join-Path $root 'core.key') -Raw).Trim() }
-    if ($file) { return Invoke-RestMethod "$url$path" -Method $method -Headers $h -InFile $file -ContentType 'application/zip' }
+    if ($file) { return Invoke-RestMethod "$url$path" -Method $method -Headers $h -ContentType 'application/json' -Body (@{ name = "oakbloom-$to.zip"; data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) } | ConvertTo-Json -Compress) }
     return Invoke-RestMethod "$url$path" -Method $method -Headers $h
 }
 $old = Core; "Oakbloom $((Ask GET '/api/update').version) runs as process $($old.Id)"
@@ -32,7 +32,7 @@ while (-not (Test-Path $Stop)) { foreach ($w in [W]::Now()) { if (-not $seen[$w]
 $watch = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$tmp\watch.ps1`" -Out `"$tmp\windows.txt`" -Stop `"$tmp\stop`""
 for ($i = 0; $i -lt 60 -and -not (Test-Path "$tmp\windows.txt"); $i++) { Start-Sleep -Milliseconds 500 }
 
-$s = Ask POST '/api/update/stage' "$tmp\new.zip"; "ready: $($s.staged.version)"
+$s = Ask POST '/api/update/stage' "$tmp\new.zip"; "ready: $($s.version)"
 [void](Ask POST '/api/update/apply'); $t0 = Get-Date
 $cores = @{}
 while (((Get-Date) - $t0).TotalSeconds -lt 150) {
