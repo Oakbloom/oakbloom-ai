@@ -295,6 +295,11 @@ const cmp = model => ['compare_to_scan', { model, scan }];
   r = await job([[['part_sketches', { path: scan }]], 'Done.'], { chat: 'sd5' });
   st = r.events.filter(e => e.type === 'status' && /pieces and cuts/.test(e.text)).map(e => e.text);
   assert(st.length && st.every(t => /first version ready/.test(t)), 'the pieces that follow a first version say so: ' + st.join(' | '));
+  // 2.203: after the build from the sides, the version that is ready is the second one, and the line says so
+  fakeBuilds = { levels: worse2, sides: near };
+  r = await job([[['part_sketches', { path: scan }]], 'Done.'], { chat: 'sd6' });
+  st = r.events.filter(e => e.type === 'status' && /pieces and cuts/.test(e.text)).map(e => e.text);
+  assert(st.length && st.every(t => /; a better version ready: \d+ % within 0\.5 mm/.test(t) && !/first version/.test(t)), 'after the sides build it is no first version any more: ' + st.join(' | ') + ' // ' + r.events.filter(e => e.type === 'status').map(e => e.text).slice(-6).join(' | '));
   const n0 = r.events.length; await new Promise(ok => setTimeout(ok, 150));
   assert.strictEqual(r.events.length, n0, 'nothing is said after the build has ended');
   delete process.env.OAK_STAGE_MS; slowMs = 0;
