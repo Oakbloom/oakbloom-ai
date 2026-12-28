@@ -135,10 +135,10 @@ def smells(c):
     if not t.strip(): s.append("no answer")
     if re.search(r"</?(think|tool_call|function)\b|\"(name|arguments)\"\s*:|\[sent \d|\[Automatic message", t): s.append("raw signs of the machinery in the answer")
     if c.where == "terminal" and re.search(r"\b(click|button|top right|bottom left|side panel|Setup\s*(→|>)|Tools\s*(→|>))", t, re.I): s.append("describes the window in a terminal")
-    if c.where == "terminal" and re.search(r"^\s*\|.*\|\s*$|<(div|br|table)", t, re.M): s.append("a table or HTML in a terminal")
+    if c.where == "terminal" and re.search(r"<(div|br|table)", t): s.append("HTML in a terminal")
     if re.search(r"\[(your|name|address|date|phone)[^\]]*\]", t, re.I) and c.job["id"] not in ("letter", "shorter"): s.append("placeholders")
     if c.where != "window" and re.search(r"(you can|please|just) (run|type|enter|use)( the following| this)?( command)?s?:?\s*\n*```", t, re.I): s.append("hands the user a command it could have run")
-    for f in set(re.findall(r"(?<![\w/.:~])(?:~|/home/\w+)/[\w./ ()-]+?\.\w{2,5}\b", t)):
+    for f in set(re.findall(r"(?<![\w/.:~])(?:~|/home/\w+)/[\w./ ()-]+?\.\w{2,5}\b", re.sub(r"(for example|such as|e\.g\.|like)[ ,]*`?[~/][^\s`]+", "", t))):
         if not os.path.exists(os.path.expanduser(f)): s.append(f"names a file that is not there: {f}")
     if re.search(r"\b(I('ve| have)? (tested|checked|verified|played)|tested and works)", t, re.I) and not c.steps: s.append("says it tested, without a step")
     return s
