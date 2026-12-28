@@ -84,10 +84,21 @@ function countFiles(dir, max, n = 0) {
   return n;
 }
 
-// 2.129: the packages programs use most, fetched in the background once Python is here (21 files, 38.5 MB), so a chart or a
+// 2.129: the packages programs use most, fetched in the background once Python is here (27 files, 40 MB), so a chart or a
 // table also works without the internet. Others still come the first time a program imports them. Pyodide looks in this same
 // folder first. Each file is checked against the sha256 in Pyodide's own list, which came with the checked download.
 const PACKAGES = ['numpy', 'pandas', 'matplotlib', 'pillow', 'scipy', 'sympy', 'beautifulsoup4', 'lxml', 'micropip'];
+// 2.203: and what opens and changes the user's own Excel, Word, PowerPoint and PDF files (1.6 MB): not in Pyodide's list, so named here
+// with PyPI's own checksums. light-runner.mjs unpacks the ones a program imports (WHEELS there).
+const PYPI = 'https://files.pythonhosted.org/packages/';
+const OFFICE = [
+  ['c0/da/977ded879c29cbd04de313843e76868e6e13408a94ed6b987245dc7c8506/openpyxl-3.1.5-py2.py3-none-any.whl', '5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2'],
+  ['c1/8b/5fe2cc11fee489817272089c4203e679c63b570a5aaeb18d852ae3cbba6a/et_xmlfile-2.0.0-py3-none-any.whl', '7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa'],
+  ['d0/00/1e03a4989fa5795da308cd774f05b704ace555a70f9bf9d3be057b680bcf/python_docx-1.2.0-py3-none-any.whl', '3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7'],
+  ['d9/4f/00be2196329ebbff56ce564aa94efb0fbc828d00de250b1980de1a34ab49/python_pptx-1.0.2-py3-none-any.whl', '160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba'],
+  ['ec/ae/fff452ce6310e87e8b94ea9b941123320b0b1567367466afab7c9ef8d60c/xlsxwriter-3.3.7-py3-none-any.whl', '84de3a3305e003b4d5a8dfaa48af9b62dc0f3c8a216bda967d032e9e6ec738ae'],
+  ['22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl', '50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7'],
+].map(([at, sha256]) => ({ file: at.split('/').pop(), sha256, url: PYPI + at }));
 const PACKAGES_URL = () => process.env.OAK_PY_PACKAGES || `https://cdn.jsdelivr.net/pyodide/v${PYODIDE.version}/full/`;
 let packageFiles = null, fetching = null;
 function wantedPackages() {
@@ -95,7 +106,7 @@ function wantedPackages() {
   const all = JSON.parse(fs.readFileSync(path.join(pyDir(), 'pyodide-lock.json'), 'utf8')).packages, files = new Map();
   const add = n => { const p = all[n.toLowerCase()]; if (!p || files.has(p.file_name)) return; files.set(p.file_name, p.sha256); p.depends.forEach(add); };
   PACKAGES.forEach(add);
-  return (packageFiles = [...files].map(([file, sha256]) => ({ file, sha256 })));
+  return (packageFiles = [...files].map(([file, sha256]) => ({ file, sha256 })).concat(OFFICE));
 }
 const missingPackages = () => wantedPackages().filter(p => !fs.existsSync(path.join(cacheDir(), p.file)));
 function packageStatus() {
@@ -106,7 +117,7 @@ function fetchPackages() {
     fs.mkdirSync(cacheDir(), { recursive: true });
     const want = missingPackages(); let n = 0;
     for (const p of want) {
-      const r = await fetch(PACKAGES_URL() + p.file, { signal: AbortSignal.timeout(10 * 60000) });
+      const r = await fetch(p.url || PACKAGES_URL() + p.file, { signal: AbortSignal.timeout(10 * 60000) });
       if (!r.ok) throw new Error(`${p.file}: HTTP ${r.status}`);
       const body = Buffer.from(await r.arrayBuffer());
       if (crypto.createHash('sha256').update(body).digest('hex') !== p.sha256) throw new Error(`${p.file} did not match its checksum`);

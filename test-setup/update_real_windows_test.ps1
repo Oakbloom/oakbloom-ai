@@ -1,5 +1,5 @@
 # 2.203: a released Oakbloom updated from inside the app to this version, in the standard folder, as a user's is: it opens again by
-# itself, once, no console window shows on the way, and the new Core comes from the desktop (Explorer), not from WMI.
+# itself, once, no console window shows on the way, and the new Core is asked to run at full processor speed (fullspeed.ps1).
 # It really installs Oakbloom for the current user: only for a throwaway Windows (GitHub Actions).
 param([string]$From = '2.201.0')
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
@@ -49,9 +49,9 @@ $chain = @(); $id = $new.Id
 for ($i = 0; $i -lt 10 -and $id; $i++) { $p = Get-CimInstance Win32_Process -Filter "ProcessId = $id"; if (-not $p) { $chain += "(ended: $id)"; break }; $chain += $p.Name; $id = $p.ParentProcessId }
 "the Core: $($chain -join ' < ')"
 "Oakbloom's window processes: $(@(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and ($_.CommandLine -like '*window.ps1*' -or $_.CommandLine -like "*--app=$url*") -and $_.CommandLine -notlike '*--type=*' }).Count); Cores started: $($cores.Count)"
-if (Test-Path (Join-Path $root 'update\start.ticket')) { throw 'A ticket was left.' }
-if (-not (Test-Path (Join-Path $root 'update\start.code'))) { throw 'It was not started by the desktop.' }
 if ($cores.Count -gt 1) { throw 'The Core was started more than once.' }
 if (@($wins | Where-Object { $_ -match '\|(ConsoleWindowClass|CASCADIA_HOSTING_WINDOW_CLASS|PseudoConsoleWindow)\|' }).Count) { throw 'A console window showed.' }
+[void](Ask GET '/api/chats')
+& node (Join-Path $PSScriptRoot 'fullspeed_windows_test.js') show $new.Id
 & (Join-Path $root 'app\stop.ps1') | Out-Null
 'REAL UPDATE ON WINDOWS PASSED'

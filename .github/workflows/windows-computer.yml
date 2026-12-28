@@ -3,7 +3,7 @@ name: Windows computer
 
 on:
   pull_request:
-    paths: ['app/core/update.ps1', 'app/core/lib/update.js', 'test-setup/update_*windows_test.ps1', 'app/core/lib/computer.js', 'app/core/lib/computerwin.js', 'app/core/lib/readonlywin.js', 'app/core/lib/samejob.js', 'app/core/lib/searchfiles.js', 'app/core/lib/pdf.js', 'app/core/lib/programs.js', 'app/core/lib/installs.js', 'app/core/lib/ownpages.js', 'app/core/lib/preview.js', 'test-setup/t188_*', 'test-setup/t182_programs_unit.js', 'app/core/terminal.js', 'app/core/lib/platform.js', 'app/core/lib/chatfiles.js', 'test-setup/t184_*', 'app/core/picture.ps1', 'app/start.ps1', 'app/stop.ps1', 'app/uninstall.ps1', 'test-setup/t176_*', 'test-setup/t178_documents_unit.js', 'app/core/lib/mcp.js', 'app/core/cad/oak_speed.py', 'app/core/cad/oak_cq.py', 'test-setup/t204_*', 'app/core/lib/attached.js', '.github/workflows/windows-computer.yml']
+    paths: ['app/core/update.ps1', 'app/core/fullspeed.ps1', 'test-setup/fullspeed_windows_test.js', 'app/core/lib/update.js', 'test-setup/update_*windows_test.ps1', 'app/core/lib/computer.js', 'app/core/lib/computerwin.js', 'app/core/lib/readonlywin.js', 'app/core/lib/samejob.js', 'app/core/lib/searchfiles.js', 'app/core/lib/pdf.js', 'app/core/lib/programs.js', 'app/core/lib/installs.js', 'app/core/lib/ownpages.js', 'app/core/lib/preview.js', 'test-setup/t188_*', 'test-setup/t182_programs_unit.js', 'app/core/terminal.js', 'app/core/lib/platform.js', 'app/core/lib/chatfiles.js', 'test-setup/t184_*', 'app/core/picture.ps1', 'app/start.ps1', 'app/stop.ps1', 'app/uninstall.ps1', 'test-setup/t176_*', 'test-setup/t178_documents_unit.js', 'app/core/lib/mcp.js', 'app/core/cad/oak_speed.py', 'app/core/cad/oak_cq.py', 'test-setup/t204_*', 'app/core/lib/attached.js', '.github/workflows/windows-computer.yml']
   workflow_dispatch:
 
 permissions:
@@ -39,7 +39,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: The updater starts the new version from the desktop
+      - name: Oakbloom's own programs may use the fast cores
+        run: node test-setup/fullspeed_windows_test.js
+      - name: The updater starts the new version once, or goes back
         shell: powershell
         run: .\test-setup\update_windows_test.ps1
       - name: A released Oakbloom updated from inside the app

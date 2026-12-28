@@ -49,7 +49,14 @@ try {
   let missed = false, heading = '';   // Pyodide says "error occurred while loading X:" and the reason as two messages
   // 2.129: BeautifulSoup(page, "lxml") names its parser only as text, so the import alone did not bring it.
   const also = /\bbs4\b/.test(program) && /['"]lxml(-xml)?['"]/.test(program) ? '\nimport lxml' : '';
-  await py.loadPackagesFromImports(program + also, { messageCallback: m => { if (/^Loading|^Loaded/.test(m)) process.stderr.write(`[${m}]\n`); },
+  // 2.203: the packages for Office and PDF files lie in the cache folder as their own files (OFFICE in lightws.js); each with what it needs.
+  const WHEELS = { openpyxl: ['et_xmlfile', 'openpyxl'], docx: ['python_docx'], pptx: ['python_pptx', 'xlsxwriter'], xlsxwriter: ['xlsxwriter'], pypdf: ['pypdf'] };
+  const uses = n => new RegExp(String.raw`^\s*(?:from|import)\s[^#\n]*\b${n}\b`, 'm').test(program), asked = Object.keys(WHEELS).filter(uses);
+  if (uses('pandas') && /excel/i.test(program)) asked.push('openpyxl');
+  const have = fs.readdirSync(cache);
+  for (const n of new Set(asked.flatMap(a => WHEELS[a]))) { const w = have.find(f => f.startsWith(n + '-') && f.endsWith('.whl')); if (w) py.unpackArchive(new Uint8Array(fs.readFileSync(`${cache}/${w}`)), 'whl'); }
+  const needs = asked.some(a => a === 'docx' || a === 'pptx') ? '\nimport lxml, typing_extensions' + (asked.includes('pptx') ? ', PIL' : '') : '';
+  await py.loadPackagesFromImports(program + also + needs, { messageCallback: m => { if (/^Loading|^Loaded/.test(m)) process.stderr.write(`[${m}]\n`); },
     errorCallback: m => {
       if (/error occurred while loading [\w.\-]+:\s*$/.test(m)) { heading = m; return; }
       if (/fetch failed/.test(m)) missed = true; else process.stderr.write(`${heading ? heading + ' ' : ''}${m}\n`);

@@ -853,6 +853,7 @@ const answer = (res, chatId, ...rest) => { const f = folderOf(chatId); return in
 async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorkspace, research = false, talk = false) {
   const abort = new AbortController();
   running.set(chatId, abort);
+  platform.fullSpeed(); const working = setInterval(platform.fullSpeed, 20000);   // 2.203: until the answer is there
   openStream(res);
   // The answer keeps running when the window looks at another chat or reloads; only Stop ends it.
   // Its events are kept, so a window that comes back can replay them and follow the rest (/live).
@@ -1073,6 +1074,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     arcQuiet();
     if (turnHeld) engineTurn.release();
     running.delete(chatId);
+    clearInterval(working);
     if (live.get(chatId) === run) live.delete(chatId);
     store.touchChat(chatId, null);
     for (const l of run.listeners) if (!l.writableEnded) l.end();
@@ -2009,6 +2011,7 @@ async function api(req, res, url) {
     return sendJson(res, 200, speech.status());
   }
   if (M === 'POST' && p === '/api/speak') {
+    platform.fullSpeed();
     // One piece of an answer (a sentence or a few) turned into speech; the window plays the pieces in order.
     let b = {}; try { b = await readJson(req, 100_000); } catch { return sendJson(res, 400, { error: 'Too much text.' }); }
     const text = String(b.text || '').trim().slice(0, 600);
@@ -2032,6 +2035,7 @@ async function api(req, res, url) {
   }
 
   if (M === 'POST' && p === '/api/transcribe') {
+    platform.fullSpeed();
     // Dictation and talk mode: a short recording (16 kHz mono WAV, at most 30 s per piece) written down on the
     // processor by whisper.cpp (2.81, lib/listen.js): the language is picked by Whisper tiny, Swedish goes to
     // KB-Whisper small, other languages to Whisper small, and Silero leaves out silence. The text goes into the

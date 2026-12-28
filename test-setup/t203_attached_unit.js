@@ -32,3 +32,9 @@ const A = L('attached'), root = path.join(T, 'Workspace'); fs.mkdirSync(root); A
   const DB = path.join(T, 'db'); fs.mkdirSync(DB);
   fs.rmSync(T, { recursive: true, force: true }); console.log('T203 ATTACHED FILES PASSED');
 })().catch(e => { console.error(e); process.exit(1); });
+{ const src = require('node:fs').readFileSync(__dirname + '/../app/core/lib/agent.js', 'utf8'), fn = new Function(src.slice(src.indexOf('function withFiles('), src.indexOf('const IMAGE_CHARS')) + '; return withFiles;')();
+  const f = (name, at) => ({ name, text: 'T', ...(at ? { at } : {}) });
+  assert.strictEqual(fn('q', [f('a.xlsx')]), '<file name="a.xlsx">\nT\n</file>\n\nq', 'older messages read as they did');
+  assert.strictEqual(fn('q', [f('a.csv', 'attached/a.csv')]), '<file name="a.csv" saved_at="attached/a.csv">\nT\n</file>\n\nq');
+  assert(/<\/file>\n\n\(To change this file, change the saved one with run_python and openpyxl .*\)\n\nq$/.test(fn('q', [f('a.XLSX', 'attached/a.XLSX')])));
+  assert(/such a file.*openpyxl, python-docx/.test(fn('q', [f('a.xlsx', 'x'), f('b.docx', 'y')]))); }

@@ -1,5 +1,5 @@
-# 2.203: the updater, as the Core starts it (through WMI), on a throwaway Windows with a made-up Oakbloom: the new version must
-# be started by the desktop (Explorer), not by a descendant of WMI, and a version that does not start must go back.
+# 2.203: the updater, as the Core starts it (through WMI), on a throwaway Windows with a made-up Oakbloom: the new version is started
+# once, and a version that does not start goes back.
 # ONLY on a computer without Oakbloom: it uses the real folder %LOCALAPPDATA%\Oakbloom2.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot; $root = Join-Path $env:LOCALAPPDATA 'Oakbloom2'
@@ -30,18 +30,10 @@ function Update($v) {
     Get-Content (Join-Path $upd 'progress.txt'), (Join-Path $root 'started.txt') -ErrorAction SilentlyContinue | Out-Host; Remove-Item (Join-Path $upd 'progress.txt') -Force -ErrorAction SilentlyContinue
     return Get-Content (Join-Path $upd 'result.json') -Raw | ConvertFrom-Json
 }
-"Explorer here: $(@(Get-Process explorer -ErrorAction SilentlyContinue).Count)"
 Fill (Join-Path $root 'app') 'old'
 $r = Update 'new'; $s = @(Get-Content (Join-Path $root 'started.txt'))
 if (-not $r.ok -or $s.Count -ne 1 -or $s[0] -notmatch '^new box=False') { throw 'The update did not start the new version once.' }
-if ($s[0] -notmatch 'explorer\.exe' -or $s[0] -match 'WmiPrvSE') { throw 'Not started by the desktop.' }
-if (Test-Path (Join-Path $upd 'start.ticket')) { throw 'A ticket was left.' }
 $r = Update 'broken'; $s = @(Get-Content (Join-Path $root 'started.txt'))
 if ($r.ok -or $s.Count -ne 2 -or $s[0] -notmatch '^broken box=False' -or $s[1] -notmatch '^new box=True') { throw 'A version that does not start did not go back.' }
-# Without a desktop it is started as before.
-$ex = @(Get-Process explorer -ErrorAction SilentlyContinue); New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' AutoRestartShell -Value 0 -PropertyType DWord -Force | Out-Null
-$ex | Stop-Process -Force; Start-Sleep 2
-$r = Update 'again'; $s = @(Get-Content (Join-Path $root 'started.txt'))
-if (-not $r.ok -or $s.Count -ne 1 -or $s[0] -notmatch '^again') { throw 'Without a desktop the update did not start Oakbloom once.' }
 Remove-Item $root -Recurse -Force
 'UPDATE ON WINDOWS PASSED'

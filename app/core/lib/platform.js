@@ -174,4 +174,17 @@ function systemName(file = '/etc/os-release') {
   try { const t = fs.readFileSync(file, 'utf8'), get = k => (new RegExp(`^${k}="?([^"\n]*)`, 'm').exec(t) || [])[1] || ''; return `${get('NAME')} ${get('VERSION_ID')}`.trim().slice(0, 40) || 'Linux'; } catch { return LINUX ? 'Linux' : ''; }
 }
 
-module.exports = { systemName, accentColor, parseAccentPalette, WIN, LINUX, bgOptions, children, killTree, killKept, isProgram, pathKey, alive, withFront, openPath, showInFolder, trash, documentsFolderNow, zenityPick, names };
+// 2.203: work begins. On Windows, fullspeed.ps1 asks for full processor speed for this Core and what it started (see there); it
+// stays for ten quiet minutes. Nothing on other systems, and when it cannot start the work is only slower.
+let speed = null, speedOff = !WIN || process.env.OAK_FULL_SPEED === '0';
+function fullSpeed() {
+  if (speedOff) return;
+  if (!speed) {
+    const c = speed = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, '..', 'fullspeed.ps1'), '-Root', String(process.pid)], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    const gone = () => { if (speed === c) speed = null; };
+    c.on('error', () => { gone(); speedOff = true; }); c.on('exit', code => { gone(); if (code) { speedOff = true; console.log(`[speed] fullspeed.ps1 ended (${code}); Windows decides which cores are used`); } });
+    c.stdin.on('error', () => {}); c.unref(); c.stdin.unref && c.stdin.unref();
+  }
+  try { speed.stdin.write('\n'); } catch { /* it is ending */ }
+}
+module.exports = { fullSpeed, systemName, accentColor, parseAccentPalette, WIN, LINUX, bgOptions, children, killTree, killKept, isProgram, pathKey, alive, withFront, openPath, showInFolder, trash, documentsFolderNow, zenityPick, names };
