@@ -545,6 +545,12 @@ def call_tool(name, a):
 
 def main():
     args = sys.argv[1:]
+    try:                                                    # 2.202: on Windows, not on the slow cores (oak_speed.py)
+        import oak_speed
+        if oak_speed.full_speed() is False:
+            sys.stderr.write('[oak_cq] Windows did not take the ask for full speed\n')
+    except Exception:
+        pass
     for i, x in enumerate(args):
         if x == '--allow-path' and i + 1 < len(args):
             ALLOWED.append(os.path.abspath(args[i + 1]))
