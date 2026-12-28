@@ -22,9 +22,9 @@ const TABLE = new RegExp(`^@\\{\\s*\\w+\\s*=\\s*${LIT}(?:\\s*,\\s*${LIT})*(?:\\s
 function split(text, e = env()) {
   const s = String(text || ''); let i = 0;
   const run = inner => {
-    const cmds = []; let words = [], w = null, whole = false;                      // whole: a ( ) stood at the command's start
+    const cmds = []; let words = [], w = null, whole = false, piped = false;                      // whole: a ( ) stood at the command's start
     const endWord = () => { if (w) { words.push(w); w = null; } };
-    const endCmd = () => { endWord(); const any = words.length > 0 || whole; if (words.length) cmds.push(words); words = []; whole = false; return any; };
+    const endCmd = () => { endWord(); const any = words.length > 0 || whole; if (words.length) { words.piped = piped; cmds.push(words); } piped = false; words = []; whole = false; return any; };
     const add = (t, quoted) => { w = w || { t: '', quoted: false }; w.t += t; if (quoted) w.quoted = true; };
     while (i < s.length) {
       const c = s[i], rest = s.slice(i);
@@ -57,7 +57,7 @@ function split(text, e = env()) {
       if (/[$`(){}@&<%\[\]]/.test(c) && !(c === '%' && !w && !words.length)) return null;
       if (c === '#' && !w) { while (i < s.length && s[i] !== '\n') i++; continue; }
       if (c === '>' || (/[12*]/.test(c) && s[i + 1] === '>' && !w)) { const m = /^(?:2>&1|[12*]?>\s*\$null)(?=[\s|;)]|$)/i.exec(rest); if (!m) return null; endWord(); i += m[0].length; continue; }
-      if (c === '|') { if (s[i + 1] === '|' || !endCmd()) return null; i++; const m = /^\s*/.exec(s.slice(i)); i += m[0].length; if (i >= s.length) return null; continue; }
+      if (c === '|') { if (s[i + 1] === '|' || !endCmd()) return null; piped = true; i++; const m = /^\s*/.exec(s.slice(i)); i += m[0].length; if (i >= s.length) return null; continue; }
       if (c === ';' || c === '\n' || c === '\r') { endCmd(); i++; continue; }
       if (c === ' ' || c === '\t' || c === ',') { endWord(); i++; continue; }
       if (c === '~' && !w && /^~(?=[\\/\s;|]|$)/.test(rest)) { add(e.home); i++; continue; }
@@ -149,22 +149,23 @@ const PROG = {
 PROG['sc.exe'] = PROG.sc; delete PROG.sc;                                            // "sc" alone is Set-Content
 delete PROG.where; delete PROG.findstr;
 
+// One simple command that only looks: the folder the next one runs in. null: it does more, or it is not known.
+function looksOnce([name, ...a], at) {
+  if (name.quoted || name.block || name.table) return null;
+  let n = name.t.toLowerCase();
+  if (/^(cd|chdir|sl|set-location)$/.test(n)) return a.length !== 1 || flag(a[0]) || !plain(a[0].t) || /^[A-Za-z]:$/.test(a[0].t) ? null : path.resolve(at, a[0].t);
+  if (Object.prototype.hasOwnProperty.call(ALIAS, n)) n = ALIAS[n];
+  if (GET.has(n)) return GET.get(n)(a, at) ? at : null;
+  if (a.some(w => w.block || w.table)) return null;
+  n = n === 'sc.exe' || n === 'where.exe' ? n : n.replace(/\.exe$/, '');
+  return Object.prototype.hasOwnProperty.call(PROG, n) && PROG[n] && PROG[n](a) ? at : null;
+}
 // Does this command only look? cwd: the folder it runs in.
 function onlyLooks(command, cwd = os.homedir()) {
   const cmds = split(command);
   if (!cmds || !cmds.length || /^[\\/]{2}/.test(cwd)) return false;
   let at = cwd;
-  for (const [name, ...a] of cmds) {
-    if (name.quoted || name.block || name.table) return false;
-    let n = name.t.toLowerCase();
-    if (/^(cd|chdir|sl|set-location)$/.test(n)) { if (a.length !== 1 || flag(a[0]) || !plain(a[0].t) || /^[A-Za-z]:$/.test(a[0].t)) return false; at = path.resolve(at, a[0].t); continue; }
-    if (Object.prototype.hasOwnProperty.call(ALIAS, n)) n = ALIAS[n];
-    if (GET.has(n)) { if (!GET.get(n)(a, at)) return false; continue; }
-    if (a.some(w => w.block || w.table)) return false;
-    n = n === 'sc.exe' || n === 'where.exe' ? n : n.replace(/\.exe$/, '');
-    if (!Object.prototype.hasOwnProperty.call(PROG, n) || !PROG[n] || !PROG[n](a)) return false;
-  }
-  return true;
+  return cmds.every(c => (at = looksOnce(c, at)) !== null);
 }
 
-module.exports = { onlyLooks, mayRead, split };
+module.exports = { onlyLooks, looksOnce, mayRead, split };

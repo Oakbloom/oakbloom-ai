@@ -17,6 +17,7 @@
  "lib/programs.js": 5,
  "lib/pyenv.js": 2,
  "lib/readonlywin.js": 10,
+ "lib/samejob.js": 1,
  "lib/setup.js": 4,
  "lib/speech.js": 3,
  "lib/toolbox.js": 24,

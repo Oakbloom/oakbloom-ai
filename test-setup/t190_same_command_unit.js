@@ -26,7 +26,7 @@ const page = js => `<!doctype html><title>A small game</title>\n<body style="bac
   // ---- the same command in the same folder: one card, also when it is written with "cd"; anything else is asked about
   fs.writeFileSync(path.join(GAME, 'embed.py'), 'print(1)');
   let r = await chat(forChat('a'), [run('cd ~/game && python3 embed.py'), run('cd ~/game && python3 embed.py'), run('python3 embed.py'), run('python3 embed.py x'), 'Ok.']);
-  assert.deepStrictEqual(r.cards.map(c => c.detail), ['cd ~/game && python3 embed.py', 'python3 embed.py x']); assert.strictEqual(r.steps.length, 4); assert(/also covers this same command/.test(r.cards[0].note));
+  assert.deepStrictEqual(r.cards.map(c => c.detail), ['cd ~/game && python3 embed.py', 'python3 embed.py x']); assert.strictEqual(r.steps.length, 4); assert(/A yes also covers running python3 on embed\.py again/.test(r.cards[0].note));
   assert.strictEqual((await chat(forChat('a'), [run('cd ~/game && python3 embed.py'), 'Ok.'])).cards.length, 0, 'in the next answer too');
   assert.strictEqual((await chat(forChat('b'), [run('cd ~/game && python3 embed.py'), 'Ok.'])).cards.length, 1, 'not in another chat');
   assert.strictEqual((await chat(forChat('b'), [run('cd ~ && python3 embed.py'), 'Ok.'])).cards.length, 1, 'not in another folder');
@@ -34,12 +34,13 @@ const page = js => `<!doctype html><title>A small game</title>\n<body style="bac
   // administrator rights and risks: every time
   for (const c of ['sudo -n true', 'rm -rf ~/game/nothing']) { const w = forChat('c'), q = await w.question('run_command', { command: c }); assert(!q.key && !/covers/.test(q.note || ''), c); w.allow('run_command', { command: c }, q); assert(await forChat('c').question('run_command', { command: c }), c); }
 
-  // ---- the script changed: on a card of its own it was seen; with "all file changes" it was not, so one more question
-  const py = n => write('~/game/embed.py', `print(${n})`), go = run('cd ~/game && python3 embed.py');
+  // ---- the script itself changed: covered from 2.197 (t197). Another script beside it changed: on a card of its own it was seen;
+  // with "all file changes" it was not, so one more question
+  const py = n => write('~/game/bricks.py', `print(${n})`), go = run('cd ~/game && python3 embed.py');
   assert.strictEqual((await chat(forChat('d'), [go, py(2), go, 'Ok.'])).cards.filter(c => c.tool === 'run_command').length, 1);
   const all = ev => (ev.all ? 'chat' : 'once');
   r = await chat(forChat('e'), [py(3), go, py(4), go, go, py(5), go, 'Ok.'], all); let c = r.cards.filter(x => x.tool === 'run_command');
-  assert.strictEqual(c.length, 3); assert(!c[0].each && c[1].each && /allowed this command before\. Since then embed\.py changed without a question/.test(c[1].note), c[1].note);
+  assert.strictEqual(c.length, 3); assert(!c[0].each && c[1].each && /allowed this command before\. Since then bricks\.py changed without a question/.test(c[1].note), c[1].note);
   r = await chat(forChat('f'), [py(6), go, py(7), go, py(8), go, 'Ok.'], ev => (ev.all || ev.each ? 'chat' : 'once')); assert.strictEqual(r.cards.filter(x => x.tool === 'run_command').length, 2, 'every time in this chat');
   r = await chat(forChat('g'), [write('~/game/n.txt', '1'), go, write('~/game/a.html', page('')), write('~/game/a.js', '1'), go, 'Ok.', 'Ok.'], all); assert.strictEqual(r.cards.filter(x => x.tool === 'run_command').length, 1, 'data and pages are not what python runs');
   fs.rmSync(path.join(GAME, 'a.html'), { force: true });

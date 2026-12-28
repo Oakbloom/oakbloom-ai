@@ -25,7 +25,9 @@ const edit = require('./edit');
 const docs = require('./docs');
 const { build } = require('./office');
 const { searchFiles } = require('./searchfiles');
-const { onlyLooks, mayRead } = require(platform.WIN ? './readonlywin' : './readonly');
+const readonly = require(platform.WIN ? './readonlywin' : './readonly');
+const { onlyLooks, mayRead } = readonly;
+const samejob = require('./samejob');
 const installs = require('./installs');
 const ownpages = require('./ownpages');
 const preview = require('./preview');
@@ -135,7 +137,7 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
   const expected = new Map();                                // chat -> the install command the user already said yes to on its card (2.182)
   // 2.190: chat -> the commands the user said yes to, the scripts changed since then without a card of their own (count: in
   // which order), and the pages that a command builds from another file.
-  const chats = new Map(), of = id => { if (!chats.has(id)) chats.set(id, { yes: new Map(), quiet: new Map(), built: new Map(), count: 0 }); return chats.get(id); };
+  const chats = new Map(), of = id => { if (!chats.has(id)) chats.set(id, { yes: new Map(), jobs: new Map(), quiet: new Map(), built: new Map(), count: 0 }); return chats.get(id); };
   const MADE = path.join(dir, 'made.json');                  // the files made in this mode, so the chat's buttons can open these and no others
   let ready = false;
   function prepare() {
@@ -252,9 +254,11 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       const own = base && real(base);
       if (d === home || (d === own && !(whole && under(to, own)))) d = path.dirname(to);   // 2.188: working in the home folder: the file's own folder in it (2.194: in Workspace too, where every chat has its things)
       const mine = own && (d === own || under(d, own));
-      return (mine || under(d, home)) && !/(^|[\\/])(\.|appdata([\\/]|$))/i.test(path.relative(mine ? own : home, d)) && under(to, d) && !/(^|[\\/])\./.test(path.relative(d, to)) && writable(f) && !warningsFor(f).length ? d : null;
+      return (mine || under(d, home)) && !/(^|[\\/])(\.|appdata([\\/]|$))/i.test(path.relative(mine ? own : home, d)) && plainIn(d, to, f) ? d : null;
     };
-    const free = f => { const has = trusted.get(chatId); if (!has) return false; const to = real(f); return [...has].some(d => under(to, d)) && freeFolder(f) !== null; };
+    const plainIn = (d, to, f) => under(to, d) && !/(^|[\\/])\./.test(path.relative(d, to)) && writable(f) && !warningsFor(f).length;
+    // 2.197: the folder with the yes itself counts, not where the chat is by now (seen: "cd /tmp", and the same file was asked about again).
+    const free = f => { const has = trusted.get(chatId); if (!has) return false; const to = real(f); return [...has].some(d => plainIn(d, to, f)); };
     // The folder's own instructions, from the folder itself or the project around it (as far as its .git).
     const folderNotes = () => {
       const home = os.homedir(); let d = cwd();
@@ -337,17 +341,36 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
     // 2.190: a yes covers the same command in the same folder for the rest of the chat. Not with administrator rights, an install or
     // a risk; and not when a script was changed in between without a card (a folder with a yes to all): what runs then is
     // something the user has not seen, so they are asked once more and can say yes to that too.
+    // 2.197: a yes to a program on a file (lib/samejob.js) covers it again after the model changed that file, and the card says so;
+    // asked once more when the changed file can now do something new, such as deleting files.
     const NOT_RUN = /\.(html?|css|svg|txt|md|csv|docx|xlsx|pptx|pdf)$/i, WEB_CODE = /\.([mc]?[jt]sx?|json)$/i;
     function before_(command, p, admin) {
       if (admin || p.inst || /\b(sudo|pkexec|su|doas|runas)\b/i.test(p.run) || warningsFor(p.shown).length) return null;
       // "cd folder && command" is the command in that folder, wherever the chat is by then.
       const cd = /^\s*cd\s+("[^"$`]+"|'[^']+'|[^\s"'$`;&|<>()*?\\]+)\s*&&\s*/.exec(command); let into = cwd(); if (cd) try { into = full(cd[1].replace(/^(["'])(.*)\1$/, '$2')); } catch { /* as typed */ }
-      const key = `${into}\n${cd ? command.slice(cd[0].length) : command}`, at = of(chatId).yes.get(key);
-      if (at === undefined) return { key };
+      const key = `${into}\n${cd ? command.slice(cd[0].length) : command}`, me = of(chatId), { runs, whole } = samejob.read(p.run, cwd(), readonly, newPicture);
+      let at = me.yes.get(key); const known = runs.map(r => me.jobs.get(r.key));
+      if (at === undefined && whole && (runs.length ? known.every(Boolean) : !p.looks)) at = runs.length ? Math.min(...known.map(k => k.at)) : Infinity;
+      if (at === undefined) return { key, runs };
       const python = /^\s*(cd\s+[^;&|]+&&\s*)?(python3?|py|blender)\s/i.test(command);          // these do not run a page's JavaScript
-      const since = [...of(chatId).quiet].filter(([f, n]) => n > at && !(python && WEB_CODE.test(f))).map(([f]) => path.basename(f));
-      return since.length ? { key, since } : { key, ok: true };
+      const own = new Set(), more = new Set();
+      runs.forEach((r, i) => { if (!known[i]) return; const now = at === Infinity ? [] : samejob.kinds(r.files).filter(k => !known[i].kinds.includes(k)); if (now.length) now.forEach(k => more.add(k)); else r.files.forEach(f => own.add(f)); });
+      const since = [...me.quiet].filter(([f, n]) => n > at && !(python && WEB_CODE.test(f)) && !own.has(real(f))).map(([f]) => path.basename(f));
+      return since.length ? { key, runs, since, more: [...more] } : { key, runs, ok: true };
     }
+    // "cp render.png check.png" in the folder with the yes to all file changes: a new picture there, like any other new file.
+    const newPicture = (c, at) => {
+      const w = c.map(x => x.t); if (WIN || w[0] !== 'cp' || c.piped || c.some(x => x.glob)) return false;
+      const [from, to, ...rest] = w.slice(1).filter(x => !/^-[fnpv]$/.test(x)).map(x => (x.startsWith('-') ? '' : path.resolve(at, x)));
+      if (!from || !to || rest.length || !PICTURE.test(from) || !PICTURE.test(to) || !mayRead(from, at)) return false;
+      try { fs.lstatSync(to); return false; } catch (e) { return e.code === 'ENOENT' && free(to); }
+    };
+    // What a yes to a command covers, for its card.
+    const covers = runs => {
+      const names = [...new Set(runs.map(r => `${r.name} on ${r.files.map(f => path.basename(f)).join(' and ')}`))];
+      return names.length ? `A yes also covers running ${names.join(', and ')} again in this chat, also after the model has changed ${runs.length > 1 || runs[0].files.length > 1 ? 'those files' : 'that file'}. A script can do anything on this computer that you can.`
+        : 'A yes also covers this same command later in this chat.';
+    };
     const quietly = f => { if (!NOT_RUN.test(f)) of(chatId).quiet.set(f, ++of(chatId).count); };
     // What is done with a command: as it stands, or the plain form of an install, a look without "sudo", a server for this
     // computer only. shown: what the card shows. Kept from the question to the run, so both mean the same.
@@ -403,8 +426,8 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
         const had = before_(cmd, p, a.admin); if (had && had.ok) return null;
         const title = p.inst ? installs.title(p.inst.names) : (WIN ? a.admin : /\b(sudo|pkexec)\b/.test(p.run)) ? 'Run this with administrator rights?' : 'Run this on your computer?';
         return { title, detail: visible(p.shown), warn: warningsFor(p.shown), note: p.inst ? 'Includes any libraries it turns out to need, with one password for all of it.'
-          : !had ? undefined : !had.since ? 'A yes also covers this same command later in this chat.'
-          : `You allowed this command before. Since then ${had.since.slice(0, 3).join(', ')}${had.since.length > 3 ? ' and more' : ''} changed without a question, because you allowed all file changes in the folder.`, key: had ? had.key : undefined, each: !!(had && had.since) };
+          : !had ? undefined : !had.since ? visible(covers(had.runs))
+          : `You allowed this command before. Since then ${had.since.slice(0, 3).join(', ')}${had.since.length > 3 ? ' and more' : ''} changed without a question, because you allowed all file changes in the folder.${had.more.length ? ` It can now ${had.more.join(' and ')}.` : ''}`, key: had ? had.key : undefined, runs: had ? had.runs : undefined, each: !!(had && had.since) };
       }
       let f; try { f = full(a.path); } catch { return null; }
       if (name === 'read_file') return mayRead(f, cwd()) ? null : { title: 'Let the model read this file?', detail: visible(f), warn: ['It may hold private things, such as passwords or sign-ins.'] };
@@ -493,7 +516,9 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
     let yes = null;
     const keyOf = (name, a) => { const { typedTotals, ...rest } = a || {}; return name + JSON.stringify(rest); };   // typedTotals: added by Oakbloom after the yes
     // each: the same command every time in this chat, also when its scripts change.
-    const allow = (name, a, q, each = false) => { if (q && q.key) of(chatId).yes.set(q.key, each && q.each ? Infinity : of(chatId).count); if (name === 'create_document' && !DOCUMENT.test(String(a.path || '').trim()) && textFor(a)) { name = 'write_file'; a = textFor(a); } yes = { key: keyOf(name, a), q }; };
+    const allow = (name, a, q, each = false) => {
+      if (q && q.key) { const me = of(chatId), at = each && q.each ? Infinity : me.count; me.yes.set(q.key, at); for (const r of q.runs || []) me.jobs.set(r.key, { at, kinds: samejob.kinds(r.files) }); }
+      if (name === 'create_document' && !DOCUMENT.test(String(a.path || '').trim()) && textFor(a)) { name = 'write_file'; a = textFor(a); } yes = { key: keyOf(name, a), q }; };
     // "Yes to all": every plain file in that folder, for the rest of this chat (until Oakbloom stops).
     const allowAll = d => { if (!trusted.has(chatId)) trusted.set(chatId, new Set()); trusted.get(chatId).add(d); };
     // The bytes of a document (tools.js, create_document): saved like every other file, after the same yes.

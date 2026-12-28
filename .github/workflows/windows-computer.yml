@@ -3,7 +3,7 @@ name: Windows computer
 
 on:
   pull_request:
-    paths: ['app/core/lib/computer.js', 'app/core/lib/computerwin.js', 'app/core/lib/readonlywin.js', 'app/core/lib/searchfiles.js', 'app/core/lib/pdf.js', 'app/core/lib/programs.js', 'app/core/lib/installs.js', 'app/core/lib/ownpages.js', 'app/core/lib/preview.js', 'test-setup/t188_*', 'test-setup/t182_programs_unit.js', 'app/core/terminal.js', 'app/core/lib/platform.js', 'app/core/lib/chatfiles.js', 'test-setup/t184_*', 'app/core/picture.ps1', 'app/start.ps1', 'app/stop.ps1', 'app/uninstall.ps1', 'test-setup/t176_*', 'test-setup/t178_documents_unit.js', '.github/workflows/windows-computer.yml']
+    paths: ['app/core/lib/computer.js', 'app/core/lib/computerwin.js', 'app/core/lib/readonlywin.js', 'app/core/lib/samejob.js', 'app/core/lib/searchfiles.js', 'app/core/lib/pdf.js', 'app/core/lib/programs.js', 'app/core/lib/installs.js', 'app/core/lib/ownpages.js', 'app/core/lib/preview.js', 'test-setup/t188_*', 'test-setup/t182_programs_unit.js', 'app/core/terminal.js', 'app/core/lib/platform.js', 'app/core/lib/chatfiles.js', 'test-setup/t184_*', 'app/core/picture.ps1', 'app/start.ps1', 'app/stop.ps1', 'app/uninstall.ps1', 'test-setup/t176_*', 'test-setup/t178_documents_unit.js', '.github/workflows/windows-computer.yml']
   workflow_dispatch:
 
 permissions:

@@ -342,7 +342,7 @@ function makeTurn() {
     all.addEventListener('click', pick('chat', all, 'Allowing…'));
     no.addEventListener('click', pick('deny', no, 'Not allowed'));
     if (ev.web) { all.textContent = `Allow on ${ev.connector} for this chat`; all.title = 'Clicks that may pay, order, sign in or delete are still asked about'; }
-    if (ev.all) { all.textContent = 'Allow all file changes in this folder'; all.title = `In this chat, files in ${ev.all} are made and changed without asking. Commands are still asked about.`; }
+    if (ev.all) { all.textContent = 'Allow all file changes in this folder'; all.title = `In this chat, files in ${ev.all} are made and changed without asking. Commands are still asked about, except copying a picture to a new name there.`; }
     if (ev.each) { all.textContent = 'Allow this command every time in this chat'; all.title = 'Also when the scripts it runs change'; }
     row.append(yes, ...(ev.once && !ev.all && !ev.each ? [] : [all]), no); card.append(row);
     const s = turn.steps.get(ev.id);

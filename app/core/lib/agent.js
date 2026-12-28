@@ -1781,8 +1781,9 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (result.install) offeredProgram = result.install;
       if (!result.setup) onlySetup = false;
       if (key && !refused && call.name !== 'read_result') {
-        // 2.112: a picture of the browser has the same words each time: what it shows counts too.
-        const raw = String(result.text || '') + (result.image && /^browser_/.test(call.name) ? require('node:crypto').createHash('sha1').update(result.image).digest('hex') : ''), same = !!prev && prev.text === raw;
+        // 2.112: a picture of the browser has the same words each time: what it shows counts too. 2.197: every picture (seen: a
+        // render saved again under the same name was held back as "the same result", and the model called it done unseen).
+        const raw = String(result.text || '') + (result.image ? require('node:crypto').createHash('sha1').update(result.image).digest('hex') : ''), same = !!prev && prev.text === raw;
         // 2.45: a long result that is exactly the same as before is not sent again in full (seen: a CAD tool's command list
         // read again and again until the chat was full, on a laptop gear run).
         if (same && String(result.text).length > 1500) result.text = String(result.text).slice(0, 500) + '\n[… the rest is exactly the same as the earlier result of this same step in this answer, so it is left out to save room.]';
