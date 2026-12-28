@@ -1307,6 +1307,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   let more = 0, stale = false, early = tools.early && !continuesText(rowsNow()) ? await tools.early().catch(() => null) : null;
   const nos = new Map();                   // 2.174: what the user said no to in this answer (This computer)
   const seen = new Map();                  // 2.39.2: tool call + arguments → its result, to notice repeated steps
+  // 2.203: how many new steps have changed something so far. A step is only "the same again" when nothing changed since (seen: a part saved
+  // again under the same name after it was mended was held back as already done). A change made twice counts once, so a loop is still noticed.
+  let changes = 0;
+  const changing = name => /^(write_file|edit_file|create_document|run_\w+)$/.test(name) || !!(connectors && connectors.has(name) && !(connectors.looksOnly && connectors.looksOnly(name)));
   // 2.47: Oakbloom's own part tools too (seen on a test PC: the same feature search 7 times in a row, each with its picture).
   const guarded = name => (connectors && connectors.has(name)) || PART_TOOLS.test(name);
   const alike = new Map();                 // 2.39.2: the same kind of step with only the numbers changed → how often
@@ -1755,7 +1759,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           refused = { ok: false, summary: 'arguments do not fit', text: `Error: ${call.name} was not run, because its arguments do not fit: ${c.bad.join('; ')}.\n\nThe arguments of ${call.name}:\n${(schemaText(fullByName.get(call.name).function.parameters) || '  (none)').slice(0, 3000)}` };
         }
       }
-      if (!refused && prev && prev.same && guarded(call.name)) refused = { ok: true, notWritten: true, summary: 'already done',
+      if (!refused && prev && prev.same && prev.at === changes && guarded(call.name)) refused = { ok: true, notWritten: true, summary: 'already done',
         text: `Not run again: you have already done exactly this step twice in this answer, with the same result:\n${prev.text.slice(0, 600)}${prev.text.length > 600 ? "\n[…]" : ""}\nUse that result and go on to the next step of your plan (for a scan: start building the part).` };
       if (!refused && args !== null && connectors && connectors.has(call.name)) {
         const mine = overScan(call.name, args, store.messages(chatId), connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir);
@@ -1834,13 +1838,14 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (key && !refused && call.name !== 'read_result') {
         // 2.112: a picture of the browser has the same words each time: what it shows counts too. 2.197: every picture (seen: a
         // render saved again under the same name was held back as "the same result", and the model called it done unseen).
-        const raw = String(result.text || '') + (result.image ? require('node:crypto').createHash('sha1').update(result.image).digest('hex') : ''), same = !!prev && prev.text === raw;
+        const raw = String(result.text || '') + (result.image ? require('node:crypto').createHash('sha1').update(result.image).digest('hex') : ''), same = !!prev && prev.at === changes && prev.text === raw;
         // 2.45: a long result that is exactly the same as before is not sent again in full (seen: a CAD tool's command list
         // read again and again until the chat was full, on a laptop gear run).
         if (same && String(result.text).length > 1500) result.text = String(result.text).slice(0, 500) + '\n[… the rest is exactly the same as the earlier result of this same step in this answer, so it is left out to save room.]';
         if (same) result.text += '\n(You already did exactly this step earlier in this answer and got the same result. Do not repeat it: go on to the next step of your plan.)';
         if (same && result.image) result = { ...result, image: undefined };   // 2.47: the same picture is not sent a second time
-        seen.set(key, { text: raw, same });   // the tool's own answer, so a third identical step is noticed too
+        if (!prev && result.ok !== false && changing(call.name)) changes++;
+        seen.set(key, { text: raw, same, at: changes });   // the tool's own answer, so a third identical step is noticed too
         // 2.39.2: models also re-measure the same spot with slightly different numbers. From the 6th such step a note
         // asks them to move on; nothing is refused, since building can need many similar steps.
         if (connectors && connectors.has(call.name)) {

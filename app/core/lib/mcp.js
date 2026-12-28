@@ -630,6 +630,8 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
       has: n => map.has(n) || (n === 'use_program' && dormant().length > 0) || ((n === 'search_tools' || n === 'call_tool') && hidden.size > 0),
       label: (n, args) => { if (n === 'search_tools') return `Searching the tools: ${cut(args && args.query, 50)}`; if (n === 'use_program') return `Switching on ${cut((args && args.name) || 'a program', 40)}`; const m = map.get(n); return m ? labelFor(m.c.conn, m.tool.name, args) : null; },
       // Does this call need the user's yes first?
+      // 2.203: a tool that only looks, by its own word or ours: what it saw before still holds after it.
+      looksOnly(n) { const m = map.get(n); return !!m && (!!(m.tool.annotations && m.tool.annotations.readOnlyHint === true) || (Array.isArray(m.c.conn.readOnly) && m.c.conn.readOnly.includes(m.tool.name))); },
       needsApproval(n) {
         const m = map.get(n); if (!m) return false;
         const ask = m.c.conn.ask || 'changes';
