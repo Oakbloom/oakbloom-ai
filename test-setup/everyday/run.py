@@ -20,6 +20,7 @@ def fresh():
     for n in os.listdir(HOME):
         if not n.startswith(".") : p = os.path.join(HOME, n); shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
     shutil.rmtree(HOME + "/.local/share/Trash", ignore_errors=True)
+    for d in (".local/share/applications", ".local/share/flatpak", ".local/bin"): shutil.rmtree(os.path.join(HOME, d), ignore_errors=True)   # what an earlier job installed
     for d in ("Workspace", "Projects"): os.makedirs(HOME + "/Documents/Oakbloom/" + d)
     subprocess.run([NODE, HERE + "/files.js", HOME], check=True)
 def api(method, p, body=None, raw=False):
