@@ -305,7 +305,15 @@ class Session:
 
     def build_clean(self, script):
         import subprocess
-        r = subprocess.run([sys.executable, script], cwd=os.path.dirname(script), capture_output=True, text=True, timeout=900)
+        # 2.202: the script's own Python asks Windows for full speed too (the setting is not handed down to it), then
+        # runs the script as before
+        first = ('import os, runpy, sys\n'
+                 'sys.path.insert(0, sys.argv[1])\n'
+                 'try:\n    import oak_speed; oak_speed.full_speed()\nexcept Exception:\n    pass\n'
+                 'sys.path.pop(0); sys.modules.pop("oak_speed", None)\n'
+                 'sys.argv = sys.argv[2:]; sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[0])))\n'
+                 'runpy.run_path(sys.argv[0], run_name="__main__")\n')
+        r = subprocess.run([sys.executable, '-c', first, os.path.dirname(os.path.abspath(__file__)), script], cwd=os.path.dirname(script), capture_output=True, text=True, timeout=900)
         said = (r.stdout or '').strip().splitlines()[-1:] or ['']
         ok = r.returncode == 0 and 'valid True' in said[0]
         return ok, said[0] if r.returncode == 0 else (r.stderr or '').strip().splitlines()[-1:][0] if (r.stderr or '').strip() else 'it did not run'
