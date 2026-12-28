@@ -23,7 +23,10 @@ const speech = require('./speech');
 const MODELS = [
   { id: 'ace', name: 'ACE-Step 1.5', maker: 'ACE Studio and StepFun', license: 'MIT', does: 'Songs with singing in many languages, Swedish too, and music without singing.',
     build: 'dea01b4', programs: ['ace-lm', 'ace-synth'], libs: ['libgomp.so.1', 'libvulkan.so.1'],
-    packs: { linux: OURS('acestep-dea01b4-linux-x64.tar.gz', 0, ''), win32: OURS('acestep-dea01b4-win-x64.zip', 0, '') },
+    packs: {
+      linux: OURS('acestep-dea01b4-linux-x64.tar.gz', 17729662, '1a5a3f03a32d0a3cad384853bd9247feb4a17d74432e9d8524efd6171847f8a2'),
+      win32: OURS('acestep-dea01b4-win-x64.zip', 16700181, '12e46fed0390104e49b4ee2c6e152488fe2b330ada398eb3a04e8db8d800d818'),
+    },
     usesMib: 5000,                           // room to make on the graphics card
     files: {
       plan: ACE('acestep-5Hz-lm-4B-Q5_K_M.gguf', 3025965984, '938ed7067c8897f66acf4c3a86fc1fa8113d5cd1a5f13e6edec2e03207514e2d'),
