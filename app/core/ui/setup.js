@@ -1015,28 +1015,49 @@ function tooSmallFor(needs, hw) {
 }
 const picTime = s => (s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`);
 
-// ---------- music (ACE-Step, see core/lib/music.js) ----------
+// ---------- music (see core/lib/music.js) ----------
 async function refreshMusic() {
-  const status = $('music-status'), acts = $('music-actions');
-  let s; try { s = await getJson('/api/music'); } catch (e) { status.textContent = e.message; return; }
-  acts.textContent = '';
-  const sac = s.smartAppControl === 'on', r = s.speed && s.speed.ratio;
-  status.className = 'small' + (sac || !s.supported || !s.engine ? ' warn-text' : s.installed ? '' : ' quiet');
-  status.textContent = !s.supported ? 'This needs Windows or Linux on an ordinary (x64) computer for now.'
-    : !s.engine ? 'This copy of Oakbloom came without the music program.'
-    : sac ? 'Smart App Control is on and blocks the music program, because it is not signed. To use it, ' + SAC_OFF
-    : !s.installed ? 'Not downloaded.'
-    : '✓ Installed. ' + (r ? `On this computer a song of 2 minutes takes about ${picTime(r * 120)} to make${/^cpu/i.test(s.speed.card) ? ' (on the processor)' : ''}.` : 'Ask for a song in a chat.');
-  if (!s.supported || !s.engine) return;
-  if (!s.installed) { acts.append(button(`Download (${fmtGB(s.toDownload)})`, 'btn-quiet', e => runJob('/api/music/install', {}, 'Downloading ACE-Step', () => refreshMusic(), e.currentTarget))); return; }
-  acts.append(button('Remove', 'btn-quiet', async e => {
-    const b = e.currentTarget;
-    if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = `Click again to delete ${fmtGB(s.bytes)}`; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'Remove'; }, 4000); return; }
-    b.disabled = true; b.textContent = 'Removing…';
-    const r2 = await api('/api/music/remove', { method: 'POST' });
-    if (!r2.ok) flashHint((await r2.json().catch(() => ({}))).error || 'Could not remove it.');
-    refreshMusic();
-  }));
+  const box = $('music-models'), notes = $('music-notes');
+  let s; try { s = await getJson('/api/music'); } catch (e) { box.textContent = ''; notes.textContent = e.message; return; }
+  notes.textContent = ''; box.textContent = '';
+  const note = t => notes.append(el('p', 'small pic-note warn-text', t));
+  if (!s.supported) { note('Making music needs Windows or Linux on an ordinary (x64) computer for now.'); return; }
+  if (s.smartAppControl === 'on') note('Smart App Control is on and blocks the music program, because it is not signed. To make music, ' + SAC_OFF);
+  const hw = setupInfo && setupInfo.hardware, any = s.models.some(m => m.installed), choice = s.models.filter(m => m.installed).length > 1;
+  for (const m of s.models) {
+    const c = el('div', 'pick' + (m.id === 'ace' && !any ? ' rec' : '')), top = el('div', 'pick-top'), r = m.speed && m.speed.ratio;
+    top.append(el('span', 'pick-label', 'Make music'));
+    if (m.installed) top.append(el('span', 'badge ok', choice && m.inUse ? 'In use' : 'Installed')); else if (m.id === 'ace' && !any) top.append(el('span', 'badge', 'Start here'));
+    c.append(top, el('div', 'pick-name', `${m.name} · ${m.maker}`),
+      el('div', 'quiet small', !m.installed ? `${fmtGB(m.toDownload)} download · license ${m.license}` : r ? `On this computer a song of 2 minutes takes about ${picTime(r * 120)}${/^cpu/i.test(m.speed.card) ? ' (on the processor)' : ''}` : 'Ready: ask for a song in a chat'),
+      el('div', 'small', m.does));
+    if (m.terms) {
+      const t = el('div', 'quiet small', m.terms + ' '), a = el('a', '', 'Read the license');
+      a.href = m.licenseUrl; a.target = '_blank'; a.rel = 'noreferrer'; t.append(a); c.append(t);
+    }
+    const short = !m.installed && m.needs ? tooSmallFor(m.needs, hw) : '';
+    if (short) c.append(el('div', 'small warn-text', short));
+    const act = el('div', 'pick-act');
+    if (short) act.hidden = true;
+    else if (!m.installed) act.append(button('Download', m.id === 'ace' ? 'btn-main' : 'btn-quiet', e => runJob('/api/music/install', { id: m.id }, `Downloading ${m.name}`, () => refreshMusic(), e.currentTarget)));
+    else {
+      if (choice && !m.inUse) act.append(button('Use this one', 'btn-main', async e => {
+        const b = e.currentTarget; b.disabled = true; b.textContent = 'Switching…';
+        const r2 = await api('/api/music/use', { method: 'POST', body: JSON.stringify({ id: m.id }) });
+        if (!r2.ok) flashHint((await r2.json().catch(() => ({}))).error || 'Could not switch.');
+        refreshMusic();
+      }));
+      act.append(button('Remove', 'btn-quiet', async e => {
+        const b = e.currentTarget;
+        if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = `Click again to delete ${fmtGB(m.bytes)}`; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'Remove'; }, 4000); return; }
+        b.disabled = true; b.textContent = 'Removing…';
+        const r2 = await api('/api/music/remove', { method: 'POST', body: JSON.stringify({ id: m.id }) });
+        if (!r2.ok) flashHint((await r2.json().catch(() => ({}))).error || 'Could not remove it.');
+        refreshMusic();
+      }));
+    }
+    c.append(act); box.append(c);
+  }
 }
 
 // ---------- 7. natural voice ----------

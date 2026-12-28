@@ -42,7 +42,7 @@ if [ -n "$(each_model echo)" ]; then
 fi
 [ -d "$PICS" ] && add pictures "The picture and video models ($(size "$PICS"))"
 [ -d "$VOICE" ] && add speech "The voice for sound files, Chatterbox ($(size "$VOICE"))"
-[ -d "$MUSIC" ] && add music "The music model, ACE-Step ($(size "$MUSIC"))"
+[ -d "$MUSIC" ] && add music "The music models, ACE-Step and MiniMax ($(size "$MUSIC"))"
 [ "$(by engine)" = oakbloom ] && [ -e "$HOME/.local/bin/llama" ] && add engine 'The engine (llama in ~/.local/bin, from llama.app)'
 command -v podman >/dev/null 2>&1 && podman container exists oakbloom-workspace 2>/dev/null && add workspace 'The Full workspace container (your files in the workspace folder stay)'
 
@@ -101,7 +101,7 @@ done
 rmdir "$ROOT" 2>/dev/null
 if has pictures; then say 'Removed the picture and video models.'; fi
 if has speech; then say 'Removed the voice for sound files.'; fi
-if has music; then say 'Removed the music model.'; fi
+if has music; then say 'Removed the music models.'; fi
 if has data; then say 'Removed Oakbloom and your chats.'; else say "Removed Oakbloom. Your chats are kept in $ROOT/data."; fi
 case "$KEEP" in *" pictures "*|*" speech "*|*" music "*) say "The picture, voice and music models you did not tick are kept in $ROOT." ;; esac
 if [ -n "$MF" ] && [ -d "$MF" ]; then say "The models you did not tick are kept in $MF."; fi

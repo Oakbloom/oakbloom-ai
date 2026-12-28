@@ -682,7 +682,7 @@ async function hasNaturalVoice(models) {
 const speech = require('./lib/speech').makeSpeech({ models: () => modelPlaces().speech, root: ROOT, dataDir: DATA, log: t => console.log(t), freeChatModel, natural: naturalVoice,
   hasCard: async () => { const g = (await setup.hardware()).gpu; return !!g && g.vram > 4e9; },
   run: process.env.OAK_SPEECH_ENGINE ? JSON.parse(process.env.OAK_SPEECH_ENGINE) : null });     // tests use a fake one
-// Songs and music (ACE-Step 1.5).
+// Songs and music (ACE-Step 1.5, MiniMax Music 3).
 const music = require('./lib/music').makeMusic({ models: () => modelPlaces().music, root: ROOT, log: t => console.log(t), freeChatModel,
   run: process.env.OAK_MUSIC_ENGINE ? JSON.parse(process.env.OAK_MUSIC_ENGINE) : null });     // tests use a fake one
 // The newest video made in a chat, for a voice over it (not one that already has one).
@@ -2032,10 +2032,11 @@ async function api(req, res, url) {
   }
   // ---------- music ----------
   if (M === 'GET' && p === '/api/music') return sendJson(res, 200, { ...music.status(), smartAppControl: await smartAppControl() });
-  if (M === 'POST' && p === '/api/music/install') return await job(res, (send, signal) => music.install(send, signal));
-  if (M === 'POST' && p === '/api/music/remove') {
-    try { music.remove(); } catch (e) { return sendJson(res, 409, { error: e.message }); }
-    return sendJson(res, 200, music.status());
+  if (M === 'POST' && /^\/api\/music\/(install|use|remove)$/.test(p)) {
+    let id; try { id = String((await readJson(req)).id || ''); } catch { return sendJson(res, 400, { error: 'bad request' }); }
+    if (p === '/api/music/install') return await job(res, (send, signal) => music.install(id, send, signal));
+    try { if (p === '/api/music/use') music.use(id); else music.remove(id); } catch (e) { return sendJson(res, 409, { error: e.message }); }
+    return sendJson(res, 200, { ok: true });
   }
   if (M === 'POST' && p === '/api/speak') {
     platform.fullSpeed();

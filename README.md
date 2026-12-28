@@ -3,7 +3,7 @@
 An app that makes it easy to run open AI models locally, working like Claude. For Windows, with a preview for Linux (Fedora GNOME).
 A spare-time project, made in the open.
 
-It runs on your own computer: chat, web search, documents, a coding workspace, pictures, video, speech, and 3D scans to CAD.
+It runs on your own computer: chat, web search, documents, a coding workspace, pictures, video, speech, music, and 3D scans to CAD.
 The AI models run on your computer, so your chats stay there; web search and web pages do use the internet. The [app's README](app/README.md) describes everything it does.
 
 ## Install

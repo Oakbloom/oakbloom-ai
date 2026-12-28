@@ -174,8 +174,8 @@ function Get-Choices($f) {
                     Note = 'Chatterbox, downloaded by Oakbloom. If you keep it, installing Oakbloom again uses it. Voices you recorded belong to your chats, memory and settings.'; Warn = '' }
     }
     if ($f.MusicBytes -gt 0) {
-        $list += @{ Key = 'Music'; Group = 'Models'; Label = "Delete the music model ($(GB $f.MusicBytes))"; Default = $false
-                    Note = 'ACE-Step, downloaded by Oakbloom. If you keep it, installing Oakbloom again uses it.'; Warn = '' }
+        $list += @{ Key = 'Music'; Group = 'Models'; Label = "Delete the music models ($(GB $f.MusicBytes))"; Default = $false
+                    Note = 'ACE-Step and MiniMax Music 3, downloaded by Oakbloom. If you keep it, installing Oakbloom again uses it.'; Warn = '' }
     }
     if ($f.OtherModels.Count) {
         $list += @{ Key = 'OtherModels'; Group = 'Models'; Label = "Delete $(Count $f.OtherModels.Count 'other model' 'other models') ($(GB $f.OtherBytes))"; Default = $false
@@ -372,7 +372,7 @@ $Work = {
     }
     if ($c.Pictures -and -not (Test-Path -LiteralPath $f.PicDir)) { Say 'Deleted the picture models' }
     if ($c.Speech -and -not (Test-Path -LiteralPath $f.SpeechDir)) { Say 'Deleted the voice for sound files' }
-    if ($c.Music -and -not (Test-Path -LiteralPath $f.MusicDir)) { Say 'Deleted the music model' }
+    if ($c.Music -and -not (Test-Path -LiteralPath $f.MusicDir)) { Say 'Deleted the music models' }
     if ($c.Data) {
         if (-not (Get-ChildItem $Root -Force -ErrorAction SilentlyContinue)) { Remove-Item $Root -Force -ErrorAction SilentlyContinue }
         if (-not (Test-Path $DataDir)) { Say 'Deleted your chats, memory and settings' }

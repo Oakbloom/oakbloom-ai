@@ -736,7 +736,7 @@ ul.approve-list { padding: 0 0 0 16px; color: var(--ink); line-height: 1.5; }
 .att-note { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; color: var(--quiet); }
 .att-note .link-btn { font-size: 13px; color: var(--accent); padding: 2px 4px; }
 /* 2.44: Setup → About (licence and the optional tip link) */
-.about-kv a { color: var(--accent); text-decoration: none; } .about-kv a:hover { text-decoration: underline; }
+.about-kv a, .pick a { color: var(--accent); text-decoration: none; } .about-kv a:hover, .pick a:hover { text-decoration: underline; }
 .card p.about-tip { margin-top: 14px; }
 a.btn-quiet.about-support { text-decoration: none; display: inline-block; }
 /* 2.44: a tool's hidden page, live in the side panel */

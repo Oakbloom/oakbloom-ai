@@ -12,8 +12,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
-const { spawn, execFile } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const download = require('./download');
+const { unpack } = require('./unpack');
 const syslibs = require('./syslibs');
 
 // One tested build, checked against its SHA-256. Not signed: Smart App Control blocks it when that is on (see blockedText).
@@ -144,13 +145,9 @@ function makeSpeech({ root, dataDir, log = () => {}, freeChatModel = async () =>
     await syslibs.ensure(lacks(), libs);                 // before the downloads
     if (!haveEngine()) {
       send({ type: 'status', text: 'Downloading the speech program…' });
-      const pack = path.join(dir, path.basename(engine.url)), fresh = engineDir + '.new';
+      const pack = path.join(dir, path.basename(engine.url));
       await download.fetchFile(engine, pack, signal, done => send({ type: 'progress', done, total: engine.bytes, text: 'Downloading the speech program…' }), say);
-      fs.rmSync(fresh, { recursive: true, force: true }); fs.mkdirSync(fresh, { recursive: true });
-      // Windows' own signed tar.exe reads zip files; the Linux pack has everything in one folder.
-      const [cmd, argv] = platform === 'win32' ? [path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', pack, '-C', fresh]] : ['tar', ['-xzf', pack, '-C', fresh, '--strip-components=1']];
-      await new Promise((ok, no) => execFile(cmd, argv, { windowsHide: true, timeout: 120000 }, e => (e ? no(new Error(`Could not unpack the speech program: ${e.message}`)) : ok())));
-      fs.rmSync(engineDir, { recursive: true, force: true }); fs.renameSync(fresh, engineDir); fs.rmSync(pack, { force: true });
+      await unpack(pack, engineDir, { what: 'the speech program', strip: platform !== 'win32' });      // the Linux pack has everything in one folder
     }
     // Tried before the large downloads: if Windows blocks it, nothing more is fetched.
     const r = await syslibs.tried(() => exec(['--list-devices'], { timeout: 60000 }), libs);

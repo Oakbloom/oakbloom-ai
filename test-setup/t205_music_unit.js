@@ -6,7 +6,8 @@ const M = require('../app/core/lib/music'), { makeImages } = require('../app/cor
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oakmusic-')), cfg = path.join(root, 'fake.json'); process.env.FAKE_ACE = cfg;
 const set = o => { fs.writeFileSync(cfg, JSON.stringify(o)); fs.rmSync(cfg + '.calls', { force: true }); };
 const calls = () => fs.readFileSync(cfg + '.calls', 'utf8').trim().split('\n').map(x => JSON.parse(x));
-const files = Object.fromEntries(Object.entries(M.FILES).map(([k, f]) => [k, { ...f, bytes: 4 }]));
+const list = M.MODELS.map(m => ({ ...m, files: Object.fromEntries(Object.entries(m.files).map(([k, f]) => [k, { ...f, bytes: 4 }])) })), RUN = [process.execPath, path.join(__dirname, 'fake_ace.js')];
+const { readWav } = require('../app/core/lib/speech');
 (async () => {
   for (const t of ['Make a song about my cat', 'gör en låt om sommaren', 'Kan du skapa lite lugn pianomusik?', 'write me a jingle for a bakery', 'compose some background music', 'I want a lullaby in Swedish', 'Skriv en födelsedagssång till mamma', 'Mach ein Lied über Berlin']) assert(M.wanted({ said: t }), t);
   for (const t of ['Write a letter to my landlord', 'What is the capital of France?', 'Who wrote the book?', 'Skriv ett mejl till chefen', 'Vilken musik gillar du?', 'the file is called report.pdf', 'jag gör läxor', 'Create a table of invoices']) assert(!M.wanted({ said: t }), t);
@@ -14,11 +15,13 @@ const files = Object.fromEntries(Object.entries(M.FILES).map(([k, f]) => [k, { .
   assert.strictEqual(M.lengthFor(''), 60); assert.strictEqual(M.lengthFor('[Verse]\n' + 'en rad\n'.repeat(16)), 90); assert.strictEqual(M.lengthFor('a line\n'.repeat(200)), 240);
 
   let freed = 0;
-  const m = M.makeMusic({ root, files, run: [process.execPath, path.join(__dirname, 'fake_ace.js')], freeChatModel: async () => { freed++; return true; } });
+  const m = M.makeMusic({ root, list, run: RUN, freeChatModel: async () => { freed++; return true; } });
   const about = { said: 'make a song' };
-  assert.strictEqual(m.tools(about), null, 'nothing downloaded, no tool'); await assert.rejects(m.make({ style: 'x' }), /not downloaded/);
-  fs.mkdirSync(path.join(root, 'music/models'), { recursive: true }); for (const f of Object.values(files)) fs.writeFileSync(path.join(root, 'music/models', f.name), 'test');
-  assert(m.status().installed); assert.strictEqual(m.tools({ said: 'hello' }), null, 'a chat about something else does not pay');
+  assert.strictEqual(m.tools(about), null, 'nothing downloaded, no tool'); await assert.rejects(m.make({ style: 'x' }), /No music model/);
+  fs.mkdirSync(path.join(root, 'music/models'), { recursive: true });
+  const put = x => { for (const f of Object.values(x.files)) fs.writeFileSync(path.join(root, 'music/models', f.name), 'test'); }, of = id => m.status().models.find(x => x.id === id);
+  assert.throws(() => m.use('ace'), /not downloaded/); assert.throws(() => m.use('nope'), /no such/); put(list[0]);
+  assert(of('ace').installed && of('ace').inUse && !of('minimax').installed); assert.strictEqual(m.tools({ said: 'hello' }), null, 'a chat about something else does not pay');
   const t = m.tools(about); assert(t.has('make_music') && t.definitions().length === 1);
 
   // a song: its lyrics, language and length reach the program; the file says that it is made with AI
@@ -30,7 +33,7 @@ const files = Object.fromEntries(Object.entries(M.FILES).map(([k, f]) => [k, { .
   assert(r.sound.includes(Buffer.from('Made with AI', 'utf16le')) && r.sound.includes(Buffer.from('Sommaren', 'utf16le')));
   const size = [6, 7, 8, 9].reduce((n, i) => n * 128 + r.sound[i], 0); assert.strictEqual(r.sound.readUInt16BE(10 + size), 0xfffb, 'the music begins right after the tag');
   const im = makeImages(path.join(root, 'data')), id = im.saveSound(r.sound).id; assert(/\.mp3$/.test(id) && im.read(id).type === 'audio/mpeg' && im.source(id).ext === 'mp3');
-  assert.deepStrictEqual(fs.readdirSync(path.join(root, 'music/tmp')), []); assert.strictEqual(m.status().speed.card, 'Vulkan0');
+  assert.deepStrictEqual(fs.readdirSync(path.join(root, 'music/tmp')), []); assert.strictEqual(of('ace').speed.card, 'Vulkan0');
 
   // without singing, and lengths outside what it can do
   set({}); await t.execute('make_music', { title: 'x', style: 'piano', seconds: 9999 }); assert.deepStrictEqual([calls()[0].job.lyrics, calls()[0].job.duration, calls()[0].job.vocal_language], ['[Instrumental]', 240, undefined]);
@@ -42,7 +45,19 @@ const files = Object.fromEntries(Object.entries(M.FILES).map(([k, f]) => [k, { .
   // stopped by the user; two at once
   set({ delay: 60 }); const stop = new AbortController(); setTimeout(() => stop.abort(), 200); const going = t.execute('make_music', { title: 'x', style: 'rock' }, stop.signal);
   assert(/Other music/.test((await t.execute('make_music', { title: 'y', style: 'pop' })).text)); assert.strictEqual((await going).summary, 'stopped');
-  m.remove(); assert(!m.installed() && m.status().engine, 'the program stays');
-  set({ blocked: true }); await assert.rejects(M.makeMusic({ root, files, run: [process.execPath, path.join(__dirname, 'fake_ace.js')] }).install(), /did not start|blocked/);
+
+  // the second model: chosen in Setup, ends the song itself, keeps to its licence
+  put(list[1]); assert(of('ace').inUse, 'the first one stays until the user chooses'); m.use('minimax'); assert(of('minimax').inUse && !of('ace').inUse && of('minimax').terms && /^https:/.test(of('minimax').licenseUrl));
+  set({ frames: 500 }); seen.length = 0; r = await t.execute('make_music', { title: 'Sommaren', style: 'Swedish folk\npop', lyrics, language: 'sv', seconds: 60 }, null, p => seen.push(p));
+  assert(r.ok && r.summary === '20 s', r.text); assert.deepStrictEqual(calls().map(c => [c.name, c.job]), [['llama-tts', { text: `[Tags]\nSwedish folk pop\n[Lyrics]\n${lyrics}\n`, frames: 1500, places: 4096 }]]);
+  assert(seen.some(p => p.text === 'Making the song' && p.done === 750 && p.total === 1500) && seen.at(-1).text === 'Finishing the sound'); assert(r.sound.includes('Made with AI') && r.sound.includes('INAM')); assert.strictEqual(r.sound.readUInt32LE(4), r.sound.length - 8);
+  const w = readWav(r.sound); assert(w.channels === 2 && w.pcm.length === 20 * 176400); assert(/\.wav$/.test(im.saveSound(r.sound).id));
+  set({}); await t.execute('make_music', { title: 'x', style: 'piano', seconds: 240 }); assert(calls()[0].job.places >= 2 * 6000 + 60 && /\[instrumental\]/.test(calls()[0].job.text));
+  set({ frames: 10 }); r = await t.execute('make_music', { title: 'x', style: 'rock' }); assert(!r.ok && /ended at once/.test(r.text));
+  set({}); r = await t.execute('make_music', { title: 'x', style: 'Pop in the style of Abba, 120 bpm' }); assert(!r.ok && /real artist/.test(r.text) && !fs.existsSync(cfg + '.calls'));
+  for (const x of ['Swedish folk in the style of Swedish ballads', 'in the style of French chanson', 'sounds like a rainy evening', 'Voice of a young woman', 'Warm pop, Rhodes piano']) assert(!M.NAMED.test(x), x);
+  for (const x of ['sounds like Adele', 'sung by Frank Sinatra', 'in the style of the Beatles', 'imitating Elvis']) assert(M.NAMED.test(x), x);
+  m.remove('minimax'); assert(!of('minimax').installed && of('ace').inUse, 'the other one takes over'); m.remove('ace'); assert(!m.installed());
+  set({ blocked: true }); await assert.rejects(M.makeMusic({ root, list, run: RUN }).install('ace'), /did not start|blocked/);
   fs.rmSync(root, { recursive: true, force: true }); console.log('T205 MUSIC TEST PASSED');
 })().catch(e => { console.error(e); process.exit(1); });
