@@ -197,7 +197,8 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; border: 1px solid var(--
 .card h4 { margin: 18px 0 4px; font-size: 14px; }
 .card p { margin: 0 0 10px; line-height: 1.5; font-size: 14px; }
 .quiet { color: var(--quiet); } .small { font-size: 12.5px; }
-.kv { display: grid; grid-template-columns: 130px 1fr; gap: 5px 14px; font-size: 14px; }
+.kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 5px 14px; font-size: 14px; overflow-wrap: anywhere; }   /* 2.204: a long folder path breaks instead of standing outside */
+@media (max-width: 480px) { .kv { grid-template-columns: 96px minmax(0, 1fr); } }
 .kv .k { color: var(--quiet); } .kv .good { color: var(--accent); } .kv .bad { color: var(--bad); } .kv .warn { color: var(--warn); }
 .actions-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
 .actions-row:empty { display: none; }
@@ -706,6 +707,8 @@ ul.approve-list { padding: 0 0 0 16px; color: var(--ink); line-height: 1.5; }
 .conn-prog { display: flex; gap: 8px; align-items: center; } .conn-prog .pd-input { flex: 1; min-width: 0; } .conn-prog .btn-quiet { white-space: nowrap; }
 .conn-field select.pd-input { max-width: none; }
 .conn-row { flex-wrap: wrap; }
+.conn-row .folder-info { flex: 1 1 180px; } .conn-row .folder-name { overflow-wrap: anywhere; }   /* 2.204: with little room its buttons go to the next line */
+.conn-row .conn-ask { flex: none; max-width: 100%; }
 .conn-row .conn-ask { font: inherit; font-size: 12.5px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
 .conn-row .conn-on { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--quiet); }
 .conn-row .conn-on input { accent-color: var(--accent); }
