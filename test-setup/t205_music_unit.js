@@ -62,5 +62,12 @@ const { readWav } = require('../app/core/lib/speech');
   set({}); await m.tools({ said: 'gör en kort låt' }).execute('make_music', { title: 'x', style: 'pop', lyrics: 'en rad\n'.repeat(6), seconds: 180 }); assert.strictEqual(calls()[0].job.frames, 80 * 25);
   m.remove('minimax'); assert(!of('minimax').installed && of('ace').inUse, 'the other one takes over'); m.remove('ace'); assert(!m.installed());
   set({ blocked: true }); await assert.rejects(M.makeMusic({ root, list, run: RUN }).install('ace'), /did not start|blocked/);
+  // a downloaded program is unpacked in place of an older one, with this system's own tar
+  const { execFileSync } = require('node:child_process'), { unpack } = require('../app/core/lib/unpack'), win = process.platform === 'win32', at = path.join(root, 'engine/x'), pack = path.join(root, win ? 'p.zip' : 'p.tar.gz');
+  const tar = win ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar';
+  fs.mkdirSync(path.join(root, 'top'), { recursive: true }); fs.writeFileSync(path.join(root, 'top/a.txt'), 'new'); fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'old.txt'), 'old');
+  execFileSync(tar, [win ? '-acf' : '-czf', pack, '-C', root, 'top']); await unpack(pack, at, { strip: true });
+  assert.deepStrictEqual(fs.readdirSync(at), ['a.txt']); assert(!fs.existsSync(pack) && !fs.existsSync(at + '.new'));
+  fs.writeFileSync(pack, 'no pack'); await assert.rejects(unpack(pack, at, { what: 'the music program' }), /Could not unpack the music program/); assert.deepStrictEqual(fs.readdirSync(at), ['a.txt'], 'the old one stays');
   fs.rmSync(root, { recursive: true, force: true }); console.log('T205 MUSIC TEST PASSED');
 })().catch(e => { console.error(e); process.exit(1); });
