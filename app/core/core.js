@@ -251,6 +251,7 @@ installed.configure(ROOT);
 const memory = require('./lib/memory');
 memory.configure(DATA);
 docs.configure(DATA);
+const attached = require('./lib/attached'); attached.configure(DATA);   // 2.203: the attached files themselves
 folders.configure(docs);      // PDF, Word, Excel and PowerPoint files in the user's folders (2.32.6: was never connected)
 ctx.configure(DATA);
 lightws.configure({ root: path.join(ROOT, 'light'), folder: HOME.workspace, projects: projectDirs.root() });
@@ -730,7 +731,7 @@ function checkFiles(list) {
 }
 
 // 2.184: the user's files that were made in these chats and nowhere else (lib/chatfiles.js).
-const chatFilesOf = ids => require('./lib/chatfiles').filesOf({ chats: ids.map(id => store.allMessages(id).sort((a, b) => a.id - b.id)), others: function* () { for (const r of store.otherMessages(ids)) yield { ...r, folder: r.project && projectDirs.name(r.project) }; }, workspace: HOME.workspace, projects: projectDirs.root(), parts: PARTS_DIR, made, copyOf: images.source });
+const chatFilesOf = ids => require('./lib/chatfiles').filesOf({ chats: ids.map(id => store.allMessages(id).sort((a, b) => a.id - b.id)), others: function* () { for (const r of store.otherMessages(ids)) yield { ...r, folder: r.project && projectDirs.name(r.project) }; }, workspace: HOME.workspace, projects: projectDirs.root(), parts: PARTS_DIR, made, copyOf: images.source, original: attached.bin });
 // Deletes chats, and their project (pid) when one is given. withFiles: the files made in them go to the trash.
 // Returns { deleted, trashed, left }: left are the files that could not be moved there.
 async function deleteChats(ids, { withFiles = false, pid = null } = {}) {
@@ -935,6 +936,8 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     let files = null;
     if (here) ws = here;
     else if (!ws) files = await wsNow();
+    // 2.203: what the user attached is there from the first step that works in the folder.
+    if (ws) ws = attached.into(ws, { files: () => attached.filesIn(store.messages(chatId)), write: here ? async (f, bytes) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, bytes, { flag: 'wx' }); } : ws.writeBytes });
     // The chat's Thinking choice, turned into what this model understands (nothing for its default).
     const think = thinking.requestFields((store.getChat(chatId) || {}).thinking, model);
     let thought = false;
@@ -1200,6 +1203,9 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
   } else {
     try { saved = images.saveAll(body.images); } catch (e) { return sendJson(res, 400, { error: e.message }); }
   }
+  // 2.203: the files themselves get a place in the chat's folder, for the steps that work there (lib/attached.js).
+  const place = list => { const f = folderOf(chatId), full = (store.getChat(chatId) || {}).place === 'computer'; return attached.stamp(list, { chat: chatId, folder: f || '', full, root: f ? projectDirs.full(f) : HOME.workspace }); };
+  if ((mode !== 'edit' || body.files) && body.talk !== true) files = place(files);
   // 2.24.1: very long pasted text and text files go on the side (searched by the model), sized by the model's context.
   const sentText = content;
   const pasteLimit = Math.min(40000, Math.floor(ctx.historyChars(model, 24000, agent.CONTEXT_CHARS) * 0.45));
@@ -1207,10 +1213,10 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
     const cut = content.search(/\n\s*\n/);
     const head = cut > 0 && cut <= 500 ? content.slice(0, cut).trim() : '';
     const rest = head ? content.slice(cut).trim() : content;
-    files = [...files, { name: 'Pasted text.txt', text: docs.keep('Pasted text.txt', rest, pasteLimit).text, chars: rest.length }];
+    files = [...files, { ...place([{ name: 'Pasted text.txt', text: rest }])[0], text: docs.keep('Pasted text.txt', rest, pasteLimit).text, chars: rest.length }];
     content = head;
   }
-  files = files.map(f => (f.text.length > pasteLimit && !/^\[doc:[0-9a-f]{12}\]/.test(f.text) ? { name: f.name, text: docs.keep(f.name, f.text, pasteLimit).text, chars: f.text.length } : f));
+  files = files.map(f => (f.text.length > pasteLimit && !/^\[doc:[0-9a-f]{12}\]/.test(f.text) ? { ...f, text: docs.keep(f.name, f.text, pasteLimit).text, chars: f.text.length } : f));
   if (!content && !saved.length && !files.length) return sendJson(res, 400, { error: 'the message is empty' });
 
   return answer(res, chatId, model, body.webSearch, emit => {
@@ -1324,6 +1330,7 @@ async function restartEngine(send) {
 // A streamed setup job: run(send, signal) sends {type, ...} events; the window shows them.
 // Stored documents of deleted chats and project files are removed (at start and shortly after a delete).
 function sweepDocs(minAgeMs) {
+  try { attached.sweep(store.attachedRefs(), minAgeMs); } catch (e) { console.log('[attached] sweep failed:', e.message); }
   try { const r = docs.sweep(store.docRefs(), minAgeMs); if (r.removed) console.log(`[docs] removed ${r.removed} unused document(s), ${Math.round(r.bytes / 1024)} KB`); } catch (e) { console.log('[docs] sweep failed:', e.message); }
 }
 let sweepTimer = null;
@@ -2068,6 +2075,7 @@ async function api(req, res, url) {
     let body = {}; try { body = await readJson(req, 56_000_000); } catch { return sendJson(res, 400, { error: 'The file is too large (max 40 MB).' }); }
     try {
       const r = await docs.extract(String(body.name || 'file'), Buffer.from(String(body.data || ''), 'base64'), { pictures: true });
+      try { attached.keep(String(body.name || 'file').slice(0, 200), r.text, Buffer.from(String(body.data || ''), 'base64')); } catch (e) { console.log(`[attached] ${e.message}`); }
       return sendJson(res, 200, r);
     } catch (e) { return sendJson(res, 400, { error: e.message }); }
   }

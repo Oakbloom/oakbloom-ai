@@ -268,7 +268,8 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
 // Attached text files go in front of the message, each wrapped so the model knows where it starts and ends.
 function withFiles(content, files) {
   if (!files || !files.length) return content;
-  const blocks = files.map(f => `<file name="${String(f.name).replace(/"/g, "'")}">\n${f.text}\n</file>`);
+  // at (2.203): where the file itself is, for the steps that work with it (lib/attached.js).
+  const blocks = files.map(f => `<file name="${String(f.name).replace(/"/g, "'")}"${f.at ? ` saved_at="${f.at}"` : ''}>\n${f.text}\n</file>`);
   const only = 'The user sent only the attached file' + (files.length > 1 ? 's' : '') + ', with no message. Work out what they most likely want ' +
     '(for example a review or a summary). Answer in English, unless the file itself is written in another language.';
   return blocks.join('\n\n') + (content ? `\n\n${content}` : `\n\n${only}`);

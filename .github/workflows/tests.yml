@@ -189,6 +189,7 @@ jobs:
           node test-setup/t193_arc_flats_unit.js
           node test-setup/t196_small_slope_unit.js
           node test-setup/t203_slit_unit.js
+          node test-setup/t203_attached_unit.js
           node test-setup/t169_side_walls_unit.js
           node test-setup/t100_cadquery_offer_unit.js
           node test-setup/t100_sizes_unit.js

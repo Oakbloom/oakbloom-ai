@@ -1,0 +1,34 @@
+// 2.203: the attached files themselves in the chat's folder (lib/attached.js), what the model is told, and what goes with a deleted chat.
+const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const T = fs.mkdtempSync(path.join(os.tmpdir(), 't203-')), L = p => require('../app/core/lib/' + p);
+const A = L('attached'), root = path.join(T, 'Workspace'); fs.mkdirSync(root); A.configure(path.join(T, 'data'));
+(async () => {
+  const xlsx = Buffer.from([0x50, 0x4b, 3, 4, 0, 255, 1]);
+  A.keep('hours.xlsx', '## Sheet: A\nAda,40', xlsx);
+  const give = (files, chat, o = {}) => A.stamp(files, { chat, root, ...o });
+  const [h, s, cad, wav, short, old] = give([{ name: 'hours.xlsx', text: '## Sheet: A\nAda,40' }, { name: 'sales.csv', text: 'a,b\n1,2\n' }, { name: 'p.stl', text: '[3D/CAD file…]' }, { name: 'talk.mp3', text: 'hi' }, { name: 'Pasted text.txt', text: 'short' }, { name: 'not kept.docx', text: 'words' }], 'c1');
+  assert.deepStrictEqual([h.at, s.at, cad.at, wav.at, short.at, old.at], ['attached/hours.xlsx', 'attached/sales.csv', undefined, undefined, undefined, undefined]);
+  assert(!fs.existsSync(path.join(root, 'attached')), 'nothing in the folder for a question about a file');
+  assert.strictEqual(give([{ name: 'sales.csv', text: 'a,b\n1,2\n' }], 'c1')[0].at, 'attached/sales.csv', 'the same file in the same chat');
+  const other = give([{ name: 'Sales.csv', text: 'other' }], 'c2')[0]; assert.strictEqual(other.at, 'attached/Sales (2).csv', 'another file of that name');
+  assert.strictEqual(give([{ name: '../../x\u202e/..\\etc:pass|wd.txt', text: 'z' }], 'c1')[0].at.split('/').length, 2, 'a name never leaves the folder');
+  assert.strictEqual(give([{ name: 'con.txt', text: 'z' }], 'c1')[0].at, 'attached/_con.txt');
+  assert(path.isAbsolute(give([{ name: 'n.txt', text: 'n' }], 'c3', { full: true })[0].at));
+  // in place from the first step, once an answer, and never over what was done to it since
+  const rows = [{ role: 'user', content: 'x', data: { files: [h, s, cad] }, at: '2026-12-28 10:00:00' }], ran = [];
+  const base = { get version() { return 7; }, definitions: () => [], execute: async n => { ran.push([n, fs.readdirSync(path.join(root, 'attached')).sort().join()]); return { ok: true }; } };
+  const write = (p, b) => { fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); fs.writeFileSync(path.join(root, p), b); };
+  const ws = () => A.into(base, { files: () => A.filesIn(rows), write });
+  assert.strictEqual(ws().version, 7); await ws().execute('run_python', {});
+  assert.deepStrictEqual(ran, [['run_python', 'hours.xlsx,sales.csv']]); assert(fs.readFileSync(path.join(root, h.at)).equals(xlsx), 'the bytes as they were');
+  fs.writeFileSync(path.join(root, s.at), 'changed'); await ws().execute('run_python', {}); assert.strictEqual(fs.readFileSync(path.join(root, s.at), 'utf8'), 'changed');
+  assert.strictEqual(A.into(null, {}), null);
+  // a deleted chat takes along the copy that is still as it was, not the changed one
+  const gone = L('chatfiles').filesOf({ chats: [rows], others: () => [], workspace: root, projects: path.join(T, 'Projects'), parts: T, made: { pathOf: () => null }, copyOf: () => null, original: A.bin });
+  assert.deepStrictEqual(gone, [path.join(root, 'attached', 'hours.xlsx')]);
+  // kept as long as a message names it
+  const bins = () => fs.readdirSync(path.join(T, 'data', 'attached')).filter(n => n.endsWith('.bin')).length, n = bins();
+  assert.strictEqual(A.sweep(new Set(), 1e9), 0); assert.strictEqual(A.sweep(new Set([h.orig, s.orig]), -1), n - 2); assert.strictEqual(bins(), 2);
+  const DB = path.join(T, 'db'); fs.mkdirSync(DB);
+  fs.rmSync(T, { recursive: true, force: true }); console.log('T203 ATTACHED FILES PASSED');
+})().catch(e => { console.error(e); process.exit(1); });
