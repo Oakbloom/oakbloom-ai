@@ -11,6 +11,11 @@ function memoryFull() {
 
 const STALL_MS = +process.env.OAK_STALL_MS || 90000;              // 2.39: silence after the model started writing
 const STALL_FIRST_MS = +process.env.OAK_STALL_FIRST_MS || 600000; // silence before its first word (reading a long chat)
+// 2.203: while it reads, the engine is heard from once per batch of 2,048 tokens. At 17 tokens a second (a computer without a
+// graphics card) that is two minutes, and a healthy engine was stopped. So the limit follows the speed it has read with; not
+// known yet: 5 minutes.
+const BATCH = 2048;
+const readingLimit = speed => (process.env.OAK_STALL_MS ? STALL_MS : speed ? Math.min(STALL_FIRST_MS, Math.max(STALL_MS, 2000 * BATCH / speed)) : 300000);
 
 // Characters of what is sent (text only: pictures are a few hundred tokens whatever their data URL's length),
 // to learn how many characters make a token for each model (2.24.1).
@@ -26,6 +31,7 @@ function charsOf(messages, tools) {
 
 function makeClient(baseUrl) {
   const base = baseUrl.replace(/\/+$/, '');
+  let readSpeed = 0;                       // tokens a second, the last time it read 32 or more
 
   async function models() {
     const r = await fetch(`${base}/v1/models`, { signal: AbortSignal.timeout(5000) });
@@ -66,11 +72,11 @@ function makeClient(baseUrl) {
     let first = null, reading = false;
     const stall = new AbortController();
     let stallTimer = null, stalled = false;
-    const arm = ms => { clearTimeout(stallTimer); stallTimer = setTimeout(() => { stalled = true; stall.abort(); }, ms); };
+    let limit = 0; const arm = ms => { limit = ms; clearTimeout(stallTimer); stallTimer = setTimeout(() => { stalled = true; stall.abort(); }, ms); };
     arm(STALL_FIRST_MS);
     const both = signal ? AbortSignal.any([signal, stall.signal]) : stall.signal;
     const stalledError = () => {
-      const secs = Math.round((first === null && !reading ? STALL_FIRST_MS : STALL_MS) / 1000);
+      const secs = Math.round(limit / 1000);
       // 2.100: with the memory full, Windows moves the model to the disk and the engine crawls; that is not the graphics
       // driver (seen on an 8 GB / 32 GB laptop with QuickSurface open: 96 % memory, 494 tokens read in 71 s).
       const mem = memoryFull();
@@ -112,14 +118,14 @@ function makeClient(baseUrl) {
         const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
         if (!line.startsWith('data:')) continue;   // also skips the engine's keep-alive pings, which come even when it is stuck
         // Only real data counts as a sign of life. Once the engine reports reading progress or writes, the short limit applies.
-        arm(first === null && !reading ? STALL_FIRST_MS : STALL_MS);
+        arm(first !== null ? STALL_MS : reading ? readingLimit(readSpeed) : STALL_FIRST_MS);
         const data = line.slice(5).trim();
         if (data === '[DONE]') { done = true; continue; }
         if (!data) continue;
         let j; try { j = JSON.parse(data); } catch { continue; }
         if (j.error) throw new Error(j.error.message || String(j.error));
-        if (j.prompt_progress && !reading) { reading = true; arm(STALL_MS); }
-        if (j.timings) timings = j.timings;
+        if (j.prompt_progress && !reading) { reading = true; arm(readingLimit(readSpeed)); }
+        if (j.timings) { timings = j.timings; if (timings.prompt_n >= 32 && timings.prompt_per_second > 0) readSpeed = timings.prompt_per_second; }
         if (j.usage) usage = j.usage;
         const choice = j.choices && j.choices[0];
         if (!choice) continue;
@@ -201,4 +207,4 @@ function makeClient(baseUrl) {
   return { models, props, streamChat, settle, keepAwake };
 }
 
-module.exports = { memoryFull, makeClient };
+module.exports = { memoryFull, makeClient, readingLimit };
