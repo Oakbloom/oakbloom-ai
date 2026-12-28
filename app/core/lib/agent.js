@@ -8,6 +8,7 @@ const path = require('path');
 const BP = require('./bestpart');
 const headway = require('./headway');
 const offertext = require('./offertext');
+const SS = require('./scansay');
 // 2.58: per chat, the programs whose steps the user has said yes to (Oakbloom's own save/build may then go ahead).
 const ALLOWED_IN = new Map();
 // 2.58 app first (test round 259: equal or better on plate/gear/race, 2-4x faster, 40 % of the tokens); off: OAK_OFF=appfirst (tests).
@@ -1976,8 +1977,11 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     else if (onlySetup && setups < MAX_ROUNDS) { setups++; spare++; }
     if (appAnswer && !signal.aborted) {                      // 2.91: the answer in Oakbloom's own words, no further model round
       const b = appAnswer; appAnswer = null;
+      // 2.203: the short answer in the user's language (lib/scansay.js); the older list and its paragraph for the builds it does not cover.
+      const own = OFF.has('shortsay') ? null : SS.say(b, { sv: offertext.swedish(asked()), places: !OFF.has('saidplaces') });
+      if (own) builtDesign = null;
       const note = await finishPart().catch(e => { console.log(`[best] ${e.message}`); return ''; });
-      const text = describe(b) + note;
+      const text = (own || describe(b)) + note;
       emit({ type: 'text', text });
       const partFiles = [...appFiles].filter(f => text.includes(f)).map(f => path.basename(f));
       if (partFiles.length) emit({ type: 'partFiles', files: partFiles });
