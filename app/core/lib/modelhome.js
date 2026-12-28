@@ -18,8 +18,8 @@ const BIG = 4 * 1024 ** 3;
 
 // base: the chosen folder, or '' for the standard places.
 function places(base, { root, dataDir, hub = HUB }) {
-  if (!base) return { chat: hub, pictures: path.join(root, 'pictures', 'models'), speech: path.join(root, 'speech', 'models'), listening: path.join(dataDir, 'listen', 'models'), ahead: path.join(dataDir, 'drafters') };
-  return { chat: path.join(base, 'chat'), pictures: path.join(base, 'pictures'), speech: path.join(base, 'speech'), listening: path.join(base, 'listening'), ahead: path.join(base, 'guess-ahead') };
+  if (!base) return { chat: hub, pictures: path.join(root, 'pictures', 'models'), speech: path.join(root, 'speech', 'models'), music: path.join(root, 'music', 'models'), listening: path.join(dataDir, 'listen', 'models'), ahead: path.join(dataDir, 'drafters') };
+  return { chat: path.join(base, 'chat'), pictures: path.join(base, 'pictures'), speech: path.join(base, 'speech'), music: path.join(base, 'music'), listening: path.join(base, 'listening'), ahead: path.join(base, 'guess-ahead') };
 }
 const targetOf = picked => (path.basename(path.resolve(picked)).toLowerCase() === NAME.toLowerCase() ? path.resolve(picked) : path.join(path.resolve(picked), NAME));
 
@@ -67,7 +67,7 @@ async function plan(from, to, { repos = null, own = null, links = true } = {}) {
     }
     for (const f of all) if (f.st.isFile() && !replaced.has(f.p)) steps.push({ src: f.p, dst: path.join(b, path.relative(a, f.p)), size: f.st.size, own: isOwn });
   }
-  for (const k of ['pictures', 'speech', 'listening', 'ahead']) await add(from[k], to[k], true);
+  for (const k of ['pictures', 'speech', 'music', 'listening', 'ahead']) await add(from[k], to[k], true);
   return steps.sort((x, y) => (x.link !== undefined) - (y.link !== undefined) || y.size - x.size);   // the largest first: a disk that cannot hold them says so at once
 }
 
@@ -151,6 +151,6 @@ async function clear(steps, dirs) {
 }
 // The folders a move may leave empty in a place (never Hugging Face's own folder itself).
 const emptied = (p, base, steps) => [...new Set(steps.filter(s => s.own !== false).map(s => [s.src, s.dst].find(x => within(x, p.chat))).filter(Boolean).map(x => path.join(p.chat, path.relative(p.chat, x).split(path.sep)[0])))]
-  .concat(base ? [p.chat] : [], p.pictures, p.speech, p.listening, p.ahead, base ? [base] : []);
+  .concat(base ? [p.chat] : [], p.pictures, p.speech, p.music, p.listening, p.ahead, base ? [base] : []);
 
 module.exports = { NAME, HUB, TEMP, places, targetOf, refuse, plan, canLink, copy, undo, clear, emptied, isDir, within };

@@ -204,6 +204,7 @@ jobs:
           node test-setup/t103_alt_unit.js
           node test-setup/t117_thinking_unit.js
           node test-setup/t120_speech_unit.js
+          node test-setup/t205_music_unit.js
           node test-setup/t130_tokens_unit.js
           node test-setup/t135_fixes_unit.js
           node test-setup/t143_viewer_unit.js

@@ -128,9 +128,9 @@ function open(dataDir) {
     },
     // Every picture, video and sound still shown in a chat (files in data\images), for the same reason (2.122).
     imageRefs() {
-      const ids = new Set(), exts = ['png', 'jpg', 'webp', 'gif', 'mp4', 'wav'];
+      const ids = new Set(), exts = ['png', 'jpg', 'webp', 'gif', 'mp4', 'wav', 'mp3'];
       const rows = db.prepare(`SELECT content || ' ' || COALESCE(data, '') AS t FROM ${ALL_ROWS} WHERE ${exts.map(e => `data LIKE '%.${e}%' OR content LIKE '%.${e}%'`).join(' OR ')}`).all();
-      for (const r of rows) for (const m of r.t.matchAll(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\.(?:png|jpg|webp|gif|mp4|wav))/g)) ids.add(m[0]);
+      for (const r of rows) for (const m of r.t.matchAll(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\.(?:png|jpg|webp|gif|mp4|wav|mp3))/g)) ids.add(m[0]);
       return ids;
     },
     // Chats whose last message is a question or a tool's result: their answer was cut off.

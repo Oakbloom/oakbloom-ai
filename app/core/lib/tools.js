@@ -311,7 +311,7 @@ async function createDocument(args, folder, signal) {
 
 // (run_python and the file-writing tools too: on a test PC the model spent 7 of 15 minutes measuring a scan again in Python
 // after find_features had already given every size.)
-const LEAN_DROP = new Set(['create_document', 'look_at_page', 'find_tool', 'make_picture', 'edit_picture', 'make_video', 'make_speech', 'run_python', 'run_javascript', 'run_command', 'write_file', 'edit_file', 'list_files', 'use_workspace']);
+const LEAN_DROP = new Set(['create_document', 'look_at_page', 'find_tool', 'make_picture', 'edit_picture', 'make_video', 'make_speech', 'make_music', 'run_python', 'run_javascript', 'run_command', 'write_file', 'edit_file', 'list_files', 'use_workspace']);
 // 2.49: with "workspace on demand" a chat that has not used the workspace gets this one small tool instead of the workspace's
 // seven tools and its rules. The model switches it on when the task needs files or running code; it then stays on in that chat.
 const WS_NAMES = new Set(['run_python', 'run_javascript', 'run_command', 'write_file', 'edit_file', 'read_file', 'list_files', 'look_at_page']);

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { renew } = require('./home');
 
-const KIND = { mp4: 'Videos', avi: 'Videos', wav: 'Sound' };          // everything else is a picture
+const KIND = { mp4: 'Videos', avi: 'Videos', wav: 'Sound', mp3: 'Sound' };          // everything else is a picture
 const kindOf = id => KIND[id.split('.').pop()] || 'Pictures';
 
 // A file name out of what was asked for: its first clause, at most 60 characters, cut between words.
@@ -24,7 +24,7 @@ function makeMade({ file, source, folder, log = () => {} }) {
   // The path a file gets: no file has that name, and none that is still being made is to get it.
   async function plan(id, title, ext) {
     const kind = kindOf(id), dir = await folder(kind);
-    const name = nameFor(title, { Videos: 'Video', Sound: 'Speech', Pictures: 'Picture' }[kind]), taken = new Set(Object.entries(list).filter(([k]) => k !== id).map(([, e]) => e.path));
+    const name = nameFor(title, { Videos: 'Video', Sound: ext === 'mp3' ? 'Music' : 'Speech', Pictures: 'Picture' }[kind]), taken = new Set(Object.entries(list).filter(([k]) => k !== id).map(([, e]) => e.path));
     for (let n = 1; ; n++) { const p = path.join(dir, `${name}${n > 1 ? ` (${n})` : ''}.${ext}`); if (!taken.has(p) && !fs.existsSync(p)) return p; }
   }
   const copy = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL); return to; };

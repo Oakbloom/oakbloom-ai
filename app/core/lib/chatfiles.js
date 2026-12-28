@@ -15,7 +15,7 @@ const dirs = require('./projectdirs');
 
 const WRITES = new Set(['write_file', 'create_document']);          // refused on a file from outside the chat (lib/agent.js)
 const WS_TOOLS = new Set([...WRITES, 'edit_file', 'read_file', 'list_files', 'run_python', 'run_javascript', 'run_command', 'look_at_page']);
-const MEDIA = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpg|webp|gif|mp4|wav)/g;
+const MEDIA = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpg|webp|gif|mp4|wav|mp3)/g;
 const time = at => Date.parse(String(at).replace(' ', 'T') + 'Z');     // SQLite's datetime('now'): UTC, whole seconds
 const norm = p => String(p || '').trim().replace(/\\/g, '/').replace(/^~\/Workspace\/|^\/?workspace\//i, '').replace(/^(\.\/)+/, '');
 const slashes = s => s.replace(/\\+/g, '/');                              // Windows writes game\index.html (twice the \ in JSON), our names have /

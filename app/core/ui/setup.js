@@ -43,7 +43,7 @@ function openSetup(tab) {
   $('win-card').hidden = !OAKWIN;   // 2.109: only Oakbloom's own window has a background to choose
   for (const b of $('win-backdrop').children) b.classList.toggle('on', b.dataset.backdrop === (state.settings.windowBackdrop || 'mica'));
   cardShows = {};
-  setupShown(true); const drawn = refreshSetup(); refreshMemory(); refreshVoiceCard(); refreshSpeech(); refreshUpdate(); refreshHome(); refreshFolders(); refreshPictures(); if (!setupInfo) Promise.resolve(drawn).then(() => refreshPictures(), () => {}); refreshConnectors(); refreshLinks(); refreshTools(false).then(() => refreshTools());
+  setupShown(true); const drawn = refreshSetup(); refreshMemory(); refreshVoiceCard(); refreshSpeech(); refreshUpdate(); refreshHome(); refreshFolders(); refreshPictures(); refreshMusic(); if (!setupInfo) Promise.resolve(drawn).then(() => refreshPictures(), () => {}); refreshConnectors(); refreshLinks(); refreshTools(false).then(() => refreshTools());
   return drawn;
 }
 // 2.127: Setup can be left while something downloads (a video model is 30 GB, and the chat was locked out until it was
@@ -1014,6 +1014,30 @@ function tooSmallFor(needs, hw) {
   return less.length ? `Needs ${needs.say} of memory and a graphics card with 12 GB. This computer has ${less.join(' and ')}.` : '';
 }
 const picTime = s => (s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`);
+
+// ---------- music (ACE-Step, see core/lib/music.js) ----------
+async function refreshMusic() {
+  const status = $('music-status'), acts = $('music-actions');
+  let s; try { s = await getJson('/api/music'); } catch (e) { status.textContent = e.message; return; }
+  acts.textContent = '';
+  const sac = s.smartAppControl === 'on', r = s.speed && s.speed.ratio;
+  status.className = 'small' + (sac || !s.supported || !s.engine ? ' warn-text' : s.installed ? '' : ' quiet');
+  status.textContent = !s.supported ? 'This needs Windows or Linux on an ordinary (x64) computer for now.'
+    : !s.engine ? 'This copy of Oakbloom came without the music program.'
+    : sac ? 'Smart App Control is on and blocks the music program, because it is not signed. To use it, ' + SAC_OFF
+    : !s.installed ? 'Not downloaded.'
+    : '✓ Installed. ' + (r ? `On this computer a song of 2 minutes takes about ${picTime(r * 120)} to make${/^cpu/i.test(s.speed.card) ? ' (on the processor)' : ''}.` : 'Ask for a song in a chat.');
+  if (!s.supported || !s.engine) return;
+  if (!s.installed) { acts.append(button(`Download (${fmtGB(s.toDownload)})`, 'btn-quiet', e => runJob('/api/music/install', {}, 'Downloading ACE-Step', () => refreshMusic(), e.currentTarget))); return; }
+  acts.append(button('Remove', 'btn-quiet', async e => {
+    const b = e.currentTarget;
+    if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = `Click again to delete ${fmtGB(s.bytes)}`; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'Remove'; }, 4000); return; }
+    b.disabled = true; b.textContent = 'Removing…';
+    const r2 = await api('/api/music/remove', { method: 'POST' });
+    if (!r2.ok) flashHint((await r2.json().catch(() => ({}))).error || 'Could not remove it.');
+    refreshMusic();
+  }));
+}
 
 // ---------- 7. natural voice ----------
 async function refreshVoiceCard() {

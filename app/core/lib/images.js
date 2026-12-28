@@ -24,7 +24,7 @@ function makeImages(dataDir) {
   // 2.115: video clips live here too, as <id>.mp4. The video engine writes AVI, which no browser plays, so until a window
   // has turned it into MP4 (ui/clip.js) the clip lies here as <id>.avi, under the same id.
   const file = id => {
-    if (!/^[0-9a-f-]{36}\.(png|jpg|webp|gif|mp4|wav)$/.test(id)) return null;
+    if (!/^[0-9a-f-]{36}\.(png|jpg|webp|gif|mp4|wav|mp3)$/.test(id)) return null;
     return path.join(dir, id);
   };
 
@@ -34,10 +34,10 @@ function makeImages(dataDir) {
 
   return {
     MAX_PER_MESSAGE,
-    saveSound(wav) {
-      const id = `${crypto.randomUUID()}.wav`;
-      fs.writeFileSync(file(id), wav);
-      return { id, type: 'audio/wav' };
+    saveSound(sound) {                                 // speech is a WAV; music is an MP3, which begins with its ID3 tag
+      const mp3 = sound.toString('latin1', 0, 3) === 'ID3', id = `${crypto.randomUUID()}.${mp3 ? 'mp3' : 'wav'}`;
+      fs.writeFileSync(file(id), sound);
+      return { id, type: mp3 ? 'audio/mpeg' : 'audio/wav' };
     },
     // The video "from" with a voice over it, as a new clip: the first one stays as it is.
     async saveDub(from, wav, waitMs = 60000) {
@@ -103,6 +103,7 @@ function makeImages(dataDir) {
       }
       if (!f || !fs.existsSync(f)) return null;
       const ext = id.split('.').pop();
+      if (ext === 'mp3') return { type: 'audio/mpeg', buf: fs.readFileSync(f) };
       if (ext === 'wav') return { type: 'audio/wav', buf: fs.readFileSync(f) };
       const type = Object.keys(TYPES).find(t => TYPES[t] === ext);
       return { type, buf: fs.readFileSync(f) };
@@ -115,7 +116,7 @@ function makeImages(dataDir) {
     sweep(keep, minAgeMs = 24 * 3600 * 1000) {
       let removed = 0, bytes = 0;
       for (const n of fs.readdirSync(dir)) {
-        const m = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.(png|jpg|webp|gif|mp4|wav|avi|dub|mp4\.new)$/.exec(n);
+        const m = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.(png|jpg|webp|gif|mp4|wav|mp3|avi|dub|mp4\.new)$/.exec(n);
         if (!m || keep.has(m[1])) continue;
         try { const f = path.join(dir, n), st = fs.statSync(f); if (Date.now() - st.mtimeMs < minAgeMs) continue; fs.rmSync(f); removed++; bytes += st.size; } catch { /* in use */ }
       }

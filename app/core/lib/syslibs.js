@@ -8,7 +8,7 @@ const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 const platform = require('./platform');
 
-const PACKAGE = { 'libssl.so.3': 'openssl3-libs', 'libcrypto.so.3': 'openssl3-libs', 'libgomp.so.1': 'libgomp' };   // Fedora's names, to show
+const PACKAGE = { 'libssl.so.3': 'openssl3-libs', 'libcrypto.so.3': 'openssl3-libs', 'libgomp.so.1': 'libgomp', 'libvulkan.so.1': 'vulkan-loader' };   // Fedora's names, to show
 const SAFE = /^lib[\w.+-]{1,80}\.so(\.\d+)*$/;
 const here = new Set();                                    // found once: not looked for again
 

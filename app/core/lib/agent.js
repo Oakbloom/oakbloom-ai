@@ -74,7 +74,7 @@ const ABOUT_BROWSER = 'The Browser button at the top right ' + (LINUX ? '' : 'of
 // 2.120: and for the voices under Setup → Voice.
 const ABOUT_SPEECH = 'When asked in a chat ("make a sound file of this", "put a voice over the video"), Oakbloom makes sound files of a text and puts a voice over a video, with the natural voice, or with the user\'s own voice from a recording of 10 seconds (Setup → Voice → Your own voice, Chatterbox, an extra download of 1.2 GB). ';
 // 2.115: the same for the models under Setup → Pictures & video.
-const ABOUT_PICTURES = 'Setup → Pictures & video has models that make pictures, change pictures and make short videos (LTX-2.5: 5, 15 or 30 seconds with sound, 30 GB, needs 64 GB of memory; Wan 2.2: 5 seconds, silent and slower, 24 GB, needs 32 GB of memory; both need a graphics card with 12 GB; Setup chooses between them); once downloaded, the user just asks for one in a chat. ';
+const ABOUT_PICTURES = 'Setup → Pictures & video has models that make pictures, change pictures and make short videos (LTX-2.5: 5, 15 or 30 seconds with sound, 30 GB, needs 64 GB of memory; Wan 2.2: 5 seconds, silent and slower, 24 GB, needs 32 GB of memory; both need a graphics card with 12 GB; Setup chooses between them); once downloaded, the user just asks for one in a chat. The same tab has ACE-Step (8 GB), which makes songs, with or without singing. ';
 // 2.174: and for working on the computer itself.
 const ABOUT_COMPUTER = LINUX || process.platform === 'win32' ? 'To install programs or drivers, change settings or find faults on the computer itself, the user turns on Tools → This computer in a chat (you then run commands there, and they allow each change), or types oakbloom in a terminal. ' : '';
 // 2.203: asked "where do I change the workspace folder?" and "how do I add a connector?", it did not know, or asked which kind.
@@ -603,7 +603,7 @@ function continuesText(rows) {
 
 // A page screenshot the model looks at. Pictures it made (2.34) are for the user, and are not sent back to it.
 // 2.47: nor are pictures marked as for the user (a measuring tool's coloured overview: its numbers are in the text).
-const isShot = r => r.role === 'tool' && !!r.data && !!r.data.images && r.data.images.length > 0 && !r.data.forUser && !/^(make|edit)_picture$|^make_(video|speech)$/.test(r.data.name || '');
+const isShot = r => r.role === 'tool' && !!r.data && !!r.data.images && r.data.images.length > 0 && !r.data.forUser && !/^(make|edit)_picture$|^make_(video|speech|music)$/.test(r.data.name || '');
 
 // shortened: the ids of tool results already shortened for this chat (kept by the caller between rounds), so a result is
 // shortened once and then stays as it is: text that changes in the middle of a chat makes the engine read on from there again.
@@ -1892,11 +1892,11 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (result.picture && saveImage) { try { shots = [saveImage(result.picture)]; } catch (e) { result = { ...result, ok: false, summary: 'could not be saved', text: `Error: the picture could not be saved: ${e.message}` }; } }
       if (result.video && saveClip) { try { shots = [saveClip(result.video)]; } catch (e) { result = { ...result, ok: false, summary: 'could not be saved', text: `Error: the video could not be saved: ${e.message}` }; } }
       // 2.120: a sound file, or a voice over the chat's newest video.
-      if (result.sound && saveSound) { try { shots = [await saveSound(result.sound, result.over)]; } catch (e) { result = { ...result, ok: false, summary: 'could not be saved', text: `Error: the speech could not be saved: ${e.message}` }; } }
+      if (result.sound && saveSound) { try { shots = [await saveSound(result.sound, result.over)]; } catch (e) { result = { ...result, ok: false, summary: 'could not be saved', text: `Error: the sound could not be saved: ${e.message}` }; } }
       // 2.162: what was made is also saved in the user's Oakbloom folder; the model gets the path, for "where is it?".
       if (shots && keepMade && (result.picture || result.video || result.sound)) {
         const a = args || {};
-        try { savedAs = await keepMade(shots[0].id, a.prompt || a.instruction || a.text); result.text += ` Saved as ${savedAs}`; } catch (e) { console.log(`[made] not saved in the user's folder: ${e.message}`); }
+        try { savedAs = await keepMade(shots[0].id, a.prompt || a.instruction || a.text || a.title); result.text += ` Saved as ${savedAs}`; } catch (e) { console.log(`[made] not saved in the user's folder: ${e.message}`); }
       }
       if (typeof result.text === 'string' && result.text.length > FULL_CHARS) result.text = result.text.slice(0, FULL_CHARS) + `\n[the result went on for ${(result.text.length - FULL_CHARS).toLocaleString('en-US')} more characters, which were not kept]`;
       if (!refused) done.push({ name: call.name, ok: connectors && connectors.has(call.name) ? !BP.failed(result) : result.ok !== false, text: result.text, notWritten: result.notWritten });

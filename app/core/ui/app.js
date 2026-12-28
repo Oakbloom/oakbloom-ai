@@ -116,7 +116,7 @@ const LINE = {
   tool: '<rect x="3.5" y="8" width="17" height="11.5" rx="2"/><path d="M9 8V5.5h6V8M3.5 13h17M12 11.5v3"/>', step: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8.5"/>',
 };
 const lineIcon = (name, cls = 'ico', size = 16) => { const e = el('span', cls); e.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${LINE[name] || LINE.step}</g></svg>`; return e; };   // fixed icons, no user content
-const ICON = { web_search: 'search', read_web_page: 'globe', run_command: 'run', write_file: 'pen', read_file: 'page', run_python: 'run', run_javascript: 'run', list_files: 'folder', look_at_page: 'eye', edit_file: 'pen', remember: 'keep', forget: 'keep', search_document: 'search', read_document: 'book', create_document: 'page', make_speech: 'sound', make_picture: 'picture', edit_picture: 'picture', make_video: 'film', search_chats: 'chat', read_chat: 'chat', list_folder: 'folder', search_folders: 'search', read_local_file: 'page', suggest_tool: 'tool', find_tool: 'search', view_part: 'eye', find_features: 'ruler', part_sketches: 'pen', compare_to_scan: 'ruler', read_result: 'page', tool_help: 'book' };
+const ICON = { web_search: 'search', read_web_page: 'globe', run_command: 'run', write_file: 'pen', read_file: 'page', run_python: 'run', run_javascript: 'run', list_files: 'folder', look_at_page: 'eye', edit_file: 'pen', remember: 'keep', forget: 'keep', search_document: 'search', read_document: 'book', create_document: 'page', make_speech: 'sound', make_music: 'sound', make_picture: 'picture', edit_picture: 'picture', make_video: 'film', search_chats: 'chat', read_chat: 'chat', list_folder: 'folder', search_folders: 'search', read_local_file: 'page', suggest_tool: 'tool', find_tool: 'search', view_part: 'eye', find_features: 'ruler', part_sketches: 'pen', compare_to_scan: 'ruler', read_result: 'page', tool_help: 'book' };
 
 const PART_STEPS = /^(view_part|compare_to_scan|find_features|part_sketches)$/;
 
@@ -288,7 +288,7 @@ function makeTurn() {
     // 2.34: a picture the model made: its own card, from the first moment (with how far it is) to the finished picture.
     if (isPicture(ev.name)) {
       let card = s._pic;
-      if (!card && (ev.status === 'running' || ev.image)) { card = s._pic = pictureCard(ev.name === 'make_video' ? 'video' : ev.name === 'make_speech' ? 'sound' : 'picture'); root.insertBefore(card, status); turn.text = null; turn.textSrc = ''; }
+      if (!card && (ev.status === 'running' || ev.image)) { card = s._pic = pictureCard(ev.name === 'make_video' ? 'video' : ev.name === 'make_speech' ? 'sound' : ev.name === 'make_music' ? 'sound music' : 'picture'); root.insertBefore(card, status); turn.text = null; turn.textSrc = ''; }
       if (card && ev.label) card._title = ev.label.replace(/^[^:]*:\s*/, '');
       if (card && ev.progress) card.progress(ev.progress);
       if (card && ev.image) card.show(ev.image);
@@ -435,12 +435,12 @@ function docCard(file, summary) {
   card.querySelector('.doc-actions').append(open, folder);
   return card;
 }
-const isPicture = name => name === 'make_picture' || name === 'edit_picture' || name === 'make_video' || name === 'make_speech';
+const isPicture = name => name === 'make_picture' || name === 'edit_picture' || name === 'make_video' || name === 'make_speech' || name === 'make_music';
 // A picture made by the picture model (2.34): an empty frame with progress while it is drawn, then the picture.
 // A video (2.115) has the same card, with a player in it.
 // 2.120: speech has it too: a low strip with a sound player, or the video that got a voice over it.
 function pictureCard(kind = 'picture') {
-  let what = { picture: 'Picture', video: 'Video', sound: 'Speech' }[kind];
+  let what = { picture: 'Picture', video: 'Video', sound: 'Speech', 'sound music': 'Music' }[kind];
   const card = el('div', 'picture' + (kind === 'picture' ? '' : ' ' + kind));
   const wait = el('div', 'pic-wait');
   const text = el('div', 'pic-text', 'Starting…'), bar = el('div', 'pic-bar busy'), fill = el('div');
@@ -458,7 +458,7 @@ function pictureCard(kind = 'picture') {
     const a = el('a'); a.href = u; a.download = `${safeFileName((card._title || what).split(/[,.;\n]/)[0]).replace(/^(.{1,60})\s.*$/, (all, cut) => (all.length > 60 ? cut : all)).slice(0, 60)}.${ext}`; document.body.append(a); a.click(); a.remove();
     return a.download;
   };
-  const fileButtons = (id, u, ext) => [['Open', 'open', `Open the ${what === 'Speech' ? 'sound file' : what.toLowerCase()} in its usual program`], ['Show in folder', 'show', `Show where the ${what === 'Speech' ? 'sound file' : what.toLowerCase()} is saved`]].map(([label, how, tip]) => {
+  const fileButtons = (id, u, ext) => [['Open', 'open', `Open the ${/^(Speech|Music)$/.test(what) ? 'sound file' : what.toLowerCase()} in its usual program`], ['Show in folder', 'show', `Show where the ${/^(Speech|Music)$/.test(what) ? 'sound file' : what.toLowerCase()} is saved`]].map(([label, how, tip]) => {
     const b = el('button', 'pic-btn', label); b.type = 'button'; b.title = tip;
     b.addEventListener('click', async () => {
       b.disabled = true;
@@ -484,13 +484,13 @@ function pictureCard(kind = 'picture') {
   };
   const showSound = id => loadImage(id).then(u => {
     if (!u) { text.textContent = 'This sound file is no longer available.'; bar.hidden = true; return; }
-    const a = el('audio'); a.controls = true; a.preload = 'metadata'; a.setAttribute('aria-label', card._title || 'Speech made by the model'); a.src = u;
-    const acts = el('div', 'pic-actions'); acts.append(...fileButtons(id, u, 'wav'));
+    const a = el('audio'); a.controls = true; a.preload = 'metadata'; a.setAttribute('aria-label', card._title || `${what} made by the model`); a.src = u;
+    const acts = el('div', 'pic-actions'); acts.append(...fileButtons(id, u, id.split('.').pop()));
     card.replaceChildren(a, acts); keepScrolled();
   });
   card.show = id => {
     if (card._done) return; card._done = true;
-    if (/\.wav$/.test(id)) { showSound(id); return; }
+    if (/\.(wav|mp3)$/.test(id)) { showSound(id); return; }
     if (/\.mp4$/.test(id)) { what = 'Video'; card.classList.replace('sound', 'video'); showClip(id); return; }
     loadImage(id).then(u => {
       if (!u) { text.textContent = 'This picture is no longer available.'; bar.hidden = true; wait.classList.add('gone'); return; }
@@ -1267,6 +1267,7 @@ function stepLabel(name, a) {
   if (name === 'create_document') return `Making: ${a.path || ''}`;
   if (name === 'make_picture') return `Making a picture: ${String(a.prompt || '').slice(0, 80)}`;
   if (name === 'make_video') return `Making a video: ${String(a.prompt || '').slice(0, 80)}`;
+  if (name === 'make_music') return `Making music: ${String(a.title || '').slice(0, 80)}`;
   if (name === 'make_speech') return `Making speech: ${String(a.text || '').slice(0, 80)}`;
   if (name === 'edit_picture') return `Changing a picture: ${String(a.instruction || '').slice(0, 80)}`;
   if (name === 'search_chats') return `Searching past chats: ${String(a.query || '').slice(0, 80)}`;
