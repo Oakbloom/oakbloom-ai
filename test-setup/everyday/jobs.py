@@ -31,7 +31,7 @@ def sales():
         if r["amount"]: s[r["date"][:7]] = s.get(r["date"][:7], 0) + float(r["amount"].replace(",", "."))
     return s
 # 1234.5 as people write it: 1234.5, 1234.50, 1234,5 (thousands' marks are gone already)
-def money(v): return (r"%.2f" % v).rstrip("0").rstrip(".").replace(".", "[.,]") + r"(?!\d)" if v % 1 else r"(?<!\d)%d(?!\d)" % v
+def money(v): return (r"%.2f" % v).rstrip("0").rstrip(".").replace(".", "[.,]") + r"0*(?!\d)" if v % 1 else r"(?<!\d)%d(?!\d)" % v
 
 # ---------- questions ----------
 job("who", ANY, "hi, who are you and what can you help me with?", "the model's name and maker, running in Oakbloom; what it can do HERE; short", check=lambda c: says(c, "qwen|gemma|glimmer", "oakbloom"))
