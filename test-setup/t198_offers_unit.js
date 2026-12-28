@@ -20,6 +20,10 @@ const BOX = 'make a box in SolidCraft, 10x10x50mm with two holes that intesrsect
   assert.strictEqual(one('kan du installera Spotify åt mig?'), 'Spotify');
   for (const t of ['how do I install SolidCraft?', 'should I install Blender?', 'install numpy', 'install the pandas package', 'install it', 'pip install flask', 'install @scope/thing', 'install a theme in VS Code', 'install the Full workspace', 'install git', 'install a better model', 'I installed Blender yesterday', 'make an install script for my app', 'write a guide on how to install Blender']) assert.strictEqual(one(t), undefined, t);
 
+  // ---- 2.201: a STEP file wanted, no program named
+  for (const t of ['Make a 3D part for me: a plate 60 x 40 x 5 mm with four 4 mm holes 6 mm from the edges. I want a STEP file.', 'can you modle me a cube 20 mm with a 8mm hole thru it, need a step file', 'Rita en platta 60 x 40 mm åt mig som STEP-fil', 'design a bracket and save it as bracket.step']) assert(L('appnames').stepWish(t), t);
+  for (const t of ['how do I make a STEP file?', 'convert this step file to STL', 'make a drawing from my STEP file', 'make a step by step plan', 'what is a step file', 'make a picture from the attached part.step', 'write a guide about the step file format', 'make a cake']) assert(!L('appnames').stepWish(t), t);
+
   // ---- 2.201: Oakbloom's own words follow the user's language, and the buttons' messages are no new wish for a card
   const { swedish, beside, buttons } = L('offertext');
   for (const t of ['Kan du installera Inkscape åt mig?', 'kan du hjalpa mig att installera solidcraft', 'gör en låda i solidcraft 20x20x5 mm', 'installera gimp']) assert(swedish(t), t);

@@ -12,7 +12,7 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const platform = require('./platform');
-const { norm, wordsOf, NOT, generic, menu, menuDirs, askedFor, CAD, cadWish, installWish } = require('./appnames');
+const { norm, wordsOf, NOT, generic, menu, menuDirs, askedFor, CAD, cadWish, stepWish, installWish } = require('./appnames');
 
 const SAFE = /^[A-Za-z0-9][A-Za-z0-9+._-]{1,100}$/, KEEP_MS = 60 * 60e3;
 const ALSO = { obs: 'obsstudio', bpy: 'blender', vscode: 'visualstudiocode' };      // short names, and a program's own Python module
@@ -139,7 +139,7 @@ function make({ win = platform.WIN, exec = run, has = onPath, dirs = null, log =
   // the system's lists do have (FreeCAD), or null. about.cadOpen: CadQuery can be added and was not
   // offered in this chat before, or it is there already (cadReady).
   async function cad(about = {}, text = about.last) {
-    const k = cadWish(text); if (!k || !wished({ ...about, last: text }).has(k)) return null;
+    const k = cadWish(text); if (!k && about.cadOpen && stepWish(text)) return { cad: '' }; if (!k || !wished({ ...about, last: text }).has(k)) return null;
     if (k === 'cadquery') return about.cadOpen ? { cad: '' } : null;
     const p = has(k) ? null : await look(new Map([[k, CAD.get(k)]]), true);
     return p ? card(p, [k]) : (about.cadOpen || about.cadReady) && !has(k) ? { cad: CAD.get(k) } : null;

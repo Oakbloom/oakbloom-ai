@@ -82,6 +82,11 @@ const MAKES = new RegExp(W('make|build|create|design|model|draw|gör|göra|skapa
 const FLAT = new RegExp(W('drawings?|blueprints?|floor ?plans?|render(?:ing|s)?|animations?|simulations?|simulate|ritning(?:ar)?|planlösning|simulering'), 'iu');
 // The CAD program in which this message wants a part made: its plain name, or ''.
 const cadWish = text => (MAKES.test(text) && !FLAT.test(text) && [...askedFor(text).keys()].find(k => CAD.has(k))) || '';
+// 2.201: a new part wanted as a STEP file, with no program named: only a CAD program makes one.
+const STEP = /(?<![\p{L}\p{N}])(?:step|stp)[- ]?(?:file|format|fil)(?![\p{L}])|\.(?:step|stp)(?![\p{L}])/iu;
+const OLD = /(?<!\p{L})(?:attached|convert\w*|bifogade?|konvertera)(?!\p{L})|(?<!\p{L})(?:this|that|these|my|the|from|into|open|den här|mitt?|min|från|öppna)(?:\s+[\p{L}\d._-]+)?\s+[\w-]*\.?(?:step|stp)(?!\p{L})/iu;
+const NEED = new RegExp(W('need|want|behöver|vill ha'), 'iu');
+const stepWish = text => { const t = String(text || '').trim().replace(YOU, ''); return t.length <= 1500 && STEP.test(t) && (MAKES.test(t) || NEED.test(t)) && !ASKS.test(t) && !TALK.test(t) && !FLAT.test(t) && !OLD.test(t); };
 
 // 2.198: "can you help me install SolidCraft?": plain name -> as it was written. Not "how do I install …" (a question), and not what goes into
 // the workspace or into Oakbloom itself.
@@ -99,4 +104,4 @@ function installWish(text) {
   return out;
 }
 
-module.exports = { CAD, cadWish, installWish, norm, wordsOf, NOT, generic, menu, menuDirs, askedFor };
+module.exports = { CAD, cadWish, stepWish, installWish, norm, wordsOf, NOT, generic, menu, menuDirs, askedFor };

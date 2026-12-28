@@ -138,6 +138,9 @@ function suggestTools(chat = null) {
           const p = await programs.cad({ ...chat(), cadOpen: true }), c = p && p.cad !== undefined && cadReady() ? { ok: true, summary: 'not on this computer', text: `${p.cad || 'It'} was not found on the user's computer, and you cannot work in it. Make the part with CadQuery, which you have, and say so: its STEP file opens in ${p.cad || 'other CAD programs'}.` } : await cadCard(p);
           if (c) return c;
         }
+        // 2.201: a tool of Oakbloom's own is not in the registry; "no tool for that" made a model build the part another way.
+        const own = open.find(t => [t.id, t.name].map(norm).includes(norm(a && a.query)));
+        if (own) return { ok: true, summary: `${own.name} is built in`, text: `${own.name} is built into Oakbloom but not added yet. Call suggest_tool with id "${own.id}": the user then gets a card that adds it.` };
         let list; try { list = await registry.search(a && a.query, regCatalog()); } catch (e) { return { ok: false, summary: e.message, text: `Error: ${e.message}.` }; }
         if (!list.length) return { ok: true, summary: 'nothing found', text: 'The MCP Registry has no tool for that.' };
         const have = addedUnchecked();
@@ -162,7 +165,7 @@ function suggestTools(chat = null) {
       }
       // 2.72: by id only a built-in tool, or a registry tool Oakbloom knows (reached through its registry name above).
       const t = toolbox.list(addedTools(), { all: true }).find(x => x.id === (a && a.id) && (x.offer === 'builtin' || (x.offer === 'registry' && a.registry)));
-      if (!t) return { ok: false, summary: 'not built in', text: 'That is not a built-in tool. Use find_tool to search the MCP Registry, then call suggest_tool with a name from its list as registry.' };
+      if (!t) return { ok: false, summary: 'not built in', text: `${a && a.id ? 'That is not a built-in tool' : 'Give an id or a registry name'}. ${open.length ? `The ids: ${open.map(x => `"${x.id}" (${x.short || x.what})`).join('; ')}. ` : ''}For another tool, use find_tool to search the MCP Registry, then call suggest_tool with a name from its list as registry.` };
       if (t.added) return { ok: true, summary: 'already added', text: `${t.name} is already added.` };
       return { ok: true, summary: 'card shown', suggest: { id: t.id, name: t.name, what: t.what, licence: t.licence, size: t.size, note: t.note, registry: t.offer === 'registry' ? t.registryName : undefined, reason: String((a && a.reason) || '').slice(0, 300) },
         text: `A card with an "Add ${t.name}" button is now shown to the user. Do not say it is installed: tell them briefly why it would help, and that it works from their next message once they add it.` };

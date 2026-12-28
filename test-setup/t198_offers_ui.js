@@ -33,6 +33,10 @@ const BOX = 'make a box in SolidCraft, 10x10x50mm with two holes that intesrsect
 
   pg = await open('light'); card = pg.locator('.suggest-card'); await send(pg, HELP); await card.first().waitFor(); await idle(pg); await shot(pg, 'install-light');
   pg = await open('light'); card = pg.locator('.suggest-card'); await send(pg, 'pc test: go\n["suggest_tool", {"id": "io.github.artcraft-mcp/artcraft-solidcraft", "reason": "It works in SolidCraft."}]'); await card.first().waitFor(); await idle(pg); t = await card.first().innerText(); assert(/unchecked/i.test(t) && /artcraft/i.test(t), t); await shot(pg, 'registry-light');
+  // 2.201: the model looks for CadQuery itself, or forgets the id: it hears how to offer it
+  pg = await open('light'); await send(pg, 'pc test: go\n["find_tool", {"query": "cadquery"}]\n["suggest_tool", {"reason": "It makes STEP files."}]'); await pg.waitForTimeout(800); await idle(pg);
+  const got = await pg.evaluate(async k => { const g = p => fetch(p, { headers: { 'X-Oak-Key': k } }).then(r => r.json()); return JSON.stringify(await g('/api/chats/' + (await g('/api/chats'))[0].id)); }, K);
+  assert(/built into Oakbloom but not added yet/.test(got) && /The ids: ..cadquery/.test(got), got.slice(-1500));
   // the button adds CadQuery and goes on by itself
   pg = await open('light'); card = pg.locator('.suggest-card'); await send(pg, BOX); await card.first().waitFor(); await idle(pg); t = await pg.locator('#log').innerText(); assert(/I did not find SolidCraft on this computer/.test(t) && /1\.3 GB/.test(t), t); await shot(pg, 'cad-light');
   await pg.fill('#input', 'half a thought'); await card.first().getByText('Add CadQuery and go on').click(); await pg.waitForTimeout(1500); await shot(pg, 'cad-adding-light');
