@@ -4,7 +4,7 @@
 # not start, it puts the previous version back and starts that. The outcome goes to update\result.json,
 # which the next Core shows once. Nothing outside %LOCALAPPDATA%\Oakbloom2 is changed.
 
-param([string]$Version, [string]$From, [int]$CorePid = 0, [string]$Root = (Join-Path $env:LOCALAPPDATA 'Oakbloom2'))
+param([string]$Version, [string]$From, [int]$CorePid = 0, [string]$Root = (Join-Path $env:LOCALAPPDATA 'Oakbloom2'), [string]$StartOnly = '')
 
 $ErrorActionPreference = 'Stop'
 $UpdDir  = Join-Path $Root 'update'
@@ -21,8 +21,48 @@ function Write-Result([bool]$ok, [string]$msg) {
     # Without a byte order mark, so the Core reads it as plain JSON.
     [IO.File]::WriteAllText($Result, ($o | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
 }
+# 2.203: this updater is started by Windows' management service (WMI), and what descends from it can be kept on the
+# processor's slow cores: Oakbloom ran 4 to 6 times slower until its next start. So the desktop (Explorer) is asked to
+# start Oakbloom, as a click on its icon does. $StartOnly is that start: it takes the ticket, runs start.ps1 and leaves
+# its exit code. A ticket nobody took is taken back, and Oakbloom is started from here as before.
+$Ticket   = Join-Path $UpdDir 'start.ticket'
+$CodeFile = Join-Path $UpdDir 'start.code'
+if ($StartOnly) {
+    try { Remove-Item $Ticket -ErrorAction Stop } catch { exit 4 }
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$(Join-Path $AppDir 'start.ps1')`"", '-Quiet')
+    if ($StartOnly -eq 'new') { $a += '-NoFailBox' }
+    $p = Start-Process -FilePath $PS -ArgumentList $a -WorkingDirectory $AppDir -WindowStyle Hidden -PassThru
+    $null = $p.Handle                      # without it Windows PowerShell forgets the exit code
+    $p.WaitForExit()
+    [IO.File]::WriteAllText($CodeFile, "$($p.ExitCode)")
+    exit 0
+}
+function Start-ByDesktop([string]$How) {
+    # Only the user's real Oakbloom: the desktop does not have this process's environment.
+    if ($Root -ne (Join-Path $env:LOCALAPPDATA 'Oakbloom2')) { return $null }
+    try {
+        Remove-Item $CodeFile -Force -ErrorAction SilentlyContinue
+        [IO.File]::WriteAllText($Ticket, $How)
+        $desktop = (New-Object -ComObject Shell.Application).Windows().Item([uint32]8)      # 8: the desktop itself
+        if (-not $desktop) { throw 'no desktop' }
+        $line = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Root `"$Root`" -StartOnly $How"
+        $conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
+        if (Test-Path $conhost) { $desktop.Document.Application.ShellExecute($conhost, "--headless `"$PS`" $line", $UpdDir, 'open', 0) }
+        else { $desktop.Document.Application.ShellExecute($PS, $line, $UpdDir, 'open', 0) }
+        for ($i = 0; $i -lt 60 -and (Test-Path $Ticket); $i++) { Start-Sleep -Milliseconds 250 }
+    } catch { Say "The desktop did not start Oakbloom ($($_.Exception.Message))" }
+    if (Test-Path $Ticket) { try { Remove-Item $Ticket -ErrorAction Stop; return $null } catch { } }   # taken at the last moment: it is starting
+    for ($i = 0; $i -lt 720; $i++) {
+        $c = if (Test-Path $CodeFile) { Get-Content $CodeFile -Raw -ErrorAction SilentlyContinue } else { '' }
+        if ("$c".Trim() -match '^-?\d+$') { return [int]"$c".Trim() }
+        Start-Sleep -Milliseconds 250
+    }
+    return 3
+}
 # Runs start.ps1 from the app folder and waits for it (not for the Core it starts). 0 = Oakbloom is running.
 function Start-Oakbloom([switch]$New) {
+    $code = Start-ByDesktop $(if ($New) { 'new' } else { 'old' })
+    if ($null -ne $code) { return $code }
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$(Join-Path $AppDir 'start.ps1')`"", '-Quiet')
     if ($New) { $a += '-NoFailBox' }      # the new start.ps1 reports a failure by its exit code instead of a message box
     $p = Start-Process -FilePath $PS -ArgumentList $a -WorkingDirectory $AppDir -WindowStyle Hidden -PassThru
