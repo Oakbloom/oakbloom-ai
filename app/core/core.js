@@ -1272,11 +1272,9 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
   const sentText = content;
   const pasteLimit = Math.min(40000, Math.floor(ctx.historyChars(model, 24000, agent.CONTEXT_CHARS) * 0.45));
   if (content.length > pasteLimit) {
-    const cut = content.search(/\n\s*\n/);
-    const head = cut > 0 && cut <= 500 ? content.slice(0, cut).trim() : '';
-    const rest = head ? content.slice(cut).trim() : content;
+    const { ask, rest } = require('./lib/longask').split(content);
     files = [...files, { ...place([{ name: 'Pasted text.txt', text: rest }])[0], text: docs.keep('Pasted text.txt', rest, pasteLimit).text, chars: rest.length }];
-    content = head;
+    content = ask;
   }
   files = files.map(f => (f.text.length > pasteLimit && !/^\[doc:[0-9a-f]{12}\]/.test(f.text) ? { ...f, text: docs.keep(f.name, f.text, pasteLimit).text, chars: f.text.length } : f));
   // 2.203: of a long table the model sees the start and the odd rows, and works with the file (needs a folder it can work in).

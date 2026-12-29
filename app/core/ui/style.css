@@ -207,6 +207,7 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; border: 1px solid var(--
 .kv .k { color: var(--quiet); } .kv .good { color: var(--accent); } .kv .bad { color: var(--bad); } .kv .warn { color: var(--warn); }
 .actions-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
 .actions-row:empty { display: none; }
+.actions-row + p:not(:empty) { margin-top: 10px; }
 /* 2.105: the model cards, side by side (one under the other in a narrow window) */
 .m-maker { margin-left: 7px; font-weight: 400; }
 .m-card.media .m-terms { line-height: 1.45; } .m-card.media .m-text { flex: none; } .m-card.media .m-foot, .m-card.media .m-lack { margin-top: auto; }
