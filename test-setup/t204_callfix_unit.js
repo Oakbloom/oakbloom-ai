@@ -107,6 +107,20 @@ assert.equal(ownPath('Documents/Oakbloom/Workspace/x', 'C:\\Users\\a\\Documents\
 const { note } = require(path.join(LIB, 'mixednumbers'));
 assert.match(note('sales.csv', 'Month,Amount\nJan,1250.00\nMar,"310,50"\n'), /1 in the column "Amount", such as 310,50 in line 3, which is 310\.50/);
 for (const t of ['Month,Amount\nJan,1250.00\nMar,310.50\n', 'Month;Amount\nJan;1250,00\nMar;310,50\n', 'Month,Amount\nJan,1250.00\nMar,"1,250"\n']) assert.equal(note('a.csv', t), '');
+// 2.208: one amount missing among many is told; the tables a command names are looked at too, once
+{ const rows = Array.from({ length: 12 }, (_, i) => `r${i},${i === 4 ? '' : i === 6 ? '"310,50"' : `${100 + i}.25`}`), text = `day,amount\n${rows.join('\n')}\n`;
+  assert.match(note('s.csv', text), /310,50 in line 8, which is 310\.50.*left out\. In s\.csv no amount is given in line 6 of the column "amount": tell the user\.\)$/);
+  assert.match(note('s.csv', text.replace('"310,50"', '310.50')), /^\(In s\.csv no amount is given in line 6/);
+  const fs = require('node:fs'), dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'oak-csv-')), { inCommand } = require(path.join(LIB, 'mixednumbers')), told = new Set();
+  fs.writeFileSync(path.join(dir, 's.csv'), text); fs.writeFileSync(path.join(dir, 'my sales.csv'), text);
+  assert.match(inCommand("awk -F, '{s[$1]+=$2} END {for (m in s) print m, s[m]}' s.csv | sort", dir, told), /310\.50.*not by cutting at the commas\.\]$/);
+  assert.equal(inCommand('head -20 s.csv', dir, told), ''); assert.match(inCommand('head "my sales.csv"', dir, told), /In my sales\.csv/);
+  assert.equal(inCommand('cat none.csv; ls *.csv', dir, told), ''); fs.rmSync(dir, { recursive: true }); }
+// 2.208: the question in a message so long that its text goes on the side
+{ const { split } = require(path.join(LIB, 'longask')), body = (`${'Text of the book. '.repeat(40)}\n\n`).repeat(30), ask = t => split(t).ask;
+  assert.equal(ask(`${body}Who keeps the lamp?`), 'Who keeps the lamp?'); assert.equal(ask(`${body}Give me five points.`), 'Give me five points.');
+  assert.equal(ask(`Sum this up:\n\n${body}The end.`), 'Sum this up:'); assert.equal(ask(`Read this.\n\n${body}Who keeps the lamp?`), 'Read this.\n\nWho keeps the lamp?');
+  assert.equal(ask(`${'word '.repeat(9000)}end. Who keeps it?`), 'Who keeps it?'); assert.equal(ask('x'.repeat(50000)), ''); assert(split(`${body}Who keeps the lamp?`).rest.endsWith('Who keeps the lamp?')); }
 // 2.206: a formula that takes a cell of an empty row meant the row beside it (seen: 13001 left of a budget, for 9801)
 {
   const note = rows => office.build({ path: 'a.xlsx', sheets: [{ rows }] }).note;

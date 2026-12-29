@@ -218,6 +218,7 @@ function makeTurn() {
     }
     const buttons = () => { let g = s.querySelector('.step-acts'); if (!g) { g = el('span', 'step-acts'); s.querySelector('summary').append(g); } return g; };   // they stay together on a line
     if (ev.label) s.querySelector('.lbl').textContent = ev.label;
+    s.querySelector('.lbl').classList.toggle('cut', /(…|\.\.\.)$/.test(s.querySelector('.lbl').textContent));   // 2.208: no second set of dots
     if (ev.status) s.className = 'step ' + ev.status;
     if (ev.progress && ev.progress.line) s.querySelector('.res').textContent = ev.progress.line;   // 2.174: a long command's newest line
     if (ev.suggest && ev.status === 'done' && !s._sugg) { s._sugg = suggestCard(ev.suggest); root.insertBefore(s._sugg, s.nextSibling); }
@@ -2859,7 +2860,7 @@ async function printChat(id) {
   try { if (!state.current || state.current.id !== id) await openChat(id); }
   catch (e) { flashHint(`Could not open the chat to print it (${e.message}).`); return; }
   // 2.206: Oakbloom's window on Linux prints by itself: window.print() does nothing there (linux/window.js says why).
-  setTimeout(() => { if (GNOMEWIN) sayToWindow('print'); else window.print(); }, 300);
+  setTimeout(() => { if (GNOMEWIN) sayToWindow('print'); else { paperName(true); window.print(); } }, 300);
 }
 fromWindow(d => {
   if (!d.printed) return;
@@ -2867,8 +2868,11 @@ fromWindow(d => {
   else if (d.printed.file) flashHint(`Saved "${d.printed.file}"${d.printed.downloads ? ' to your Downloads folder' : ''}.`);
 });
 // 2.135: paper is white: in the dark theme, code and tables were printed black on black.
-addEventListener('beforeprint', () => applyTheme('light'));
-addEventListener('afterprint', () => applyTheme(theme));
+addEventListener('beforeprint', () => { applyTheme('light'); paperName(true); });
+addEventListener('afterprint', () => { applyTheme(theme); paperName(false); });
+// 2.208: the PDF is named after the page's title, and every chat became "Oakbloom AI.pdf".
+const APP_TITLE = document.title;
+function paperName(on) { document.title = (on && state.current && state.current.title) || APP_TITLE; }
 
 // The theme button cycles System → Light → Dark.
 function showThemeButton() {

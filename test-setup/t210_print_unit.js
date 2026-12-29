@@ -10,9 +10,9 @@ const page = read('core/ui/app.js'), win = read('linux/window.js'), css = read('
 const src = page.slice(page.indexOf('async function printChat'), page.indexOf('// 2.135: paper is white'));
 const make = GNOMEWIN => {
   const seen = []; let answer;
-  const f = new Function('GNOMEWIN', 'state', 'openChat', 'flashHint', 'sayToWindow', 'window', 'setTimeout', 'fromWindow', `${src}; return printChat;`)(
+  const f = new Function('GNOMEWIN', 'state', 'openChat', 'flashHint', 'sayToWindow', 'window', 'setTimeout', 'fromWindow', 'paperName', `${src}; return printChat;`)(
     GNOMEWIN, { current: { id: 'a' } }, async id => { if (id === 'gone') throw new Error('not found'); seen.push(`open ${id}`); },
-    t => seen.push(t), m => seen.push(`window: ${m}`), { print: () => seen.push('window.print') }, g => g(), g => { answer = g; });
+    t => seen.push(t), m => seen.push(`window: ${m}`), { print: () => seen.push('window.print') }, g => g(), g => { answer = g; }, on => seen.push(on ? 'named' : 'title back'));
   return { f, seen, answer: d => answer(d) };
 };
 (async () => {
@@ -23,7 +23,7 @@ const make = GNOMEWIN => {
   linux.answer({ printed: { file: 'Plan.pdf', downloads: true } }); linux.answer({ printed: { file: '/tmp/Plan.pdf' } }); linux.answer({ printed: { error: 'no room' } });
   assert.deepStrictEqual(linux.seen, ['Could not open the chat to print it (not found).', 'Saved "Plan.pdf" to your Downloads folder.', 'Saved "/tmp/Plan.pdf".', 'Could not print the chat (no room).']);
   const other = make(false); await other.f('a');
-  assert.deepStrictEqual(other.seen, ['window.print']);
+  assert.deepStrictEqual(other.seen, ['named', 'window.print']);
 
   assert.match(win, /m === 'print'/); assert.match(win, /new WebKit\.PrintOperation/);
   // A flex box is cut in the middle of a line at the foot of a page in WebKit.

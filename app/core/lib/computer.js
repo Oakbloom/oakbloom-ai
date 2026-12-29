@@ -27,6 +27,7 @@ const docs = require('./docs');
 const { build } = require('./office');
 const { searchFiles } = require('./searchfiles');
 const wayback = require('./wayback');
+const notasked = require('./notasked');
 const readonly = require(platform.WIN ? './readonlywin' : './readonly');
 const { onlyLooks, mayRead } = readonly;
 const samejob = require('./samejob');
@@ -180,10 +181,19 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
   // The files a command names: the ones in /etc, /boot and the home folder that are there.
   // 2.204: documents a program saves again, named without a folder, also inside the script it runs: a copy is made, and new cells can get the
   // look of the ones beside them (seen: the new heading "Pay" plain beside bold ones).
+  // 2.208: "cd ~ && python3 …" from another folder: the names are looked for there too (seen: no copy was made, and the heading stayed plain).
+  function cdsIn(cmd, cwd) {
+    const out = [cwd]; let at = cwd;
+    for (const m of String(cmd).matchAll(/(?:^|[;&|\n(]\s*)(?:cd|pushd|Set-Location|sl)(?:\s+(?:--|-(?:Literal)?Path))?(?:\s+((?:"[^"\n]*"|'[^'\n]*'|\\.|[^\s;&|<>()"'\\])+))?(?=\s*(?:$|[;&|\n)]))/gi)) {
+      const to = (m[1] || '~').replace(/"([^"]*)"|'([^']*)'|\\(.)/g, (x, d, q, c) => (d ?? q ?? (WIN ? x : c)));
+      at = path.resolve(at, to.replace(/^(~|\$HOME|\$\{HOME\}|\$env:USERPROFILE)(?=$|[\\/])/i, os.homedir())); if (!out.includes(at) && out.length < 6) out.push(at);
+    }
+    return out;
+  }
   function savedAgain(cmd, cwd) {
-    let text = String(cmd); for (const m of text.matchAll(/[^\s"'`;|&<>()]+\.(?:py|js|sh|ps1)\b/g)) try { const f = path.resolve(cwd, m[0].replace(/^~(?=[\\/])/, os.homedir())); if (fs.statSync(f).size < 200000) text += `\n${fs.readFileSync(f, 'utf8')}`; } catch { /* not there */ }
+    const dirs = cdsIn(cmd, cwd); let text = String(cmd); for (const m of text.matchAll(/[^\s"'`;|&<>()]+\.(?:py|js|sh|ps1)\b/g)) for (const d of dirs) try { const f = path.resolve(d, m[0].replace(/^~(?=[\\/])/, os.homedir())); if (fs.statSync(f).size < 200000) text += `\n${fs.readFileSync(f, 'utf8')}`; } catch { /* not there */ }
     if (!/\.save\(|to_excel|ExcelWriter|writeFile/.test(text)) return [];
-    const out = new Set(); for (const m of text.matchAll(/["']([^"'\n]{1,300}\.(?:xls[xm]|docx|pptx))["']/gi)) { const f = path.resolve(cwd, m[1].replace(/^~(?=[\\/])/, os.homedir())); try { if (fs.statSync(f).isFile()) out.add(f); } catch { /* new */ } }
+    const out = new Set(); for (const m of text.matchAll(/["']([^"'\n]{1,300}\.(?:xls[xm]|docx|pptx))["']/gi)) for (const d of dirs) { const f = path.resolve(d, m[1].replace(/^~(?=[\\/])/, os.homedir())); try { if (fs.statSync(f).isFile()) out.add(f); } catch { /* new */ } }
     return [...out].slice(0, 5);
   }
   function filesIn(cmd, cwd) {
@@ -249,6 +259,7 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
   // One chat's view. terminal: { cwd, run } when the answer was asked for in a terminal (its commands run there).
   // base: the folder for what the chat makes (2.194: Workspace in the Oakbloom folder; 2.195: or the project's own); whole: it is all this chat's project.
   function forChat(chatId, { terminal = null, title = () => '', said = '', used = false, looked = false, base = null, whole = false } = {}) {
+    { const me = of(chatId); me.opened = me.opened || Date.now(); }
     if (terminal && terminal.cwd) places.set(chatId, terminal.cwd);
     if (terminal) termed.add(chatId);
     if (termed.has(chatId)) base = null;                       // the folder the terminal was opened in is the place
@@ -468,6 +479,13 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
     // 2.204: a whole new file over one of the user's that nobody has looked into in this chat (seen with Qwen 4: hours.xlsx was found by its
     // name and replaced by a table with made-up people). The model reads it first; the user is not asked yet. rows: the chat.
     function unread(name, a, rows) {
+      if (name === 'run_command') {                      // 2.208: files the user never spoke of deleting (lib/notasked.js), held back once in a chat
+        const me = of(chatId), cmd = String((a && a.command) || ''); if (me.heldBack) return '';
+        const list = notasked.goes(cmd, cdsIn(cmd, cwd()), { said, since: me.opened }); if (!list.length) return '';
+        me.heldBack = true;
+        const names = list.slice(0, 8).map(f => path.basename(f)).join(', ') + (list.length > 8 ? ` and ${list.length - 8} more` : '');
+        return `Not run, and the user was not asked: the user has not asked for anything to be deleted, and this deletes their ${names}. You cannot know what they still need. Do the rest without that: leave these files or move them to a fitting folder, and ask in your answer which of them may go. (Only if the user did ask for it in other words: run it again.)`;
+      }
       if (name !== 'create_document' && name !== 'write_file') return '';
       let f, st; try { f = full(a.path); st = fs.statSync(f); } catch { return ''; } if (!st.isFile() || !st.size) return '';
       const base = path.basename(f).toLowerCase(), has = x => JSON.stringify(x || '').toLowerCase().includes(JSON.stringify(base).slice(1, -1));
@@ -537,6 +555,7 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       // Seen twice: photos "so I can mail them" in a .tar.gz, which few people can open.
       if (r.code === 0 && !looks && /\btar\b[^|;&]*\s-?-?\w*c\w*/.test(p.shown) && /\.(?:tar(?:\.\w+)?|tgz)\b/.test(p.shown) && /\b(?:e-?mail|mail|send|share|mejla?|maila|skicka|dela)\b/i.test(said) && !/\btar\b|tgz/i.test(said))
         more += `\n[Oakbloom: the user wants to send this, and many people cannot open a .tar.gz. Make a .zip instead${WIN ? ' (Compress-Archive)' : ` (${hasZip() ? 'zip -r NAME.zip FOLDER' : 'python3 -m zipfile -c NAME.zip FOLDER'})`}, look that it is there, and name the .zip in your answer. The other one can stay.]`;
+      more += require('./mixednumbers').inCommand(p.shown, cdsIn(p.shown, from), me.tables = me.tables || new Set());
       const office = r.code !== 0 && /No module named '?(openpyxl|xlsxwriter|docx|pptx|reportlab|fpdf)\b/.exec(all);
       if (office) more += `\n[Oakbloom: ${office[1]} is not needed: read_file reads such a file and create_document writes it.]`;
       if (!looks) note(`  ${r.why || `exit code ${r.code}`}, ${took}`);
