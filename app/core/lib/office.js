@@ -259,8 +259,9 @@ function unshifted(rows, moved) {
   });
 }
 // 2.206: a formula that takes a cell of an empty row, a row of only air between two parts of the table, meant the row beside it (seen: what
-// is left of a budget was income - costs - the empty row over the savings: 13001 for 9801, and the answer said so). Mended when just one of the
-// two cells beside it holds a number that the formula does not use yet; otherwise told (nowhere). An empty cell in a row with a name may be
+// is left of a budget was income - costs - the empty row over the savings: 13001 for 9801, and the answer said so). Small models count such
+// rows too low, never too high: mended when the cell right under it holds a number that the formula does not use yet, and the one right over
+// it does not; otherwise told (nowhere). An empty cell in a row with a name may be
 // there for the user to fill in, so it stays.
 const REFS = /("(?:[^"]|"")*")|('(?:[^']|'')+'!|[\p{L}\w.]+!)?(?<![\p{L}\w.])\$?([A-Z]{1,3})\$?(\d{1,7})(?:\s*:\s*\$?([A-Z]{1,3})\$?(\d{1,7}))?(?![\w(.])/gu;
 const colOf = l => [...l.toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
@@ -275,7 +276,7 @@ function aimed(rows, { mended, nowhere } = {}) {
       const now = text.replace(REFS, (m, quoted, sheet, col, n, to) => {
         const c = colOf(col || 'A'), r = n - 1; if (quoted || sheet || to || !air(r)) return m;
         const free = [r - 1, r + 1].filter(k => rows[k] && k !== ri && counts(rows[k][c]) && !uses(text, c, k) && !uses(f(rows[k][c]), ci, ri)), was = col + n;
-        if (free.length !== 1) { if (nowhere) nowhere.push(`${me} takes ${was}`); return m; }
+        if (free.length !== 1 || free[0] !== r + 1) { if (nowhere) nowhere.push(`${me} takes ${was}`); return m; }
         const at = col + (free[0] + 1), name = rows[free[0]].find(x => typeof x === 'string' && x.trim() && x[0] !== '=');
         if (mended) mended.push(`${me} took the empty ${was}, and now takes ${at}${name ? ` (${name.trim().slice(0, 40)})` : ''}`);
         return m.replace(/\d+$/, String(free[0] + 1));
@@ -339,6 +340,11 @@ function valuesNote(all, mend) {
   const bad = all.filter(x => x.error), good = all.filter(x => !x.error), said = [...good.filter(x => x.total), ...good.filter(x => !x.total)].slice(0, 12);
   return [said.length ? `The formulas give ${said.map(x => `${x.cell} = ${+x.value.toFixed(4)}`).join(', ')}${good.length > said.length ? ' and so on' : ''}.` : '',
     bad.length ? `Excel will show an error: ${bad.slice(0, 5).map(x => `${x.cell}, ${x.error}`).join('; ')}. ${mend}` : ''].filter(Boolean).join(' ');
+}
+// 2.206: where the numbers stand, by name, when a formula must be written again: the model counted the rows wrong once already.
+function whereThings(sheets) {
+  const out = []; sheets.forEach((s, si) => (s.rows || []).forEach((r, ri) => { if (!Array.isArray(r)) return; const ci = r.findIndex((v, i) => i && counts(v)), name = r.slice(0, ci).find(x => typeof x === 'string' && x.trim()); if (ci > 0 && name) out.push(`${sheets.length > 1 ? `${s.name || `Sheet${si + 1}`}!` : ''}${colName(ci)}${ri + 1} ${name.trim().slice(0, 40)}`); }));
+  return out.length && out.length <= 40 ? ` The numbers stand here: ${out.join(', ')}.` : '';
 }
 const rowsOf = (sheet, how) => withTotals((sheet.rows || []).slice(0, 100000).map(r => (Array.isArray(r) ? r : [r])), { asTyped: sheet.asTyped, ...how });
 const hasHeader = (sheet, rows) => sheet.header !== false && rows.length > 1 && rows[0].every(v => typeof v === 'string' && !v.startsWith('='));
@@ -572,7 +578,8 @@ function build(args, pics = new Map()) {
     const hollow = blankRows.length ? `No number stands beside ${blankRows.slice(0, 4).join(', ')}. Make the file again with a formula there.` : '';
     const right = moved.length ? `A total stood in the wrong column and was moved: ${moved.slice(0, 5).join('; ')}.` : '';
     const aim = [mended.length ? `A formula pointed at an empty row and was mended: ${mended.slice(0, 5).join('; ')}.` : '', nowhere.length ? `A formula points at an empty row: ${nowhere.slice(0, 5).join('; ')}. Make the file again with the right cell.` : ''].filter(Boolean).join(' ');
-    const note = [changed, right, aim, hollow, check, bare, values, beside].filter(Boolean).join('\n');
+    const lost = nowhere.length || all.some(x => x.error) ? whereThings(sheets).trim() : '';
+    const note = [changed, right, aim, hollow, check, bare, values, lost, beside].filter(Boolean).join('\n');
     return { buffer, kind: 'excel', note, summary: `Excel workbook, ${sheets.length} sheet${sheets.length > 1 ? 's' : ''}, ${cells.toLocaleString('en-GB')} rows` };
   } catch (e) { return { error: e.message }; }
 }

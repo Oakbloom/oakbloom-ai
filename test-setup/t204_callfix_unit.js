@@ -114,7 +114,8 @@ for (const t of ['Month,Amount\nJan,1250.00\nMar,310.50\n', 'Month;Amount\nJan;1
   assert(/B14 took the empty B11, and now takes B12 \(Savings\)/.test(n) && /B14 = 9801/.test(n), n);
   n = note([['Item', 'Plan', 'Actual'], ['Rent', 100, ''], ['Diff', '=B2-C2']]); assert(!/empty row/.test(n), 'to be filled in: ' + n);
   n = note([['Item', 'Amount'], ['Income', 100], [], ['Rent', 40], ['Left', '=B2-B9']]); assert(/points at an empty row: B5 takes B9\. Make the file again/.test(n), n);
-  n = note([['Item', 'Amount'], ['A', 1], [], ['B', 2], [], ['C', 3], ['x', '=B3*2']]); assert(/B7 takes B3/.test(n) && /B7 = 0/.test(n), 'two that it can be: not guessed: ' + n);
+  n = note([['Item', 'Amount'], ['A', 1], [], ['B', 2], [], ['C', 3], ['x', '=B3*2']]); assert(/B7 takes B3/.test(n) && /B7 = 0/.test(n) && /The numbers stand here: B2 A, B4 B, B6 C, B7 x\./.test(n), 'two that it can be: not guessed: ' + n);
+  n = note([['Item', 'Amount', '%'], ['Income', 100, ''], ['All costs', 60, ''], ['', '', ''], ['Summary', 'Amount', '%'], ['Left', '=B2-B3', '=B4/B2']]); assert(/C6 takes B4/.test(n) && !/mended/.test(n), 'the row over it is not what it meant: ' + n);
   n = note([['Item', 'Amount'], ['A', 1], [], ['B', 2], ['x', '=IF(B3="",0,B3)'], ['y', '=SUM(B2:B4)'], ['z', '=Other!B3+LOG10(B2)&"B3"']]); assert(!/empty row/.test(n), n);
 }
 // Word and PDF: short lines stay under each other, wrapped text flows
