@@ -74,7 +74,23 @@ function clickSteps(click) {
   return all.filter(c => c && (typeof c !== 'string' || c.trim())).slice(0, 12);
 }
 
-async function look({ file, url, keys = [], click = false, wait = 1.5, width = 960, height = 720, profileDir, fence = null }, signal) {
+// 2.206: a page can look right while every button on it fails (seen: a times tables page, where each table to choose threw an error, and the
+// look said "errors: none"). So after the screenshot the page's own buttons are pressed, the ones that just appeared first, until one fails.
+// Only in the hidden browser, with an empty profile, and not on a server's page, where a button may change something real.
+const PRESS_MAX = 12;
+const PRESS = `(() => {
+  const w = window.__oakPress || (window.__oakPress = { done: new Set(), known: new Set() });
+  window.alert = window.print = () => {}; window.confirm = () => true; window.prompt = () => null; window.open = () => null;
+  const all = [...document.querySelectorAll('button, input[type=button], [role=button], [onclick]')].filter(e => { const b = e.getBoundingClientRect(), st = getComputedStyle(e);
+    return b.width > 1 && b.height > 1 && st.visibility !== 'hidden' && !e.disabled && !e.closest('a[href]') && !(e.form && (e.type === 'submit' || e.type === 'reset')); });
+  const name = e => (e.innerText || e.value || e.getAttribute('aria-label') || e.title || e.id || e.tagName).trim().replace(/\\s+/g, ' ').slice(0, 30), key = e => name(e) + '|' + (e.getAttribute('onclick') || e.id || e.className);
+  const left = all.filter(e => !w.done.has(key(e))), e = left.find(x => !w.known.has(key(x))) || left[0];
+  for (const x of all) w.known.add(key(x));
+  if (!e) return null;
+  w.done.add(key(e)); const n = name(e); e.click(); return n;
+})()`;
+
+async function look({ file, url, press = false, keys = [], click = false, wait = 1.5, width = 960, height = 720, profileDir, fence = null }, signal) {
   const exe = browserPath();
   if (!exe) throw new Error('No Edge, Chrome or Brave was found to look at the page with.');
   const target = url || require('node:url').pathToFileURL(file).href;
@@ -124,14 +140,15 @@ async function look({ file, url, keys = [], click = false, wait = 1.5, width = 9
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const s = (m, p) => send(m, p, sessionId);
-    const errors = [], logs = [];
+    const errors = [], logs = []; let pressing = '', broke = '', tried = 0;
     let loaded = false;
     handlers.push(m => {
-      if (m.sessionId !== sessionId) return;
+      if (m.sessionId !== sessionId || (pressing && m.method !== 'Runtime.exceptionThrown' && m.method !== 'Fetch.requestPaused')) return;
       if (m.method === 'Runtime.exceptionThrown') {
         const d = m.params.exceptionDetails || {};
         const where = d.url ? ` (${path.basename(String(d.url).split('?')[0])}:${(d.lineNumber || 0) + 1})` : (d.lineNumber != null ? ` (line ${d.lineNumber + 1})` : '');
-        errors.push(`${(d.exception && (d.exception.description || d.exception.value)) || d.text || 'Error'}`.split('\n')[0] + where);
+        const e = `${(d.exception && (d.exception.description || d.exception.value)) || d.text || 'Error'}`.split('\n')[0] + where;
+        if (pressing) broke = broke || `pressing "${pressing}": ${e}`; else errors.push(e);
       } else if (m.method === 'Runtime.consoleAPICalled') {
         const text = (m.params.args || []).map(a => a.value !== undefined ? (typeof a.value === 'string' ? a.value : JSON.stringify(a.value)) : (a.description || a.type)).join(' ');
         (m.params.type === 'error' ? errors : logs).push(`${m.params.type === 'error' ? 'console.error: ' : ''}${text}`.slice(0, 300));
@@ -198,8 +215,18 @@ async function look({ file, url, keys = [], click = false, wait = 1.5, width = 9
     // Only when the page itself complained: is it the page, or has this browser no WebGL at all?
     const noWebgl = errors.some(e => /webgl/i.test(e)) && await s('Runtime.evaluate', { expression: "!document.createElement('canvas').getContext('webgl')", returnByValue: true }).then(r => r.result.value === true).catch(() => false);
     const shot = await s('Page.captureScreenshot', { format: 'png' });
+    if (press && !errors.length) {
+      pressing = 'a button';
+      for (; tried < PRESS_MAX && !broke; tried++) {
+        // Its name comes back after the error, so the error waits for it.
+        const n = await s('Runtime.evaluate', { returnByValue: true, timeout: 3000, expression: PRESS }).then(r => r.result.value, e => { if (/terminated/i.test(e.message)) broke = broke || 'pressing a button makes the page hang: it does not come back within 3 seconds'; return null; });
+        if (!n) break;
+        await sleep(120); if (broke) broke = broke.replace('"a button"', () => `"${n}"`);
+      }
+      if (broke) errors.push(broke);
+    }
     try { await send('Browser.close'); } catch {}
-    return { png: Buffer.from(shot.data, 'base64'), errors: [...new Set(errors)].slice(0, 20), logs: logs.slice(-20), title, pressed, unknown, loaded, clicked, missed, noWebgl };
+    return { png: Buffer.from(shot.data, 'base64'), errors: [...new Set(errors)].slice(0, 20), logs: logs.slice(-20), title, pressed, unknown, loaded, clicked, missed, noWebgl, tried };
   } finally {
     if (signal) signal.removeEventListener('abort', onAbort);
     kill();
@@ -227,14 +254,14 @@ async function lookTool(args, fullPath, signal, own = null) {
   if (!(own && own.url) && !/\.(html?|svg)$/i.test(String(args.file || ''))) return { ok: false, text: 'Error: look_at_page opens .html and .svg files only.', summary: 'not a page or drawing' };
   const profileDir = path.join(os.tmpdir(), `oakbloom-look-${process.pid}-${Date.now()}`);
   let r;
-  try { r = await look({ file: fullPath, ...(own || {}), keys: args.keys, click: args.click, wait: args.wait_seconds, profileDir }, signal); }
+  try { r = await look({ file: fullPath, ...(own || {}), keys: args.keys, click: args.click, wait: args.wait_seconds, press: !(own && own.url) && !clickSteps(args.click).length && !(args.keys || []).length, profileDir }, signal); }
   catch (e) { return { ok: false, text: `Could not look at the page: ${e.message}`, summary: 'could not look' }; }
   const lines = [`Opened ${args.file} in a hidden browser (960×720)${r.title ? `, title "${r.title}"` : ''}.${r.loaded ? '' : ' It did not finish loading within 10 seconds.'}`];
   const did = [r.clicked && !/^nothing/.test(r.clicked) ? `clicked ${r.clicked}` : '', r.pressed.length ? `pressed: ${r.pressed.join(', ')}` : ''].filter(Boolean);
   if (did.length) lines.push(`Then ${did.join(' and ')}.`);
   if (r.missed) lines.push(`Click: ${r.missed}.`);
   if (r.unknown.length) lines.push(`Unknown key names (not pressed): ${r.unknown.join(', ')}.`);
-  lines.push(r.errors.length ? `JavaScript errors and failed loads:\n- ${r.errors.join('\n- ')}` : 'JavaScript errors: none.');
+  lines.push(r.errors.length ? `JavaScript errors and failed loads:\n- ${r.errors.join('\n- ')}` : r.tried ? `JavaScript errors: none, also when ${r.tried === 1 ? 'its button was' : `${r.tried} of its buttons were`} pressed.` : 'JavaScript errors: none.');
   if (r.noWebgl) lines.push('This hidden browser has no 3D graphics (WebGL), so a 3D page cannot be checked here. That is not a fault in the page.');
   let empty = false; try { empty = !!own && !r.noWebgl && oneColour(r.png); } catch { /* it can't be told */ }
   if (empty) lines.push('The page shows nothing: every point of the screenshot has the same colour.');
