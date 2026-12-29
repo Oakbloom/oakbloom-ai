@@ -247,6 +247,7 @@ function wsPath(p) {
   const WS = its && !at ? `${HOME}/Projects/${its.folder}` : place();
   let rel = String(p || '').replace(/\\/g, '/').replace(/^(~|\/home\/oakbloom)\/Workspace(\/|$)/, '');
   for (const d of at ? [WS, WS.replace(HOME, '~')] : []) if (rel === d || rel.startsWith(d + '/')) rel = rel.slice(d.length + 1);
+  rel = rel.replace(/^(?:~\/)?(?:[^/]+\/){0,3}Oakbloom\/Workspace\/(?=.)/, '');     // 2.204: the folder as the user knows it
   if (!rel || rel.includes('\0')) throw new Error('A file path is needed.');
   const full = path.posix.normalize(path.posix.join(WS, rel));
   if (full !== WS && !full.startsWith(WS + '/')) throw new Error('Files must stay inside ~/Workspace.');
@@ -353,6 +354,10 @@ async function writeBytes(p, buf, signal) {
   if (r.code !== 0) throw new Error((r.err || r.out).trim().slice(0, 300) || 'write failed');
   return full.slice(place().length + 1);
 }
+// The bytes of a picture for a document (office.js).
+async function readBytes(p) {
+  try { return await require('node:fs').promises.readFile(windowsPathOf(p)); } catch (e) { throw new Error(e.code === 'ENOENT' ? `there is no picture ${p} in the workspace` : e.message); }
+}
 async function editFile({ path: p, old_text, new_text }, signal) {
   const edit = require('./edit');
   let full;
@@ -433,4 +438,4 @@ async function fileExists(p) {
   return r.code === 0 ? true : r.code === 1 ? false : null;
 }
 
-module.exports = { configure: podman.configure, ensureNode, writeBytes, listNames, fileExists, windowsPathOf, windowsState, virtualization, installWsl, wslInstalled, status, create, definitions, label, execute, openFolder, defaultLocation, wsPath, DISTRO, ROOT_SETUP };
+module.exports = { configure: podman.configure, ensureNode, writeBytes, readBytes, listNames, fileExists, windowsPathOf, windowsState, virtualization, installWsl, wslInstalled, status, create, definitions, label, execute, openFolder, defaultLocation, wsPath, DISTRO, ROOT_SETUP };

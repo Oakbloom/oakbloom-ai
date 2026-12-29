@@ -2,6 +2,7 @@
 // makePptx(markdown) turns Markdown into slides: "# Title" (or a line with ---) starts a slide; bullets, numbered
 // lists, text, tables, two columns (two ## headings on a slide) and "Notes:" for the speaker notes.
 'use strict';
+const { picsOn } = require('./markdown');
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const esc = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
@@ -36,7 +37,7 @@ function splitSlides(md) {
 }
 
 function parseSlide(lines) {
-  const s = { title: '', items: [], notes: [] };
+  const s = { title: '', items: [], notes: [], pics: [] };
   let inNotes = false; const pictures = [];             // ideas for pictures go to the speaker notes
   for (let i = 0; i < lines.length; i++) {
     const { l, code } = lines[i]; let m;
@@ -53,7 +54,7 @@ function parseSlide(lines) {
       if ((!s.title || GENERIC.test(s.title)) && !s.items.length) s.title = text; else if (!GENERIC.test(text)) s.items.push({ kind: 'head', text });
       continue;
     }
-    if (/^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(l)) continue;          // pictures are not supported
+    const own = picsOn(l); if (own) { s.pics.push(...own); continue; }
     if (l.includes('|') && lines[i + 1] && isTableRule(lines[i + 1].l)) {
       const rows = [cells(l)];
       for (i += 2; i < lines.length && lines[i].l.includes('|'); i++) rows.push(cells(lines[i].l));
@@ -170,20 +171,49 @@ function tableFrame(id, rows, ctx, y, sz, rowH) {
 
 // A title and at most a few short lines.
 const titleLike = s => s.items.length <= 4 && s.items.every(i => !i.level && i.kind !== 'table' && i.kind !== 'code' && plain(i.text).length < 160);
-// One slide of the text -> one or more finished slides: { layout, notes, shapes(ctx) }.
-// Layouts: 1 title slide, 2 title and text, 3 section, 4 two columns, 5 title only.
-function layoutSlide(s, first) {
-  // Numbered lists count on after a sub-item or a slide break.
+const titleOf = s => (ctx, part) => {
+  const len = plain(s.title).length;
+  return placeholder(2, 'Title', 'type="title"', `<a:p>${runs(s.title || ' ', ctx, { sz: len > 110 ? 22 : len > 45 ? 28 : undefined })}${part > 1 ? runs(`  (${part})`, null, { sz: 18, color: 'tx2' }) : ''}</a:p>`);
+};
+const bodyOf = (id, ph, items, sz, pos) => ctx => placeholder(id, 'Text', ph, items.map(it => paragraph(it, ctx, sz)).join(''), pos);
+
+// 2.204: pictures on a slide, whole and in the middle of their places: beside the text when it fits in half the slide, else on slides
+// after it, four on each. A small one grows to twice its size at most.
+function picsIn(list, x, y, w, h) {
+  const cols = list.length === 1 || (list.length === 2 && w < h * 1.3) ? 1 : 2, rows = Math.ceil(list.length / cols), gap = 0.2, cw = (w - gap * (cols - 1)) / cols, ch = (h - gap * (rows - 1)) / rows;
+  return ctx => list.map(({ pic: p, alt }, i) => {
+    const side = p.turn % 180, pw = side ? p.h : p.w, ph = side ? p.w : p.h, k = Math.min(cw / pw, ch / ph, 2 / 96), dw = p.w * k, dh = p.h * k;
+    const mx = x + (i % cols) * (cw + gap) + cw / 2, my = y + Math.floor(i / cols) * (ch + gap) + ch / 2, at = xfrm(mx - dw / 2, my - dh / 2, dw, dh);
+    return `<p:pic><p:nvPicPr><p:cNvPr id="${20 + i}" name="Picture ${i + 1}" descr="${esc(alt)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${ctx.picture(p)}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
+      `<p:spPr>${p.turn ? at.replace('<a:xfrm>', `<a:xfrm rot="${p.turn * 60000}">`) : at}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+  }).join('');
+}
+function withPictures(s, first, pics) {
+  const found = (s.pics || []).map(p => ({ ...p, pic: pics.get(p.src) })).filter(p => p.pic), area = BOTTOM - TOP, title = titleOf(s);
+  if (!found.length) return layoutSlide(s, first);
+  if (!first && s.items.length && found.length <= 2 && !s.items.some(i => i.kind === 'table')) {
+    const sz = SIZES.find(z => total(s.items, z, HALF) <= area * 72);
+    if (sz) { numbered(s); return [{ layout: 4, notes: s.notes, shapes: ctx => title(ctx) + bodyOf(3, 'sz="half" idx="1"', s.items, sz)(ctx) + picsIn(found, LEFT + HALF + 0.6, TOP, HALF, area)(ctx) }]; }
+  }
+  const out = s.items.length || first ? layoutSlide(s, first) : [], before = first ? 0 : out.length;
+  for (let i = 0; i < found.length; i += 4) { const part = before + i / 4 + 1, some = found.slice(i, i + 4); out.push({ layout: 5, shapes: ctx => title(ctx, part) + picsIn(some, LEFT, TOP, WIDE, area)(ctx) }); }
+  if (!out[0].notes) out[0].notes = s.notes;
+  return out;
+}
+
+// Numbered lists count on after a sub-item or a slide break.
+function numbered(s) {
   let count = 0;
   for (const it of s.items) {
     if (it.level) continue;
     if (it.kind === 'number') { count = it.n === 1 || !count ? it.n : count + 1; it.start = count; } else if (it.kind !== 'table') count = 0;
   }
-  const title = (ctx, part) => {
-    const len = plain(s.title).length;
-    return placeholder(2, 'Title', 'type="title"', `<a:p>${runs(s.title || ' ', ctx, { sz: len > 110 ? 22 : len > 45 ? 28 : undefined })}${part > 1 ? runs(`  (${part})`, null, { sz: 18, color: 'tx2' }) : ''}</a:p>`);
-  };
-  const body = (id, ph, items, sz, pos) => ctx => placeholder(id, 'Text', ph, items.map(it => paragraph(it, ctx, sz)).join(''), pos);
+}
+// One slide of the text -> one or more finished slides: { layout, notes, shapes(ctx) }.
+// Layouts: 1 title slide, 2 title and text, 3 section, 4 two columns, 5 title only.
+function layoutSlide(s, first) {
+  numbered(s);
+  const title = titleOf(s), body = bodyOf;
   const texts = s.items.filter(i => i.kind !== 'table');
   // The first slide (titleLike), and a slide with only a title: the coloured layouts.
   if ((first && titleLike(s)) || !s.items.length) {
@@ -258,22 +288,23 @@ const NOTES_MASTER = XML + `<p:notesMaster ${NS}><p:cSld>${BG}<p:spTree>${EMPTY}
 const rels = list => XML + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map(([id, type, target, ext]) => `<Relationship Id="${id}" Type="${type.startsWith('http') ? type : `${REL}/${type}`}" Target="${esc(target)}"${ext ? ' TargetMode="External"' : ''}/>`).join('')}</Relationships>`;
 
 // zip: the packer in office.js. Returns { buffer, slides }.
-function makePptx(markdown, { title = '', zip } = {}) {
+function makePptx(markdown, { title = '', zip, pics = new Map() } = {}) {
   let blocks = splitSlides(markdown).map(parseSlide);
   // "# Name of the talk" alone, and then the real title slide.
-  if (blocks.length > 2 && !blocks[0].items.length && titleLike(blocks[1]) && blocks[1].items.length && blocks[1].items.every(i => i.kind === 'text')) blocks.shift();
+  if (blocks.length > 2 && !blocks[0].items.length && !blocks[0].pics.length && titleLike(blocks[1]) && blocks[1].items.length && blocks[1].items.every(i => i.kind === 'text')) blocks.shift();
   // A separate title becomes a title slide only when the slides do not start with one (a model that was asked for
   // six slides and got seven made the whole file again).
-  if (title && !(blocks[0] && (titleLike(blocks[0]) || plain(blocks[0].title).toLowerCase().includes(String(title).toLowerCase().trim())))) blocks = [{ title: String(title), items: [], notes: [] }, ...blocks];
+  if (title && !(blocks[0] && (titleLike(blocks[0]) || plain(blocks[0].title).toLowerCase().includes(String(title).toLowerCase().trim())))) blocks = [{ title: String(title), items: [], notes: [], pics: [] }, ...blocks];
   // Notes after a last --- belong to the slide before.
-  blocks = blocks.filter((b, i) => { if (i && !b.title && !b.items.length && b.notes.length) { blocks[i - 1].notes.push(...b.notes); return false; } return true; });
+  blocks = blocks.filter((b, i) => { if (i && !b.title && !b.items.length && !b.pics.length && b.notes.length) { blocks[i - 1].notes.push(...b.notes); return false; } return true; });
   if (!blocks.length) throw new Error('give the slides in "markdown": "# Title" starts each slide');
-  const slides = blocks.flatMap((s, i) => layoutSlide(s, i === 0 && blocks.length > 1));
+  const slides = blocks.flatMap((s, i) => withPictures(s, i === 0 && blocks.length > 1, pics)), media = [];
   if (slides.length > MAX_SLIDES) throw new Error(`that makes ${slides.length} slides (max ${MAX_SLIDES}); make it shorter`);
   const files = [], notes = [];
   slides.forEach((s, i) => {
     const n = i + 1, r = [['rId1', 'slideLayout', `../slideLayouts/slideLayout${s.layout}.xml`]], text = (s.notes || []).filter(l => l.trim());
-    const shapes = s.shapes({ link(url) { const id = `rLink${r.length}`; r.push([id, 'hyperlink', url, true]); return id; } });
+    const imageOf = p => { if (!media.includes(p)) media.push(p); const id = `rPic${media.indexOf(p) + 1}`; if (!r.some(x => x[0] === id)) r.push([id, 'image', `../media/picture${media.indexOf(p) + 1}.${p.type}`]); return id; };
+    const shapes = s.shapes({ picture: imageOf, link(url) { const id = `rLink${r.length}`; r.push([id, 'hyperlink', url, true]); return id; } });
     const num = s.layout === 1 ? '' : placeholder(12, 'Slide number', NUMBER_PH, slideNo(n));
     if (text.length) {
       notes.push(n); r.push(['rNotes', 'notesSlide', `../notesSlides/notesSlide${n}.xml`]);
@@ -287,6 +318,7 @@ function makePptx(markdown, { title = '', zip } = {}) {
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z'), has = notes.length > 0;
   const buffer = zip([
     ['[Content_Types].xml', XML + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+      (media.length ? '<Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/>' : '') +
       type('ppt/presentation', P + 'presentation.main') + type('ppt/slideMasters/slideMaster1', P + 'slideMaster') + LAYOUTS.map((_, i) => type(`ppt/slideLayouts/slideLayout${i + 1}`, P + 'slideLayout')).join('') +
       slides.map((_, i) => type(`ppt/slides/slide${i + 1}`, P + 'slide')).join('') + notes.map(n => type(`ppt/notesSlides/notesSlide${n}`, P + 'notesSlide')).join('') + type('ppt/theme/theme1', 'officedocument.theme') +
       (has ? type('ppt/notesMasters/notesMaster1', P + 'notesMaster') + type('ppt/theme/theme2', 'officedocument.theme') : '') + type('docProps/core', 'package.core-properties') + type('docProps/app', 'officedocument.extended-properties') + '</Types>'],
@@ -301,7 +333,7 @@ function makePptx(markdown, { title = '', zip } = {}) {
     ['ppt/slideMasters/_rels/slideMaster1.xml.rels', rels([...LAYOUTS.map((_, i) => [`rId${i + 1}`, 'slideLayout', `../slideLayouts/slideLayout${i + 1}.xml`]), ['rId9', 'theme', '../theme/theme1.xml']])],
     ...LAYOUTS.flatMap((l, i) => [[`ppt/slideLayouts/slideLayout${i + 1}.xml`, l], [`ppt/slideLayouts/_rels/slideLayout${i + 1}.xml.rels`, rels([['rId1', 'slideMaster', '../slideMasters/slideMaster1.xml']])]]),
     ...(has ? [['ppt/notesMasters/notesMaster1.xml', NOTES_MASTER], ['ppt/notesMasters/_rels/notesMaster1.xml.rels', rels([['rId1', 'theme', '../theme/theme2.xml']])], ['ppt/theme/theme2.xml', theme('Notes')]] : []),
-    ...files,
+    ...files, ...media.map((p, i) => [`ppt/media/picture${i + 1}.${p.type}`, p.data]),
   ]);
   return { buffer, slides: slides.length };
 }

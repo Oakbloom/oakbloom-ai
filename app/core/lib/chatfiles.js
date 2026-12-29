@@ -15,7 +15,7 @@ const dirs = require('./projectdirs');
 
 const WRITES = new Set(['write_file', 'create_document']);          // refused on a file from outside the chat (lib/agent.js)
 const WS_TOOLS = new Set([...WRITES, 'edit_file', 'read_file', 'list_files', 'run_python', 'run_javascript', 'run_command', 'look_at_page']);
-const MEDIA = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpg|webp|gif|mp4|wav)/g;
+const MEDIA = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpg|webp|gif|mp4|wav|mp3)/g;
 const time = at => Date.parse(String(at).replace(' ', 'T') + 'Z');     // SQLite's datetime('now'): UTC, whole seconds
 const norm = p => String(p || '').trim().replace(/\\/g, '/').replace(/^~\/Workspace\/|^\/?workspace\//i, '').replace(/^(\.\/)+/, '');
 const slashes = s => s.replace(/\\+/g, '/');                              // Windows writes game\index.html (twice the \ in JSON), our names have /
@@ -43,9 +43,9 @@ function filesOf({ chats, others, workspace, projects = null, parts, made, copyO
     const seen = new Set();                      // names in Workspace this chat has touched
     let before = 0, asked = 0;
     for (const r of rows) {
-      const d = r.data || {}, at = time(r.at), span = [before || at, at + 1500];   // the message before this one was written when the step began
+      const d = r.data || {}, at = time(r.at), span = [(before || at) - 20, at + 1500];   // the message before this one was written when the step began; the system's time on a file can lag some milliseconds behind the clock
       if (r.role === 'user') { asked = at; for (const m of (String(r.content) + strings(d).join('\n')).matchAll(/3D\/CAD file from the user, saved by Oakbloom at: ([^\]\n]+)\]/g)) attached.add(path.resolve(m[1])); }
-      if (r.role === 'user' && original) for (const f of d.files || []) if (f.at && f.orig) {
+      if (r.role === 'user' && original) for (const f of [...(d.files || []), ...(Array.isArray(d.images) ? d.images : [])]) if (f.at && f.orig) {
         const root = f.folder ? projects && path.resolve(projects, f.folder) : path.resolve(workspace), full = root && path.resolve(root, f.at);
         if (full && fileIn(root, full) && sameBytes(full, original(f.orig))) found.set(full, `${f.folder ? f.folder + '/' : ''}attached/${path.basename(full)}`);
       }

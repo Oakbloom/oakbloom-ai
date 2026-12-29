@@ -37,7 +37,7 @@ async function searchFiles({ query, folder, mayRead, signal }) {
       if (files >= MAX_FILES || Date.now() - began > MAX_MS) { cut = true; return; }
       if (SKIP.test(e.name)) { if (e.isFile()) left++; continue; }
       const f = path.join(dir, e.name), s = shown ? `${shown}/${e.name}` : e.name;
-      if (e.isDirectory()) { await walk(f, s, depth + 1); continue; }
+      if (e.isDirectory()) { const l = e.name.toLowerCase(); if (glob ? glob.test(e.name) : words.every(w => l.includes(w))) names.push(`${s}/`); await walk(f, s, depth + 1); continue; }   // 2.204: a folder of that name
       if (!e.isFile()) continue;                                  // links are not followed
       files++;
       const n = e.name.toLowerCase();

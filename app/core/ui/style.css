@@ -197,7 +197,8 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; border: 1px solid var(--
 .card h4 { margin: 18px 0 4px; font-size: 14px; }
 .card p { margin: 0 0 10px; line-height: 1.5; font-size: 14px; }
 .quiet { color: var(--quiet); } .small { font-size: 12.5px; }
-.kv { display: grid; grid-template-columns: 130px 1fr; gap: 5px 14px; font-size: 14px; }
+.kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 5px 14px; font-size: 14px; overflow-wrap: anywhere; }   /* 2.204: a long folder path breaks instead of standing outside */
+@media (max-width: 480px) { .kv { grid-template-columns: 96px minmax(0, 1fr); } }
 .kv .k { color: var(--quiet); } .kv .good { color: var(--accent); } .kv .bad { color: var(--bad); } .kv .warn { color: var(--warn); }
 .actions-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
 .actions-row:empty { display: none; }
@@ -706,6 +707,8 @@ ul.approve-list { padding: 0 0 0 16px; color: var(--ink); line-height: 1.5; }
 .conn-prog { display: flex; gap: 8px; align-items: center; } .conn-prog .pd-input { flex: 1; min-width: 0; } .conn-prog .btn-quiet { white-space: nowrap; }
 .conn-field select.pd-input { max-width: none; }
 .conn-row { flex-wrap: wrap; }
+.conn-row .folder-info { flex: 1 1 180px; } .conn-row .folder-name { overflow-wrap: anywhere; }   /* 2.204: with little room its buttons go to the next line */
+.conn-row .conn-ask { flex: none; max-width: 100%; }
 .conn-row .conn-ask { font: inherit; font-size: 12.5px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
 .conn-row .conn-on { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--quiet); }
 .conn-row .conn-on input { accent-color: var(--accent); }
@@ -723,6 +726,7 @@ ul.approve-list { padding: 0 0 0 16px; color: var(--ink); line-height: 1.5; }
 .tool-row .tool-home { margin-left: 6px; font-weight: normal; }
 .tool-row .tool-act { display: flex; align-items: center; gap: 8px; flex-shrink: 0; align-self: center; }
 .tool-row .inline-job { min-width: 180px; }
+@media (max-width: 560px) { .tool-row { flex-wrap: wrap; } .tool-row .folder-info { flex: 1 1 200px; } .tool-row .tool-act { margin-left: auto; flex-wrap: wrap; } }   /* 2.204: what stands on the right goes to the next line instead of squeezing the text */
 .suggest-card .approve-what { color: var(--ink); }
 .suggest-card .suggest-why, .suggest-card .suggest-meta { margin: 4px 0 0 24px; }
 .tool-row .tool-next { color: var(--accent); margin-top: 2px; }
@@ -736,7 +740,7 @@ ul.approve-list { padding: 0 0 0 16px; color: var(--ink); line-height: 1.5; }
 .att-note { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; color: var(--quiet); }
 .att-note .link-btn { font-size: 13px; color: var(--accent); padding: 2px 4px; }
 /* 2.44: Setup → About (licence and the optional tip link) */
-.about-kv a { color: var(--accent); text-decoration: none; } .about-kv a:hover { text-decoration: underline; }
+.about-kv a, .pick a { color: var(--accent); text-decoration: none; } .about-kv a:hover, .pick a:hover { text-decoration: underline; }
 .card p.about-tip { margin-top: 14px; }
 a.btn-quiet.about-support { text-decoration: none; display: inline-block; }
 /* 2.44: a tool's hidden page, live in the side panel */

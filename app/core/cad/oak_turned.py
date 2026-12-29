@@ -1009,6 +1009,7 @@ def build(scan, step, stl, frame=None, log=lambda s: None, design=None):
         left.append('no feature list: the hole across the axis is not in it yet')
     if not np.allclose(Dturn, np.eye(3), atol=1e-12):
         info['file_turn'] = Dturn.tolist()
+        info['file_shift'] = L.mid_shift(world, Dturn).tolist()
     info['seconds'] = round(time.time() - t0, 1)
     log(f"turned: {info['faces']} faces, volume {info['volume']:.0f}, {100 * near:.1f} % of the scan within 0.3 mm, {info['seconds']} s")
     return info

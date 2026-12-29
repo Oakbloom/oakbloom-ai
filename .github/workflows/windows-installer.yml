@@ -24,6 +24,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !startsWith(github.event.release.tag_name || '', 'music-program-') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

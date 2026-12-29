@@ -249,6 +249,7 @@ function find(file) {
   if (T.length / 9 < 4) throw new Error('the mesh has too few triangles');
   // A part that lies turned in its file is measured along its own axes, as view_part draws it.
   const own = T.length / 9 > 20 ? p3.partAxes(T) : null, turned = p3.turnOf(own, T);
+  const inFile = p3.boxOf(T).size;                                   // 2.204: the size as the file has it, said first (the model gave the turned size as the file's)
   if (turned > 0) T = p3.toFrame(T, own);
   const m = build(T);
   // A rough scan (2.45, seen on the test PC: ±0.2-0.5 mm) gets wider limits and smoothed normals.
@@ -316,7 +317,7 @@ function find(file) {
   // ---------- words ----------
   const L = [];
   const b = m.box;
-  L.push(`Features of ${path.basename(file)} (${(m.n).toLocaleString('en-GB')} triangles; size ${b.size.map(fmt).join(' x ')} mm, from ${pt(b.min)} to ${pt(b.max)}).`);
+  L.push(`Features of ${path.basename(file)} (${(m.n).toLocaleString('en-GB')} triangles; ${turned > 0 ? `size as it lies in the file ${inFile.map(fmt).join(' x ')} mm; along the part's own axes ${b.size.map(fmt).join(' x ')} mm` : `size ${b.size.map(fmt).join(' x ')} mm`}, from ${pt(b.min)} to ${pt(b.max)}).`);
   if (m.noise > 0.03) L.push(`The scan is rough (about ±${fmt(m.noise)} mm), so sizes here are good to about ${fmt(Math.max(0.1, 2 * m.noise))} mm.`);
   if (turned > 0) L.push(`The part lies turned about ${Math.round(turned)}° in its file, so everything below is in the part's own axes (largest spread along x, thinnest along z, centred on the part), as view_part draws it. Build it in these axes: compare_to_scan lines the model up with the scan by itself.`);
   for (const o of outlines) {
@@ -324,7 +325,7 @@ function find(file) {
       (o.teeth >= 6 ? ` For a spur gear: module about ${fmt(2 * o.tip / (o.teeth + 2))} (tip diameter / (teeth + 2)).` : ''));
   }
   if (patterns.length) for (const p of patterns) {
-    L.push(`HOLE CIRCLE: ${p.count} holes Ø${fmt(p.d)} on a circle Ø${fmt(p.pcd)} around ${pt(p.centre)}, axis ${dirName(p.axis)}, ${fmt(360 / p.count)}° apart if spaced evenly; hole centres ${p.members.map(g => pt(g.centre)).join(', ')}.`);
+    L.push(`HOLE CIRCLE: ${p.count} holes, each hole Ø${fmt(p.d)}, their centres on a circle of Ø${fmt(p.pcd)} around ${pt(p.centre)}, axis ${dirName(p.axis)}, ${fmt(360 / p.count)}° apart if spaced evenly; hole centres ${p.members.map(g => pt(g.centre)).join(', ')}.`);
   }
   const rest = rounds.filter(r => !used.has(r));
   if (rounds.length) {

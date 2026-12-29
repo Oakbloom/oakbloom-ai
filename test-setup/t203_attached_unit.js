@@ -29,15 +29,24 @@ const A = L('attached'), root = path.join(T, 'Workspace'); fs.mkdirSync(root); A
   // a deleted chat takes along the copy that is still as it was, not the changed one
   const gone = L('chatfiles').filesOf({ chats: [rows], others: () => [], workspace: root, projects: path.join(T, 'Projects'), parts: T, made: { pathOf: () => null }, copyOf: () => null, original: A.bin });
   assert.deepStrictEqual(gone, [path.join(root, 'attached', 'hours.xlsx')]);
+  // 2.204: a picture sent in the message is a file too, for the steps and for a document; two of them have a name each, and it goes with the chat
+  { const jpg = Buffer.from([255, 216, 255, 1]), png = Buffer.from([137, 80, 78, 71]), read = id => ({ 'a.jpg': jpg, 'b.jpg': png })[id] || null;
+    const pics = A.stampPictures([{ id: 'a.jpg' }, { id: 'b.jpg' }, { id: 'gone.jpg' }], read, { chat: 'c5', root });
+    assert.deepStrictEqual(pics.map(p => p.at), ['attached/picture.jpg', 'attached/picture (2).jpg', undefined]); assert.deepStrictEqual(A.stampPictures(pics.slice(0, 1), () => { throw new Error('not again'); }, { chat: 'c5', root }), pics.slice(0, 1));
+    const row = [{ role: 'user', content: 'Put these in a PDF', data: { images: pics } }], w = A.into({ ...base, readBytes: async p => fs.readFileSync(path.join(root, p)) }, { files: () => A.filesIn(row), write });
+    assert((await w.readBytes('attached/picture (2).jpg')).equals(png), 'there for a document without another step first');
+    const said = L('agent').toModelMessages(row, () => 'data:image/jpeg;base64,xx')[0].content.map(p => p.text || '').join(''); assert.strictEqual(said, 'Put these in a PDF\n\n[Saved as attached/picture.jpg, attached/picture (2).jpg]');
+    assert.deepStrictEqual(L('chatfiles').filesOf({ chats: [row], others: () => [], workspace: root, projects: path.join(T, 'Projects'), parts: T, made: { pathOf: () => null }, copyOf: () => null, original: A.bin }).sort(), ['picture (2).jpg', 'picture.jpg'].map(n => path.join(root, 'attached', n))); }
   // kept as long as a message names it
   const bins = () => fs.readdirSync(path.join(T, 'data', 'attached')).filter(n => n.endsWith('.bin')).length, n = bins();
   assert.strictEqual(A.sweep(new Set(), 1e9), 0); assert.strictEqual(A.sweep(new Set([h.orig, s.orig]), -1), n - 2); assert.strictEqual(bins(), 2);
   const DB = path.join(T, 'db'); fs.mkdirSync(DB);
   fs.rmSync(T, { recursive: true, force: true }); console.log('T203 ATTACHED FILES PASSED');
 })().catch(e => { console.error(e); process.exit(1); });
-{ const src = require('node:fs').readFileSync(__dirname + '/../app/core/lib/agent.js', 'utf8'), fn = new Function(src.slice(src.indexOf('function withFiles('), src.indexOf('const IMAGE_CHARS')) + '; return withFiles;')();
+{ const src = require('node:fs').readFileSync(__dirname + '/../app/core/lib/agent.js', 'utf8'), fn = new Function('require', src.slice(src.indexOf('function withFiles('), src.indexOf('const IMAGE_CHARS')) + '; return withFiles;')(n => require('../app/core/lib/' + n));
   const f = (name, at) => ({ name, text: 'T', ...(at ? { at } : {}) });
   assert.strictEqual(fn('q', [f('a.xlsx')]), '<file name="a.xlsx">\nT\n</file>\n\nq', 'older messages read as they did');
+  assert(/310,50 in line 3, which is 310\.50.*\)\n\nq$/.test(fn('q', [{ name: 's.csv', text: 'M,A\nJan,1250.00\nMar,"310,50"\n' }])));
   assert.strictEqual(fn('q', [f('a.csv', 'attached/a.csv')]), '<file name="a.csv" saved_at="attached/a.csv">\nT\n</file>\n\nq');
   assert(/<\/file>\n\n\(To change this file, change the saved one with run_python and openpyxl .*\)\n\nq$/.test(fn('q', [f('a.XLSX', 'attached/a.XLSX')])));
   assert(/such a file.*openpyxl, python-docx/.test(fn('q', [f('a.xlsx', 'x'), f('b.docx', 'y')]))); }

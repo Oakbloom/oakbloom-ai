@@ -65,4 +65,12 @@ function make({ file, home }) {
     },
   };
 }
-module.exports = { make, clean, here, inside, mark, split, marked };
+// 2.204: a model that was told where its files are saved gives that whole path as a relative one, and the file landed in
+// Workspace/Documents/Oakbloom/Workspace. root: the folder it works in; the part of rel that is root itself is left out.
+function ownPath(rel, root) {
+  if (!root || !rel) return rel;
+  const parts = String(root).split(/[\\/]/).filter(Boolean), r = rel.replace(/\\/g, '/').replace(/^~\//, '').replace(/^\//, '');
+  for (let k = parts.length; k >= 2; k--) { const tail = parts.slice(-k).join('/') + '/'; if (r.length > tail.length && r.toLowerCase().startsWith(tail.toLowerCase())) return r.slice(tail.length); }
+  return rel;
+}
+module.exports = { ownPath, make, clean, here, inside, mark, split, marked };

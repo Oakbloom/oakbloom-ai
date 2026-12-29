@@ -269,6 +269,12 @@ function killStray() {
   return platform.killKept(state.pidFile, path.basename(state.exe));
 }
 
+// 2.204: loading a model uses the files that are there and never fetches a newer version by itself (lib/hubcache.js).
+const tidyModels = () => { if (!EXTERNAL && !modelsAway()) require('./hubcache').usable(chatModels, t => console.log(t)); };
+function noSurprises() {
+  try { require('./setup').ensureGlobal({ offline: 1 }, state.presets); } catch (e) { console.log(`[engine] models.ini: ${e.message}`); }
+}
+
 async function start(onStatus = () => {}) {
   state.wanted = true;
   if (state.starting) return state.starting;
@@ -291,7 +297,8 @@ async function start(onStatus = () => {}) {
       '--sleep-idle-seconds', '300', '--models-max', '1', '--models-memory-margin', '1024', '--models-preset', state.presets];
     const env = await freshEnv();
     if (!state.wanted) return { ok: false, error: 'The engine was stopped.' };   // 2.180.1: while it was getting ready
-    if (!modelsAway()) fs.mkdirSync(chatModels, { recursive: true });
+    if (!modelsAway()) { fs.mkdirSync(chatModels, { recursive: true }); tidyModels(); }
+    noSurprises();
     env.HF_HUB_CACHE = chatModels;                                   // by default the same model folder the Llama app uses
     if (state.key) env.LLAMA_API_KEY = state.key;                    // 2.66: see useKey (the model processes inherit it)
     fs.mkdirSync(state.logDir, { recursive: true });
@@ -363,7 +370,7 @@ function startVoice() {
     if (!v.ok) return { ok: false, error: 'The engine is not installed.' };
     voice.pidFile = path.join(path.dirname(state.pidFile), 'voice.pid');
     await platform.killKept(voice.pidFile, path.basename(state.exe));
-    const args = ['serve', '-hf', VOICE_MODEL, '--host', '127.0.0.1', '--port', String(VOICE_PORT),
+    const args = ['serve', '-hf', VOICE_MODEL, '--offline', '--host', '127.0.0.1', '--port', String(VOICE_PORT),
       '--n-gpu-layers', '0', '--device', 'none', '--ctx-size', '4096'];
     const env = await freshEnv();
     env.HF_HUB_CACHE = chatModels;
@@ -479,4 +486,4 @@ async function status() {
     backend: backend(), cuda: cudaInstalled() };
 }
 
-module.exports = { PINNED, TESTED, supports, VOICE_MODEL, VOICE_URL, startVoice, stopVoice, voiceUp, alsoStop, EXTERNAL, backend, cudaInstalled, configure, start, stop, restart, install, status, verify, isUp, URL: URL_, PORT, setModels, get HF_CACHE() { return chatModels; }, state };
+module.exports = { tidyModels, PINNED, TESTED, supports, VOICE_MODEL, VOICE_URL, startVoice, stopVoice, voiceUp, alsoStop, EXTERNAL, backend, cudaInstalled, configure, start, stop, restart, install, status, verify, isUp, URL: URL_, PORT, setModels, get HF_CACHE() { return chatModels; }, state };

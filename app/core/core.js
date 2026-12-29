@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.203.0';
+const VERSION = '2.204.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -518,6 +518,7 @@ async function llamaModels() {
   catch (e) { return { ok: false, error: String(e && e.message || e), models: [] }; }
 }
 
+let memFullSaid = 0;   // when the user was last told that the memory is almost full
 function makeTitle(text) {
   let t = String(text).replace(/\s+/g, ' ').trim();
   if (t.length > 48) t = t.slice(0, 47).replace(/\s+\S*$/, '') + '…';
@@ -548,7 +549,7 @@ function modelFile(id) {
   const m = /^([\w.\-]+)\/([\w.\-]+)(?::([\w.\-]+))?$/.exec(id);
   if (!m) return null;
   try {
-    const dir = path.join(engine.HF_CACHE, `models--${m[1]}--${m[2]}`, 'snapshots');
+    const repo = path.join(engine.HF_CACHE, `models--${m[1]}--${m[2]}`), dir = require('./lib/hubcache').current(repo) || path.join(repo, 'snapshots');   // 2.204: the version in use
     const q = m[3] ? new RegExp(`(^|[-_./])${m[3].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9_])`, 'i') : null;
     const files = fs.readdirSync(dir, { recursive: true }).map(String)
       .filter(f => /\.gguf$/i.test(f) && !/mmproj/i.test(f) && !setup.isSidecar(f) && (!q || q.test(f)) && !/-0000[2-9]-of-|-000[1-9]\d-of-/i.test(f))
@@ -567,7 +568,7 @@ function arcFiles(id) {
   return { model, mmproj };
 }
 const arc = require('./lib/arcangel').make({ root: ROOT, logDir: path.join(ROOT, 'logs'), base: LLAMA, files: arcFiles, on: () => readSettings().arcangel === true, hw: () => hwKnown, log: t => console.log(t),
-  taken: () => pictures.isBusy() || speech.onCard() });
+  taken: () => pictures.isBusy() || speech.onCard() || music.isBusy() });
 arc.install();
 engine.alsoStop(() => arc.stop());
 // 2.171: a newer ArcAngel than the one on this computer is built in the background, with the old one in use meanwhile.
@@ -682,6 +683,9 @@ async function hasNaturalVoice(models) {
 const speech = require('./lib/speech').makeSpeech({ models: () => modelPlaces().speech, root: ROOT, dataDir: DATA, log: t => console.log(t), freeChatModel, natural: naturalVoice,
   hasCard: async () => { const g = (await setup.hardware()).gpu; return !!g && g.vram > 4e9; },
   run: process.env.OAK_SPEECH_ENGINE ? JSON.parse(process.env.OAK_SPEECH_ENGINE) : null });     // tests use a fake one
+// Songs and music (ACE-Step 1.5, MiniMax Music 3).
+const music = require('./lib/music').makeMusic({ models: () => modelPlaces().music, root: ROOT, log: t => console.log(t), freeChatModel,
+  run: process.env.OAK_MUSIC_ENGINE ? JSON.parse(process.env.OAK_MUSIC_ENGINE) : null });     // tests use a fake one
 // The newest video made in a chat, for a voice over it (not one that already has one).
 function newestClip(chatId) {
   const r = store.messages(chatId).filter(r => r.role === 'tool' && r.data && r.data.name === 'make_video' && r.data.images && r.data.images.length).pop();
@@ -962,7 +966,8 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const catalogOf = c => { const id = toolOf(c); return (id && regCatalog().find(x => x.id === id)) || null; };
     // 2.100: said before the model starts when the memory is already full (it would crawl, then stop as "silent").
     const memFull = require('./lib/llama').memoryFull();
-    if (memFull) emit({ type: 'status', text: `The computer's memory is almost full (${memFull}). Close other programs, or this answer will be very slow…` });
+    // 2.204: once in half an hour: the model itself fills most of a 32 GB laptop, and every answer there began with this line though none was slow.
+    if (memFull && Date.now() - memFullSaid > 30 * 60000) { memFullSaid = Date.now(); emit({ type: 'status', text: `The computer's memory is almost full (${memFull}). If answers are slow, close other programs…` }); }
     const hasPart = cadChat(chatId);
     // 2.182: what the user wrote and which programs they were already offered here (lib/programs.js).
     const aboutPrograms = () => { const all = store.messages(chatId), mine = all.filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || ''));
@@ -1007,6 +1012,8 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const aboutSpeech = { clip: () => newestClip(chatId), used: store.messages(chatId).some(m => m.role === 'tool' && m.data && m.data.name === 'make_speech'),
       said: store.messages(chatId).filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || '')).join('\n') };
     aboutSpeech.hasNatural = speech.wanted(aboutSpeech) && await hasNaturalVoice();
+    // The music tool, the same way.
+    const aboutMusic = { said: aboutSpeech.said, used: store.messages(chatId).some(m => m.role === 'tool' && m.data && m.data.name === 'make_music') };
     // 2.130: the video tool, the same way.
     const aboutVideo = require('./lib/pictures').wantsVideo({ said: aboutSpeech.said, used: !!newestClip(chatId),
       offered: store.messages(chatId).filter(m => m.role === 'assistant').map(m => String(m.content || '')).join('\n') });
@@ -1023,7 +1030,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const asked = conns && conns.askedFor ? conns.askedFor() : [];
     const ownOut = asked.length > 0 && !asked.some(n => /cadquery/i.test(n));
     const suggest = here ? null : suggestTools(aboutPrograms);
-    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, partsList: partsNow, missing: here ? null : (a, out) => programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()),
+    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
       ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.cadCard(await programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() })), atWork: () => programs.note(aboutPrograms()), copying: a => programs.copying(a, aboutPrograms()) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
@@ -1224,6 +1231,7 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
   // 2.203: the files themselves get a place in the chat's folder, for the steps that work there (lib/attached.js).
   const place = list => { const f = folderOf(chatId), full = (store.getChat(chatId) || {}).place === 'computer'; return attached.stamp(list, { chat: chatId, folder: f || '', full, root: f ? projectDirs.full(f) : HOME.workspace }); };
   if ((mode !== 'edit' || body.files) && body.talk !== true) files = place(files);
+  if (mode !== 'edit' && body.talk !== true && saved.length) { const f = folderOf(chatId); saved = attached.stampPictures(saved, id => (images.read(id) || {}).buf, { chat: chatId, folder: f || '', full: (store.getChat(chatId) || {}).place === 'computer', root: f ? projectDirs.full(f) : HOME.workspace }); }
   // 2.24.1: very long pasted text and text files go on the side (searched by the model), sized by the model's context.
   const sentText = content;
   const pasteLimit = Math.min(40000, Math.floor(ctx.historyChars(model, 24000, agent.CONTEXT_CHARS) * 0.45));
@@ -1260,6 +1268,8 @@ const upgrade = require('./lib/upgrade').make({ setup, dataDir: DATA, log: t => 
 // The models on this computer, also when the engine is not running: every id Oakbloom knows of that has files.
 const modelsOnDisk = () => [...new Set([...Object.keys(setup.iniSections(setup.readIni())), ...setup.MODELS.flatMap(m => [m.id, m.uncensored.id]), ...setup.ALTS.flatMap(a => [a.id, ...(a.uncensored ? [a.uncensored.id] : [])]), ...installed.load().models, readSettings().model])].filter(id => id && id !== '*' && modelBytes(id) > 0);
 const llamaUp = async () => (await llamaModels()).ok;
+// 2.204: a download that was stopped must not hide the version that is already whole (lib/hubcache.js).
+const downloadModel = (...a) => setup.downloadModel(LLAMA, ...a).catch(e => { engine.tidyModels(); throw e; });
 // Settings for all models that depend on what this engine knows (2.28): written into [*] before the engine
 // starts, never over a value the user set. Also takes out the old Qwen4-only memory rule once, so the engine
 // sizes that model itself like any other (only when the engine can do that: it knows --fit-ctx).
@@ -1544,7 +1554,7 @@ async function setupRoute(req, res, p, M) {
           send({ type: 'status', text: 'Downloading the model…' });
           let last = 0;
           installed.recordModel(id);                      // downloaded by Oakbloom (a model already there is never downloaded)
-          await setup.downloadModel(LLAMA, id, signal, pr => {
+          await downloadModel(id, signal, pr => {
             if (Date.now() - last < 500) return; last = Date.now();
             send({ type: 'progress', done: pr.done, total: pr.total, text: 'Downloading the model…' });
           }, undefined, tier.sidecars);
@@ -1680,7 +1690,7 @@ async function api(req, res, url) {
 
   // 2.163: nothing comes or goes in the model folder while it is moved, and nothing is downloaded to a disk that is away.
   if (M === 'POST' && modelMove && MODEL_JOBS.test(p)) return sendJson(res, 409, { error: 'Oakbloom is moving its models to another folder. Try again when that is done.' });
-  if (M === 'POST' && modelsAway() && /^\/api\/(setup\/model|(pictures|speech|voice|listen)\/install)$/.test(p)) return sendJson(res, 409, { error: awayText() });
+  if (M === 'POST' && modelsAway() && /^\/api\/(setup\/model|(pictures|speech|music|voice|listen)\/install)$/.test(p)) return sendJson(res, 409, { error: awayText() });
   if (M === 'GET' && p === '/api/status') {
     const [sac, models] = await Promise.all([smartAppControl(), llamaModels()]);
     return sendJson(res, 200, {
@@ -1990,7 +2000,7 @@ async function api(req, res, url) {
         send({ type: 'status', text: 'Downloading the natural voice…' });
         let last = 0;
         installed.recordModel(engine.VOICE_MODEL);
-        await setup.downloadModel(LLAMA, engine.VOICE_MODEL, signal, pr => {
+        await downloadModel(engine.VOICE_MODEL, signal, pr => {
           if (Date.now() - last < 500) return; last = Date.now();
           send({ type: 'progress', done: pr.done, total: pr.total, text: 'Downloading the natural voice…' });
         });
@@ -2027,6 +2037,14 @@ async function api(req, res, url) {
       else return sendJson(res, 404, { error: 'not found' });
     } catch (e) { return sendJson(res, 409, { error: e.message }); }
     return sendJson(res, 200, speech.status());
+  }
+  // ---------- music ----------
+  if (M === 'GET' && p === '/api/music') return sendJson(res, 200, { ...music.status(), smartAppControl: await smartAppControl() });
+  if (M === 'POST' && /^\/api\/music\/(install|use|remove)$/.test(p)) {
+    let id; try { id = String((await readJson(req)).id || ''); } catch { return sendJson(res, 400, { error: 'bad request' }); }
+    if (p === '/api/music/install') return await job(res, (send, signal) => music.install(id, send, signal));
+    try { if (p === '/api/music/use') music.use(id); else music.remove(id); } catch (e) { return sendJson(res, 409, { error: e.message }); }
+    return sendJson(res, 200, { ok: true });
   }
   if (M === 'POST' && p === '/api/speak') {
     platform.fullSpeed();
@@ -2228,7 +2246,7 @@ async function api(req, res, url) {
     if (M === 'PUT') { try { return sendJson(res, 200, writeSettings(await readJson(req))); } catch { return sendJson(res, 400, { error: 'bad request' }); } }
   }
 
-  const im = /^\/api\/images\/([0-9a-f-]{36}\.(?:png|jpg|webp|gif|mp4|wav))$/.exec(p);
+  const im = /^\/api\/images\/([0-9a-f-]{36}\.(?:png|jpg|webp|gif|mp4|wav|mp3))$/.exec(p);
   if (im && M === 'GET') {
     const f = images.read(im[1]);
     if (!f) return sendJson(res, 404, { error: 'image not found' });
@@ -2237,7 +2255,7 @@ async function api(req, res, url) {
   }
 
   // 2.162: a picture, video or sound file of the chat in the user's own folder: shown there, or opened in its usual program.
-  const mo = /^\/api\/made\/([0-9a-f-]{36}\.(?:png|jpg|webp|gif|mp4|wav))\/(show|open)$/.exec(p);
+  const mo = /^\/api\/made\/([0-9a-f-]{36}\.(?:png|jpg|webp|gif|mp4|wav|mp3))\/(show|open)$/.exec(p);
   if (mo && M === 'POST') {
     try {
       const f = await made.find(mo[1], String(url.searchParams.get('name') || '').slice(0, 200));
@@ -2685,7 +2703,7 @@ async function moveHome(to, chosen) {
 const homeStatus = () => ({ home: HOME.home, chosen: !!HOME.chosen, missing: HOME.missing || null, moving: homeMove, settling: homeBox, note: homeNote });
 
 // ---------- another place for the models (2.163): Setup → Model ----------
-const MODEL_JOBS = /^\/api\/(setup\/(?!upgrade)[\w-]+|(pictures|speech|voice|listen)\/(install|remove|tune))$/;
+const MODEL_JOBS = /^\/api\/(setup\/(?!upgrade)[\w-]+|(pictures|speech|music|voice|listen)\/(install|remove|tune))$/;
 let modelMove = null;    // { phase: copy (chats go on), wait (for a running answer), switch; done, total, ctl } while models are moved
 let modelNote = null;    // how the last move ended
 const awayText = () => `The folder with the models is not there (${modelBase}). Connect its disk, or choose another folder under "Setup" → Model.`;
@@ -2716,7 +2734,7 @@ async function moveModels(to) {
     await fs.promises.mkdir(chat, { recursive: true });
     await pass();
     modelMove.phase = 'wait';
-    while (running.size || activeJobs > 1 || pictures.isBusy()) { if (ctl.signal.aborted) throw Object.assign(new Error('Stopped.'), { stopped: true }); await new Promise(r => setTimeout(r, 500)); }
+    while (running.size || activeJobs > 1 || pictures.isBusy() || music.isBusy()) { if (ctl.signal.aborted) throw Object.assign(new Error('Stopped.'), { stopped: true }); await new Promise(r => setTimeout(r, 500)); }
     modelMove.phase = 'switch'; stopped = true;
     await listen.stop(); await engine.stop();
     await pass();                                                    // what came or changed in the meantime
@@ -2765,7 +2783,7 @@ setInterval(() => watchModels().catch(e => console.log(`[models] ${e.message}`))
 // Stops everything Oakbloom started, then itself.
 function shutDown() {
   if (modelMove && modelMove.phase !== 'switch') modelMove.ctl.abort();   // what was copied so far goes again
-  pictures.stop(); speech.stop(); connectors.stopAll(); livepages.closeAll(); listen.stop();
+  pictures.stop(); speech.stop(); music.stop(); connectors.stopAll(); livepages.closeAll(); listen.stop();
   arc.quit().then(() => engine.stop()).finally(() => process.exit(0));
 }
 

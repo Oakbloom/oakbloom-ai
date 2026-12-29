@@ -14,5 +14,6 @@ assert(/The formulas give B6 = 97\.5, D6 = 21037\.5, D2 = 6720, D3 = 3237\.5/.te
 const xml = require('../app/core/lib/docs').unzip(r.buffer).text('xl/worksheets/sheet1.xml'); assert(xml.includes('<f>SUM(D2:D5)</f><v>21037.5</v>') && xml.includes('<f>B2*C2</f><v>6720</v>'));
 assert(/Excel will show an error: B2, A1 is text/.test(office.build({ path: 'h.xlsx', sheets: [{ header: false, rows: [['a', 1], [2, '=A1*2']] }] }).note));
 assert.strictEqual(office.build({ path: 'h.xlsx', sheets: [{ rows: [['a', 'b'], [2, 3]] }] }).note, '');
+for (const [markdown, told] of [['The empty amount in May is left out.', true], ['# Sales\n\n| a | b |\n|---|---|\n| 2 | 3 |', false], ['', false]]) assert.strictEqual(/not the text in "markdown"/.test(office.build({ path: 'h.xlsx', markdown, sheets: [{ rows: [['a', 'b'], [2, 3]] }] }).note), told);
 const two = office.build({ path: 'h.xlsx', sheets: [{ name: 'In', rows: [['p'], ['12.5%'], ['2026-12-31']] }, { name: 'Out', rows: [['q'], ['=In!A2*200']] }] }); assert(/Out!A2 = 25\b/.test(two.note), two.note);
 console.log('T203 FORMULAS PASSED');

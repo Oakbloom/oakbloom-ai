@@ -51,7 +51,7 @@ function make({ dataDir, hfCache, pins = PINS, log = () => {} }) {
   function files(id) {
     const m = /^([\w.\-]+)\/([\w.\-]+)(?::([\w.\-]+))?$/.exec(id);
     if (!m) return [];
-    const dir = path.join(typeof hfCache === 'function' ? hfCache() : hfCache, `models--${m[1]}--${m[2]}`, 'snapshots');
+    const repo = path.join(typeof hfCache === 'function' ? hfCache() : hfCache, `models--${m[1]}--${m[2]}`), dir = require('./hubcache').current(repo) || path.join(repo, 'snapshots');   // 2.204: the version in use, not older ones beside it
     const q = m[3] ? new RegExp(`(^|[-_./])${m[3].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9_])`, 'i') : null;
     let list; try { list = fs.readdirSync(dir, { recursive: true }).map(String); } catch { return []; }
     return list.filter(f => /\.gguf$/i.test(f) && (/mmproj/i.test(f) || !q || q.test(f)))

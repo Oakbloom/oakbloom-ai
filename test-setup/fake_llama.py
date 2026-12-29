@@ -182,6 +182,13 @@ class H(BaseHTTPRequestHandler):
             if "make_video" not in names: self.wfile.write(chunk({"content": "NO make_video"})); self.wfile.write(chunk({}, "stop")); self.wfile.write(b"data: [DONE]\n\n"); return
             args = {"prompt": "A red wooden boat drifts on a calm lake at sunrise. Mist rises from the water, the camera glides slowly past. Water laps against the hull and a bird calls.", "shape": "portrait" if "tall" in lastq else "landscape", "sharp": "sharp" in lastq}
             self.wfile.write(chunk({"tool_calls": [{"index": 0, "id": "v" + str(int(time.time()*1000)), "type": "function", "function": {"name": "make_video", "arguments": json.dumps(args)}}]})); self.wfile.write(chunk({}, "tool_calls")); self.wfile.write(b"data: [DONE]\n\n"); return
+        if __import__("re").search(r"(?i)make (me )?a song", lastq) and body.get("tools"):   # music
+            self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.end_headers()
+            names = [t["function"]["name"] for t in body["tools"]]
+            if last.get("role") == "tool": self.wfile.write(chunk({"content": "The song is ready. " + ("MUSIC-OK" if last["content"].startswith("Done") else "It did not work.")})); self.wfile.write(chunk({}, "stop")); self.wfile.write(b"data: [DONE]\n\n"); return
+            if "make_music" not in names: self.wfile.write(chunk({"content": "NO make_music"})); self.wfile.write(chunk({}, "stop")); self.wfile.write(b"data: [DONE]\n\n"); return
+            args = {"title": "Summer by the lake", "style": "Warm acoustic pop, female voice, 100 bpm", "lyrics": "[Verse]\nMorning on the water\n[Chorus]\nSummer by the lake", "language": "en"}
+            self.wfile.write(chunk({"tool_calls": [{"index": 0, "id": "m" + str(int(time.time()*1000)), "type": "function", "function": {"name": "make_music", "arguments": json.dumps(args)}}]})); self.wfile.write(chunk({}, "tool_calls")); self.wfile.write(b"data: [DONE]\n\n"); return
         if __import__("re").search(r"(?i)(read|voice) .*(aloud into a file|over the video)", lastq) and body.get("tools"):   # 2.120
             self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.end_headers()
             names = [t["function"]["name"] for t in body["tools"]]

@@ -1,0 +1,113 @@
+// 2.204: steps that a model wrote almost right, all seen with Gemma 4 12B: pieces of the step in its text, a promise with nothing done,
+// a workbook's table in the wrong place, and "corrected" when it is not.   node test-setup/t204_callfix_unit.js
+'use strict';
+const assert = require('node:assert/strict'), path = require('node:path'), LIB = path.join(__dirname, '..', 'app', 'core', 'lib');
+const { mend, onlyPromised, leftUndone, readable, brokenAt } = require(path.join(LIB, 'callfix')), office = require(path.join(LIB, 'office'));
+const W = ['path', 'content', 'why'], page = '<!doctype html>\n<p>Hi</p>\n</html>\n', is = (args, want) => assert.deepEqual(mend(args, W).args, want);
+
+is({ content: page + '`,path:' , path: 'a.html' }, { content: page, path: 'a.html' });
+is({ content: page + '```,path: "~/x/snake.html",why:' }, { content: page, path: '~/x/snake.html' });
+is({ content: page + '```,path: "~/x/snake.html",why: "The game"', path: 'b.html' }, { content: page, path: 'b.html', why: 'The game' });
+is({ content: page + '```\n<|tool_call>call:write_file{content:', path: 'a.html' }, { content: page.trimEnd(), path: 'a.html' });
+is({ path: '~/snake_game/index.html",why:', content: page }, { path: '~/snake_game/index.html', content: page });
+is({ content: page + '```', path: 'a.html' }, { content: page, path: 'a.html' });
+// what stays: ordinary files that look a little like it
+for (const content of [page, 'const a = {b:"x",path:"y"}', '{"name":"x","path":"y"}', 'say("a",\n  why: "b")', '# Notes\n```js\nx("a")\n```\n', 'path: "a"\ncontent: "b"\n', "print('a', path='b')", 'The mark <tool_call> is Gemma\'s.\n', 'a: "x", why: "because"\nend'])
+  assert.equal(mend({ path: 'a.txt', content }, W).cut, 0, content);
+
+// arguments that are no JSON do not go back to the engine
+const broken = '{"commands":[{"command":"sketch.create","params":{"name":"base\\", plane: \\"XY\\"}},{command:"},"sketch.rectangle.center';
+assert.equal(readable(broken), '{}'); assert.equal(readable('{"a":1}'), '{"a":1}'); assert.equal(readable(''), '{}'); assert.equal(readable('[1]'), '{}'); assert.equal(readable('null'), '{}');
+assert.match(brokenAt(broken), /^ \(it breaks after …".*command:/); assert.equal(brokenAt('{}'), '');
+const { toModelMessages } = require(path.join(LIB, 'agent')), sent = toModelMessages([{ role: 'user', content: 'box' }, { role: 'assistant', content: '', data: { toolCalls: [{ id: '1', name: 'x', arguments: broken }] } }, { role: 'tool', content: 'Error', data: { toolCallId: '1', name: 'x' } }], () => null);
+assert.equal(sent.find(m => m.tool_calls).tool_calls[0].function.arguments, '{}');
+
+for (const t of ['I will fix that now.', 'You are right, the date is wrong.\n\nI will fix that now...', "I'll create the page now:", 'Sorry. Let me rewrite the file.', 'Jag ska rätta det nu.', "I'm now updating the workbook."]) assert.ok(onlyPromised(t), t);
+for (const t of ['The page is ready.', 'I will fix that when you tell me the date.', "Let me know if you want changes.", 'I will remember that.', 'Do you want me to go on? I will fix it then.\n\nWhich file is it?', 'I created the page. If you want, I can add a map.', 'From now on I will write in Swedish.', "I'm happy to help.", 'Open it, and I will be here.', 'Here is how:\n```\nlet me fix\n```', '', 'I will not change your files.'])
+  assert.ok(!onlyPromised(t), t);
+const rows = content => [{ role: 'user' }, { role: 'tool', content, data: { name: 'create_document' } }], bad = 'Created a.xlsx.\nCheck the total: B9 says 87.5, but the numbers above it add up to 97.5 (=SUM(B2:B8)). If it is meant…';
+assert.match(leftUndone('I have recreated hours.xlsx with the correct sums.', rows(bad)), /has not been made again.*97\.5/);
+assert.equal(leftUndone('I have recreated hours.xlsx with the correct sums.', [...rows(bad), ...rows('Created a.xlsx.').slice(1)]), ''); // not a word about the wrong total is sent back too; an answer that gives the right sum has seen it
+assert.match(leftUndone('The file is ready.', rows(bad)), /a total that is wrong, and your answer does not say so.*97\.5/); assert.equal(leftUndone('The total says 87.5, though the rows give 97.5.', rows(bad)), ''); assert.match(leftUndone('Raderna ger 97,5 timmar.', rows(bad)), /your answer does not say so/);
+for (const t of ['It says 22,200, but it is 22,199 in all.', 'Där står 22 200, men summan är 22 199 kr.']) assert.equal(leftUndone(t, rows('Check the total: B8 says 22200, but the numbers above it add up to 22199 (=SUM(B3:B7)).')), '', t);
+
+for (const t of ["I've created a reminder for you on 13 January.", 'I have noted that you prefer short answers.', 'Jag har lagt in en påminnelse i kalendern.', "I've sent the email to Eva.", 'I have deleted the three files.']) {
+  assert.match(leftUndone(t, [{ role: 'user' }]), /no tool was used in this chat/, t); assert.equal(leftUndone(t, [{ role: 'tool', data: { name: 'run_command' } }, { role: 'user' }]), '', t); }
+for (const t of ["I've created a table of the costs.", 'I have made a letter that you can send as an email.', "Here is the text. I've added a line about the calendar year.", 'I have not set a reminder: I cannot do that here.', 'Have you sent the email?']) assert.equal(leftUndone(t, [{ role: 'user' }]), '', t);
+const export1 = [{ role: 'user', content: 'cut it' }, { role: 'tool', content: 'Saved /p/part.step', data: { ok: true, name: 'cad', args: { path: '/p/part.step' } } }];
+assert.match(leftUndone('The cut is done. I have saved it as `part-cut.step` and **part-cut.stl**.', export1), /part-cut\.step and part-cut\.stl were saved, but no step/); assert.match(leftUndone('Saved files:\n\n- part.step\n- part-cut.stl', export1), /that part-cut\.stl was saved/);
+assert.match(leftUndone('The file `photos_archive.zip` is also in the Workspace folder.', export1), /photos_archive\.zip was saved, but no step/);
+assert.match(leftUndone('I created two versions in /w/:\n\n1. **`part.step`** (small)\n2. **`photos_archive.zip`** (better for mailing, as most people can open it easily)', export1), /photos_archive\.zip was saved/);
+for (const t of ['I created part.step. Other names:\n- final.stl could be better', 'I made a plan of what could be saved:\n- you can make x.zip', 'I have saved it as part.step in /p/part.step.', 'part.step is in the folder.', 'Is x.zip in the folder?', 'I can save it as part-cut.step if you want.', 'It is not saved as part-cut.stl.', 'Rename it to final.step before you print it.', 'Saved as part.step.\n\nNext steps:\n- open other.stl', '```\nsaved x.png\n```']) assert.equal(leftUndone(t, export1), '', t);
+const sheet = a => { const r = office.build({ path: 'a.xlsx', ...a }); assert.ok(!r.error, r.error); const z = require(path.join(LIB, 'docs')).unzip(r.buffer); return { r, xml: z.text('xl/worksheets/sheet1.xml'), book: z.text('xl/workbook.xml') }; };
+let s = sheet({ markdown: '# Hours\n\nIntro.\n\n| Name | Hours | Pay |\n|---|--:|--:|\n| **Eva** | 7.5 | 1,250.00 |\n| Bo | 8 | 310,50 |\n| Total | 15.5 | 1560.50 |' });
+assert.match(s.book, /name="Hours"/); assert.match(s.xml, /<v>7\.5<\/v>.*<v>1250<\/v>.*<v>310\.5<\/v>.*<f>SUM\(B2:B3\)<\/f>.*<f>SUM\(C2:C3\)<\/f>/); assert.ok(!/\*\*/.test(s.xml)); assert.ok(!/Only the sheets/.test(s.r.note));
+s = sheet({ markdown: 'Name,Hours,Note\nEva,7.5,"late, again"\nBo,8,' }); assert.match(s.xml, /<v>7\.5<\/v>/); assert.match(s.xml, /late, again/);
+s = sheet({ markdown: 'Name,Hours,Rate,Pay\nEva,7.5,"", "=B2*2"\nTotal,,"", "=SUM(D2:D2)"' }); assert.match(s.xml, /<f>SUM\(D2:D2\)<\/f>/); assert.ok(!/quot;/.test(s.xml));
+s = sheet({ content: 'a;b\n1;2,5' }); assert.match(s.xml, /<v>2\.5<\/v>/);
+assert.match(office.build({ path: 'a.xlsx', markdown: 'Just words, really.' }).error, /give "sheets"/);
+s = sheet({ markdown: '## Sheet: Hours\nName,Hours\nEva,7.5\nBo,8\n\n## Pay\nName,Pay\nEva,100' }); assert.match(s.book, /name="Hours".*name="Pay"/); assert.match(s.xml, /<v>7\.5<\/v>/);
+// a budget: the costs' total is right although the income stands over them; a wrong one is still told
+s = sheet({ rows: [['What', 'Amount'], ['Income', 32000], ['Rent', 11500], ['Food', 4800], ['Total costs', 16300]] }); assert.match(s.xml, /<f>SUM\(B3:B4\)<\/f>/); assert.ok(!/Check the total/.test(JSON.stringify(s.r)));
+s = sheet({ rows: [['What', 'Amount'], ['Income', 32000], ['Rent', 11500], ['Food', 4800], ['Total costs', 16200]] }); assert.match(JSON.stringify(s.r), /B5 says 16200/);
+// cells in another shape are read, and never left empty; a table with headings goes before bare rows
+s = sheet({ sheets: [{ name: 'B', rows: [[{ content: 'What' }, { text: 'Amount' }], [{ content: 'Rent' }, 5], [{ content: 'Food' }, { value: 7, format: 'money' }]] }] }); assert.match(s.xml, /Rent/); assert.match(s.xml, /What/); assert.match(s.xml, /<v>7<\/v>/);
+assert.match(office.build({ path: 'a.xlsx', rows: [['a', 'b'], [{ x: 1, y: 2 }, 3]] }).error, /cell A2 could not be read/);
+s = sheet({ sheets: [{ name: 'S', rows: [{ Name: 'Eva', Hours: 7.5 }, { Name: 'Bo', Hours: 8 }] }] }); assert.match(s.xml, /Hours/); assert.match(s.xml, /<v>7\.5<\/v>/);
+const months = '| Month | Sum |\n|---|--:|\n| January | 2568.25 |\n| February | 100 |';
+for (const sheets of [[], [{ name: 'S', rows: [] }], [{ name: 'S', rows: [[2026, 1, 2568.25], [2026, 2, 100]] }]]) { s = sheet({ sheets, markdown: months }); assert.match(s.xml, /January/); }
+s = sheet({ sheets: [{ name: 'S', rows: [['M', 'Sum'], ['Jan', 1]] }], markdown: months }); assert.match(s.xml, /Jan</);
+for (const rows of [[[null, null], [null]], [[{ name: null, hours: null }]], [['', { value: null }]]]) assert.match(office.build({ path: 'a.xlsx', rows }).error, /no cell|could not be read/);
+// calendar files
+const ics = require(path.join(LIB, 'ics')), cal = 'BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nDTSTART:20270114T093000\nSUMMARY:Dentist\nBEGIN:VALARM\nTRIGGER:-PT1D\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR\n';
+let c = ics.mend(cal, new Date('2027-01-01T10:00:00Z')); assert.match(c.text, /BEGIN:VEVENT\nUID:[\w-]+@oakbloom\nDTSTAMP:20270101T100000Z\nDTSTART/); assert.match(c.text, /^TRIGGER:-P1D$/m); assert.equal(c.said.length, 2);
+assert.deepEqual(ics.mend(c.text), { text: c.text, said: [] }); assert.equal(ics.mend('TRIGGER:-PT1D').text, 'TRIGGER:-PT1D'); assert.deepEqual(ics.mend(c.text.replace('-P1D', '-PT15M')).said, []);
+assert.match(ics.instead('Make a calendar file for my dentist appointment', 'a.pdf'), /TRIGGER:-P1D/); for (const [t, f] of [['Make a calendar file', 'a.ics'], ['Make a PDF of my calendar events', 'a.pdf'], ['Write a report about calendars', 'a.docx']]) assert.equal(ics.instead(t, f), '');
+// the nearest sum is told, not the one with the income; a total that leaves a column out
+const costs = [['What', 'Amount'], ['Income', 32000], ['Rent', 11500], ['Food', 4800], ['Car', 2300], ['Phone', 399], ['Total expenses', 19000]];
+s = sheet({ rows: costs }); assert.match(s.r.note, /B7 says 19000, but the numbers above it add up to 18999 \(=SUM\(B3:B6\)\)/);
+s = sheet({ rows: [['Name', 'Hours', 'Pay'], ['Eva', 7, 100], ['Bo', 8, '=B3*10'], ['Total', 15, null]] }); assert.match(s.r.note, /Nothing stands in C4/);
+// a total for the hours is missed when the pay is worked out from them; a cell in square brackets is that cell
+s = sheet({ rows: [['Name', 'Hours', 'Kr', 'Pay'], ['Ada', 32, 210, '=[B2]*C2'], ['Bo', 17.5, 185, '=B3*$C3'], ['Total', null, null, '=SUM(D2:D3)']] }); assert.match(s.r.note, /Nothing stands in B4,/); assert.match(s.xml, /<f>B2\*C2<\/f><v>6720</);
+for (const args of [{ markdown: 'Name,Hours,Rate,Pay\nAda,32,210,=[B2]*C2\nBo,17.5,185,=[B3]*C3\nTotal,=[SUM(B2:B3)],,=SUM(D2:D3)' }, { rows: [['Name', 'Hours', 'Rate', 'Pay'], ['Ada', 32, 210, { formula: '[B2]*C2' }], ['Bo', 17.5, 185, '=B3*C3'], ['Total', '=[SUM(B2:B3)]', null, '=SUM(D2:D3)']] }]) { s = sheet(args); assert.match(s.xml, /<f>SUM\(B2:B3\)<\/f><v>49\.5</); assert.match(s.xml, /<f>B2\*C2<\/f><v>6720</); }
+// a formula that would make Excel call the file damaged is not written; quotes, lists and tables that are right are
+for (const f of ["=B2-B8']]}],title:", '=SUM(B2:B3', '=IF(B2>1,"a)']) assert.match(office.build({ path: 'a.xlsx', rows: [['a', 'b'], ['x', 1], ['y', f]] }).error, /the formula in B3 cannot be read/, f);
+for (const f of ["='My sheet'!B2", '=IF(B2>1,"it\'s (ok",{1,2})', '=SUM(Table1[Pay])', '=[book.xlsx]Sheet1!B2']) assert.ok(!office.build({ path: 'a.xlsx', rows: [['a', 'b'], ['x', 1], ['y', f]] }).error, f);
+// typed over the costs, with the income above: the costs are named, also when it is further off
+s = sheet({ rows: [['What', 'Amount'], ['Income', 32000], ['Rent', 11500], ['Food', 4800], ['Car', 2300], ['Phone', 3599], ['Total expenses', 20199]] }); assert.match(s.r.note, /=SUM\(B3:B6\)/);
+// formulas in "markdown", and nothing in the same cells of "sheets"; a row for what is left with no number is said
+{ const rows = [['What', 'Amount'], ['Income', 32000], ['Rent', 11500], ['Food', 4800], ['Total costs', null], ['Remaining', null]], md = 'What,Amount\nIncome,32000\nRent,11500\nFood,4800\nTotal costs,=SUM(B3:B4)\nRemaining,=B2-B5';
+  s = sheet({ markdown: md, sheets: [{ name: 'Budget', rows }] }); assert.match(s.xml, /<f>SUM\(B3:B4\)<\/f><v>16300</); assert.match(s.xml, /<f>B2-B5<\/f><v>15700</); assert.ok(!/No number/.test(s.r.note)); assert.match(s.book, /name="Budget"/);
+  s = sheet({ rows }); assert.match(s.r.note, /No number stands beside Total costs \(row 5\), Remaining \(row 6\)/); }
+// a sum under the wrong column goes to its own; not where the column beside it is a place for totals
+s = sheet({ rows: [['Name', 'Hours', 'Rate', 'Pay'], ['Ada', 32, 210, '=B2*C2'], ['Bo', 17.5, 185, '=B3*C3'], ['Total', null, '=SUM(B2:B3)', '=SUM(D2:D3)']] }); assert.match(s.r.note, /C4 added up column B, so it now stands in B4/); assert.match(s.xml, /r="B4"[^>]*><f>SUM\(B2:B3\)<\/f><v>49\.5</); assert.ok(!/r="C4"[^>]*><f>/.test(s.xml) && !/Nothing stands/.test(s.r.note));
+s = sheet({ rows: [['Item', 'Amount', 'Sum'], ['a', 3, null], ['b', 4, null], ['Total', null, '=SUM(B2:B3)']] }); assert.ok(!/was moved/.test(s.r.note)); assert.match(s.xml, /r="C4"[^>]*><f>SUM/);
+for (const rows of [[['Name', 'Hours', 'Rate', 'Pay'], ['Eva', 7, 100, 700], ['Bo', 8, 90, 720], ['Total', 15, null, 1420]], [['Namn', 'Antal', 'Kr', 'Summa'], ['a', 7, 100, '=B2*C2'], ['b', 8, 90, '=B3*C3'], ['Total', 15, null, '=SUM(D2:D3)']]]) assert.ok(!/Nothing stands/.test(sheet({ rows }).r.note));
+s = sheet({ rows: [['Name', 'Hours', 'Note'], ['Eva', 7, 'x'], ['Bo', 8, 'y'], ['Total', 15, null]] }); assert.ok(!/Nothing stands/.test(s.r.note));
+// renamed and put back by itself, then told as renamed
+{ const { leftUndone: L } = require(path.join(LIB, 'callfix')), t = (content, command) => ({ role: 'tool', content, data: { name: 'run_command', args: { command } } }), u = { role: 'user', content: 'Rename the photos' };
+  const did = t('[Undo\nTheir names now: DSC_1.png -> 2026-07-14_DSC_1.png. Tell the user these, not what the command was meant to give.]', 'mv'), back = t('Exit code: 0\nPut back: 4. Left: 0.', 'bash /u/undo-20261229000001-abcd.sh'), says = 'I have renamed the photos: DSC_1.png is 2026-07-14_DSC_1.png.';
+  assert.match(L(says, [u, did, back]), /have their old names now/); for (const r of [[u, did], [u, did, back, did], [u, did, u, back]]) assert.equal(L(says, r), ''); assert.equal(L('I renamed them, but the names were wrong, so I put them back.', [u, did, back]), ''); }
+// the table in "markdown", and rows of nothing in "sheets": the table counts; nothing anywhere is refused
+{ const none = [{ name: 'Hours', rows: Array.from({ length: 30 }, () => Array.from({ length: 4 }, () => ({ name: null, value: null }))) }];
+  s = sheet({ markdown: '## Sheet: Hours\nName,Hours,Rate,Pay\nAda,32,210,"=B2*C2"\nTotal,,,"=SUM(D2:D2)"', sheets: none }); assert.match(s.xml, /<f>B2\*C2<\/f>/); assert.match(s.xml, /<f>SUM\(D2:D2\)<\/f>/);
+  const r = office.build({ path: 'a.xlsx', sheets: none }); assert.ok(r.error, JSON.stringify(r).slice(0, 200)); }
+// names that no renamed file has
+{ const { leftUndone: L } = require(path.join(LIB, 'callfix')), rows = (note, args = {}) => [{ role: 'user', content: 'Rename the photos, like 2026-05-02_IMG_0412.png' }, { role: 'tool', content: `Exit code: 0\n[Undo for the file\n${note}\n]`, data: { name: 'run_command', args } }], n = 'Their names now: DSC_9001.png -> _DSC_9001.png; IMG_1.png -> _IMG_1.png. Tell the user these, not what the command was meant to give.';
+  assert.match(L('Done. DSC_9001.png is 2026-07-14_DSC_9001.png now.', rows(n)), /no file has that name\. .*DSC_9001\.png -> _DSC_9001\.png/);
+  for (const t of ['Done: `_DSC_9001.png` and `_IMG_1.png`.', 'They look like 2026-05-02_IMG_0412.png.', 'The names are YYYY-MM-DD_name.png.', 'I could name it other.png instead.', 'All 2 photos are renamed.']) assert.equal(L(t, rows(n)), '', t);
+  assert.equal(L('It is x.png.', rows(n.replace('now:', 'now (8 of 20):'))), ''); assert.equal(L('It is x.png.', [...rows(n), { role: 'user', content: 'thanks' }]), ''); }
+// the workspace's own path, given as a relative one
+const { ownPath } = require(path.join(LIB, 'projectdirs')), root = '/home/a/Documents/Oakbloom/Workspace';
+for (const [a, b] of [['Documents/Oakbloom/Workspace/x.xlsx', 'x.xlsx'], ['~/Documents/Oakbloom/Workspace/s/x.md', 's/x.md'], ['/home/a/Documents/Oakbloom/Workspace/x', 'x'], ['Oakbloom/Workspace/x', 'x'], ['Workspace/x', 'Workspace/x'], ['Documents/x', 'Documents/x'], ['x.md', 'x.md']]) assert.equal(ownPath(a, root), b, a);
+assert.equal(ownPath('Documents/Oakbloom/Workspace/x', 'C:\\Users\\a\\Documents\\Oakbloom\\Workspace'), 'x');
+// amounts with a decimal comma among those with a point
+const { note } = require(path.join(LIB, 'mixednumbers'));
+assert.match(note('sales.csv', 'Month,Amount\nJan,1250.00\nMar,"310,50"\n'), /1 in the column "Amount", such as 310,50 in line 3, which is 310\.50/);
+for (const t of ['Month,Amount\nJan,1250.00\nMar,310.50\n', 'Month;Amount\nJan;1250,00\nMar;310,50\n', 'Month,Amount\nJan,1250.00\nMar,"1,250"\n']) assert.equal(note('a.csv', t), '');
+// Word and PDF: short lines stay under each other, wrapped text flows
+const { blocks } = require(path.join(LIB, 'markdown')), para = t => blocks(t)[0].text;
+assert.equal(para('**To:** The housing board, which has its office on the third floor of the building\n**From:** Eva\n**Subject:** Heat'), '**To:** The housing board, which has its office on the third floor of the building<br>**From:** Eva<br>**Subject:** Heat');
+assert.equal(para('Best regards,\nEva Lind'), 'Best regards,<br>Eva Lind'); assert.equal(para('Storgatan 1\n111 22 Stockholm\nSweden'), 'Storgatan 1<br>111 22 Stockholm<br>Sweden');
+assert.equal(para('This text was broken at a fixed width by the one who wrote it,\nso it flows together in the document.'), 'This text was broken at a fixed width by the one who wrote it, so it flows together in the document.');
+console.log('t204 calls: all passed');

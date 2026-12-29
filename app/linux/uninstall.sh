@@ -8,7 +8,7 @@ APP_ID="ai.oakbloom.Oakbloom"
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICON="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/$APP_ID.svg"
 HF="$HOME/.cache/huggingface/hub"              # where the engine keeps them (lib/modelhome.js)
-PICS="$ROOT/pictures/models"; VOICE="$ROOT/speech/models"
+PICS="$ROOT/pictures/models"; VOICE="$ROOT/speech/models"; MUSIC="$ROOT/music/models"
 NODE="$ROOT/node/bin/node"
 LOG="${TMPDIR:-/tmp}/oakbloom-uninstall.log"
 YES=0; [ "${1:-}" = --yes ] && YES=1
@@ -26,7 +26,7 @@ models() { [ -x "$NODE" ] && "$NODE" -e "try{for(const m of require('$ROOT/insta
 # 2.163: the folder "Oakbloom Models" on another disk, when the user chose one in Setup: everything in it is Oakbloom's.
 MF=$([ -x "$NODE" ] && "$NODE" -e "try{const p=require('$ROOT/data/settings.json').modelsFolder;if(/^\/.*\/oakbloom models\$/i.test(p))process.stdout.write(p)}catch{}" 2>/dev/null)
 if [ -n "$MF" ]; then
-  HF="$MF/chat"; PICS="$MF/pictures"; VOICE="$MF/speech"
+  HF="$MF/chat"; PICS="$MF/pictures"; VOICE="$MF/speech"; MUSIC="$MF/music"
   models() { for d in "$HF"/models--*; do [ -d "$d" ] && echo "${d##*/models--}" | sed 's#--#/#'; done; }
 fi
 
@@ -42,6 +42,7 @@ if [ -n "$(each_model echo)" ]; then
 fi
 [ -d "$PICS" ] && add pictures "The picture and video models ($(size "$PICS"))"
 [ -d "$VOICE" ] && add speech "The voice for sound files, Chatterbox ($(size "$VOICE"))"
+[ -d "$MUSIC" ] && add music "The music models, ACE-Step and MiniMax ($(size "$MUSIC"))"
 [ "$(by engine)" = oakbloom ] && [ -e "$HOME/.local/bin/llama" ] && add engine 'The engine (llama in ~/.local/bin, from llama.app)'
 command -v podman >/dev/null 2>&1 && podman container exists oakbloom-workspace 2>/dev/null && add workspace 'The Full workspace container (your files in the workspace folder stay)'
 
@@ -80,6 +81,7 @@ if has engine; then rm -f "$HOME/.local/bin/llama"; rm -rf "$HOME/.llama-app"; s
 if [ -n "$MF" ] && [ -d "$MF" ]; then
   has pictures && rm -rf "$MF/pictures"
   has speech && rm -rf "$MF/speech"
+  has music && rm -rf "$MF/music"
   has data && rm -rf "$MF/listening"                 # listening goes with your chats and settings, as in the standard folder
   rmdir "$MF" 2>/dev/null
 fi
@@ -92,14 +94,16 @@ KEEP=" "
 has data || KEEP="$KEEP""data installed.json "
 [ -d "$ROOT/pictures/models" ] && ! has pictures && KEEP="$KEEP""pictures "
 [ -d "$ROOT/speech/models" ] && ! has speech && KEEP="$KEEP""speech "
+[ -d "$ROOT/music/models" ] && ! has music && KEEP="$KEEP""music "
 for f in "$ROOT"/* "$ROOT"/.[!.]*; do
   case "$KEEP" in *" ${f##*/} "*) ;; *) rm -rf "$f" ;; esac
 done
 rmdir "$ROOT" 2>/dev/null
 if has pictures; then say 'Removed the picture and video models.'; fi
 if has speech; then say 'Removed the voice for sound files.'; fi
+if has music; then say 'Removed the music models.'; fi
 if has data; then say 'Removed Oakbloom and your chats.'; else say "Removed Oakbloom. Your chats are kept in $ROOT/data."; fi
-case "$KEEP" in *" pictures "*|*" speech "*) say "The picture and voice models you did not tick are kept in $ROOT." ;; esac
+case "$KEEP" in *" pictures "*|*" speech "*|*" music "*) say "The picture, voice and music models you did not tick are kept in $ROOT." ;; esac
 if [ -n "$MF" ] && [ -d "$MF" ]; then say "The models you did not tick are kept in $MF."; fi
 say 'Your Oakbloom folder in Documents was not touched.'
 if [ "$INTEL" = 1 ]; then say "Intel's packages for ArcAngel stay, other programs may use them. To remove them: sudo dnf remove 'intel-oneapi-*'"; fi

@@ -36,12 +36,12 @@ const page = js => `<!doctype html><title>A small game</title>\n<body style="bac
 
   // ---- the script itself changed: covered from 2.197 (t197). Another script beside it changed: on a card of its own it was seen;
   // with "all file changes" it was not, so one more question
-  const py = n => write('~/game/bricks.py', `print(${n})`), go = run('cd ~/game && python3 embed.py');
-  assert.strictEqual((await chat(forChat('d'), [go, py(2), go, 'Ok.'])).cards.filter(c => c.tool === 'run_command').length, 1);
+  const py = n => write('~/game/bricks.py', `print(${n})`), go = run('cd ~/game && python3 embed.py'), know = f => ['read_file', { path: `~/game/${f}` }];   // 2.204: a file of another chat is read before it is written over
+  assert.strictEqual((await chat(forChat('d'), [know('bricks.py'), go, py(2), go, 'Ok.'])).cards.filter(c => c.tool === 'run_command').length, 1);
   const all = ev => (ev.all ? 'chat' : 'once');
-  r = await chat(forChat('e'), [py(3), go, py(4), go, go, py(5), go, 'Ok.'], all); let c = r.cards.filter(x => x.tool === 'run_command');
+  r = await chat(forChat('e'), [know('bricks.py'), py(3), go, py(4), go, go, py(5), go, 'Ok.'], all); let c = r.cards.filter(x => x.tool === 'run_command');
   assert.strictEqual(c.length, 3); assert(!c[0].each && c[1].each && /allowed this command before\. Since then bricks\.py changed without a question/.test(c[1].note), c[1].note);
-  r = await chat(forChat('f'), [py(6), go, py(7), go, py(8), go, 'Ok.'], ev => (ev.all || ev.each ? 'chat' : 'once')); assert.strictEqual(r.cards.filter(x => x.tool === 'run_command').length, 2, 'every time in this chat');
+  r = await chat(forChat('f'), [know('bricks.py'), py(6), go, py(7), go, py(8), go, 'Ok.'], ev => (ev.all || ev.each ? 'chat' : 'once')); assert.strictEqual(r.cards.filter(x => x.tool === 'run_command').length, 2, 'every time in this chat');
   r = await chat(forChat('g'), [write('~/game/n.txt', '1'), go, write('~/game/a.html', page('')), write('~/game/a.js', '1'), go, 'Ok.', 'Ok.'], all); assert.strictEqual(r.cards.filter(x => x.tool === 'run_command').length, 1, 'data and pages are not what python runs');
   fs.rmSync(path.join(GAME, 'a.html'), { force: true });
 
@@ -57,7 +57,7 @@ const page = js => `<!doctype html><title>A small game</title>\n<body style="bac
   r = await chat(forChat('i'), [...few(12), write('~/game/index.html', page('let b;')), look('~/game/index.html'), write('~/game/index.html', bad), write('~/game/index.html', good), 'All fixed.', 'All fixed.']);
   assert.deepStrictEqual(r.names.slice(12), ['write_file', 'look_at_page', 'write_file', 'write_file', 'look_at_page'], r.names.join()); assert.strictEqual(r.last, 'All fixed.');
   // and not without end: what is still wrong is said, and so is the limit
-  let n = 0; r = await chat(forChat('j'), [...Array(60)].map(() => write('~/game/index.html', page(`missing(${n++});`)))); assert(r.steps.length <= 21, String(r.steps.length)); assert(/found this:[^]*missing is not defined/.test(r.last) && /has used its 17 steps/.test(r.last), r.last);
+  fs.rmSync(path.join(GAME, 'index.html'), { force: true }); let n = 0; r = await chat(forChat('j'), [...Array(60)].map(() => write('~/game/index.html', page(`missing(${n++});`)))); assert(r.steps.length <= 21, String(r.steps.length)); assert(/found this:[^]*missing is not defined/.test(r.last) && /has used its 17 steps/.test(r.last), r.last);
 
   // ---- a template with a gap for the data, and a script that fills it: the built page is the one that counts
   const tpl = extra => page(`const bricks = atob('__BRICKS_B64__');\n${extra}`);
@@ -65,11 +65,11 @@ const page = js => `<!doctype html><title>A small game</title>\n<body style="bac
   r = await chat(forChat('k'), [write('~/game/game_template.html', tpl('')), go, 'The game is ready.', 'The game is ready.']);
   assert.deepStrictEqual(r.names, ['write_file', 'run_command', 'look_at_page']); assert(/index\.html$/.test(r.steps[2].data.args.file) && r.last === 'The game is ready.', r.last);
   // changed but not built again: said, and after the build the new page is opened. Also in the next answer.
-  r = await chat(forChat('k'), [write('~/game/game_template.html', tpl('document.title = "new";')), 'Fixed.', go, 'Fixed.', 'Fixed.']);
+  fs.rmSync(path.join(GAME, 'game_template.html')); r = await chat(forChat('k'), [write('~/game/game_template.html', tpl('document.title = "new";')), 'Fixed.', go, 'Fixed.', 'Fixed.']);
   assert.deepStrictEqual(r.names, ['write_file', 'look_at_page', 'run_command', 'look_at_page']); assert(/game_template\.html was changed after index\.html was built/.test(r.steps[1].content) && !/was changed after/.test(r.steps[3].content), r.steps[1].content); assert.strictEqual(r.last, 'Fixed.'); assert.strictEqual(r.cards.filter(x => x.tool === 'run_command').length, 0);
   // the fault of the chat on the test PC: all steps used, the last one built the page
-  r = await chat(forChat('l'), [...few(12), write('~/game/game_template.html', tpl('let z = 1;')), go, 'Ready.', 'Ready.']); assert(/index\.html$/.test(r.steps[14].data.args.file) && !/found this/.test(r.last) && /^Ready\./.test(r.last), r.last);
+  fs.rmSync(path.join(GAME, 'game_template.html'), { force: true }); r = await chat(forChat('l'), [...few(12), write('~/game/game_template.html', tpl('let z = 1;')), go, 'Ready.', 'Ready.']); assert(/index\.html$/.test(r.steps[14].data.args.file) && !/found this/.test(r.last) && /^Ready\./.test(r.last), r.last);
   // another page made by a command does not take the place of the one being worked on
-  r = await chat(forChat('m'), [write('~/game/index.html', good), run('echo "<p>other</p>" > ~/game/other.html'), 'Ready.', 'Ready.']); assert(/index\.html$/.test(r.steps[2].data.args.file), r.steps[2].data.args.file);
+  fs.rmSync(path.join(GAME, 'index.html'), { force: true }); r = await chat(forChat('m'), [write('~/game/index.html', good), run('echo "<p>other</p>" > ~/game/other.html'), 'Ready.', 'Ready.']); assert(/index\.html$/.test(r.steps[2].data.args.file), r.steps[2].data.args.file);
   fs.rmSync(T, { recursive: true, force: true });
 })().then(() => { console.log('T190 PASSED'); process.exit(0); }, e => { console.error(e); process.exit(1); });

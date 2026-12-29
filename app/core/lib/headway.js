@@ -7,14 +7,14 @@
 'use strict';
 const path = require('node:path');
 const readonly = require('./readonly');
-const EVERY = 6, MOST = 40, SAME = 5;
+const EVERY = 6, MOST = 40, SAME = 5, HELD = 3;
 const INSTALLS = /\b(pip3?|uv|npm|pnpm|yarn|conda|dnf5?|apt(-get)?|flatpak|winget|cargo|gem)\b[^\n;&|]*\b(install|add|i|ci|update|upgrade)\b/i;
 const onlyLooks = c => { try { return readonly.onlyLooks(c, path.sep); } catch { return false; } };
 // The last line of a failure, without its numbers: the same mistake looks the same.
 const errorOf = r => `${r.name} ${(String(r.text || '').split('\n').map(l => l.trim()).filter(l => l && !/^\[|^\(/.test(l)).pop() || '').slice(0, 200).replace(/\d+(\.\d+)?/g, '#')}`;
 
 function make() {
-  const s = { at: -99, changed: false, trouble: false, files: new Set(), results: new Set(), errors: new Map(), circles: false };
+  const s = { at: -99, changed: false, trouble: false, files: new Set(), results: new Set(), errors: new Map(), circles: false, again: 0 };
   const good = step => { s.at = step; s.changed = false; s.trouble = false; s.errors.clear(); };
   function one(step, r) {
     if (r.notWritten) return;                                        // a no from the user, or a step that was not run
@@ -34,14 +34,18 @@ function make() {
     }
     if (!/^run_/.test(r.name)) return;
     if (INSTALLS.test(cmd)) return;
-    const k = JSON.stringify(a) + String(r.text || '').replace(/\(\d[\d.]* ?s\)/g, ''), again = s.results.has(k); s.results.add(k);
+    // The command alone: its result has times and new names in it (seen: the same loop four times, each called a step that got somewhere).
+    const { why, timeout_seconds, ...what } = a, k = JSON.stringify(what), again = s.results.has(k); s.results.add(k);
+    if (/^\[?This went wrong: /m.test(String(r.text || ''))) return;              // names or files that came out wrong (lib/wayback.js)
     if (s.changed || (!again && (r.made || r.onComputer))) good(step);
   }
   return {
     round(step, results) { for (const r of results) one(step, r); },
     get circles() { return s.circles; },
+    get repeats() { return s.again >= HELD; },
+    again: () => { if (++s.again >= HELD) s.circles = true; },   // 2.204: a step held back because it was done twice already
     // Steps still to be given at the limit: EVERY when one of the last EVERY steps got somewhere, never beyond MOST.
     more: (step, limit) => (!s.circles && step - s.at < EVERY && limit + EVERY <= MOST ? EVERY : 0),
   };
 }
-module.exports = { make, EVERY, MOST, SAME };
+module.exports = { errorOf, make, onlyLooks, EVERY, MOST, SAME };

@@ -178,8 +178,10 @@ for _ in range(2):                                           # (finer triangles:
     ab, bc, ca = (a_ + b_) / 2, (b_ + c_) / 2, (c_ + a_) / 2
     Tp = np.concatenate([np.stack(q, 1) for q in ((a_, ab, ca), (ab, b_, bc), (ca, bc, c_), (ab, bc, ca))])
 L.write_stl('turn-scan.stl', Tp)
-L.write_stl('turn-part.stl', Tp @ Dm.T, Dm)
-L.write_stl('turn-plain.stl', Tp @ Dm.T)
+Tq = Tp @ Dm.T                                               # (2.204: the turn left out is one about the middle of the part's box)
+Tq = Tq + (Dm.T - np.eye(3)) @ ((Tq.reshape(-1, 3).min(0) + Tq.reshape(-1, 3).max(0)) / 2)
+L.write_stl('turn-part.stl', Tq, Dm)
+L.write_stl('turn-plain.stl', Tq)
 out['turn_dir'] = os.getcwd()
 out['ramp_fit'] = [L._fit_surface(*(lambda x, y: (x, y, 0.9 * y + 0.03 * np.sin(7 * x) * 1.35))(*[v.ravel() for v in np.meshgrid(np.arange(0, 10, 0.3), np.arange(0, 12, 0.3))]))[0] is not None]
 print(json.dumps(out))`], { cwd: dir, maxBuffer: 1 << 26, env: Object.assign({}, process.env, { OAK_OFF: '' }) }).toString().trim().split('\n').pop());

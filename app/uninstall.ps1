@@ -90,9 +90,10 @@ $Scan = {
     $f.Hub = Join-Path $env:USERPROFILE '.cache\huggingface\hub'
     $f.PicDir = Join-Path $Root 'pictures\models'     # 2.34: the picture models live in Oakbloom's own folder
     $f.SpeechDir = Join-Path $Root 'speech\models'    # 2.120: Chatterbox
+    $f.MusicDir = Join-Path $Root 'music\models'      # ACE-Step
     # 2.163: the folder "Oakbloom Models" on another disk, when the user chose one in Setup: everything in it is Oakbloom's.
     $f.ModelDir = if ($settings -and $settings.modelsFolder -and (Split-Path ([string]$settings.modelsFolder) -Leaf) -ieq 'Oakbloom Models') { [string]$settings.modelsFolder } else { '' }
-    if ($f.ModelDir) { $f.Hub = Join-Path $f.ModelDir 'chat'; $f.PicDir = Join-Path $f.ModelDir 'pictures'; $f.SpeechDir = Join-Path $f.ModelDir 'speech' }
+    if ($f.ModelDir) { $f.Hub = Join-Path $f.ModelDir 'chat'; $f.PicDir = Join-Path $f.ModelDir 'pictures'; $f.SpeechDir = Join-Path $f.ModelDir 'speech'; $f.MusicDir = Join-Path $f.ModelDir 'music' }
     $f.EngineExe = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\llama.exe'
     $f.HasEngine = Test-Path $f.EngineExe
     $f.LlamaApp = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
@@ -131,9 +132,10 @@ $Scan = {
     $sync.Status = 'Measuring your files...'
     $f.PicBytes = Size $f.PicDir
     $f.SpeechBytes = Size $f.SpeechDir
+    $f.MusicBytes = Size $f.MusicDir
     $f.DataBytes = Size $f.DataDir
     # What always goes: everything in Oakbloom's folder but the chats and the models that are asked about.
-    $f.AlwaysBytes = [Math]::Max([double]0, (Size $Root) - $f.DataBytes - $(if ($f.PicBytes -and -not $f.ModelDir) { Size (Join-Path $Root 'pictures') } else { 0 }) - $(if ($f.SpeechBytes -and -not $f.ModelDir) { Size (Join-Path $Root 'speech') } else { 0 }))
+    $f.AlwaysBytes = [Math]::Max([double]0, (Size $Root) - $f.DataBytes - $(if ($f.PicBytes -and -not $f.ModelDir) { Size (Join-Path $Root 'pictures') } else { 0 }) - $(if ($f.SpeechBytes -and -not $f.ModelDir) { Size (Join-Path $Root 'speech') } else { 0 }) - $(if ($f.MusicBytes -and -not $f.ModelDir) { Size (Join-Path $Root 'music') } else { 0 }))
     $f.WsBytes = if ($f.HasWs) { Size $f.WsFolder } else { [double]0 }
     return $f
 }
@@ -170,6 +172,10 @@ function Get-Choices($f) {
     if ($f.SpeechBytes -gt 0) {
         $list += @{ Key = 'Speech'; Group = 'Models'; Label = "Delete the voice for sound files ($(GB $f.SpeechBytes))"; Default = $false
                     Note = 'Chatterbox, downloaded by Oakbloom. If you keep it, installing Oakbloom again uses it. Voices you recorded belong to your chats, memory and settings.'; Warn = '' }
+    }
+    if ($f.MusicBytes -gt 0) {
+        $list += @{ Key = 'Music'; Group = 'Models'; Label = "Delete the music models ($(GB $f.MusicBytes))"; Default = $false
+                    Note = 'ACE-Step and MiniMax Music 3, downloaded by Oakbloom. If you keep it, installing Oakbloom again uses it.'; Warn = '' }
     }
     if ($f.OtherModels.Count) {
         $list += @{ Key = 'OtherModels'; Group = 'Models'; Label = "Delete $(Count $f.OtherModels.Count 'other model' 'other models') ($(GB $f.OtherBytes))"; Default = $false
@@ -348,6 +354,7 @@ $Work = {
     if ($f.ModelDir -and (Test-Path -LiteralPath $f.ModelDir)) {
         if ($c.Pictures) { Remove-Item -LiteralPath $f.PicDir -Recurse -Force -ErrorAction SilentlyContinue }
         if ($c.Speech) { Remove-Item -LiteralPath $f.SpeechDir -Recurse -Force -ErrorAction SilentlyContinue }
+        if ($c.Music) { Remove-Item -LiteralPath $f.MusicDir -Recurse -Force -ErrorAction SilentlyContinue }
         if ($c.Data) { Remove-Item -LiteralPath (Join-Path $f.ModelDir 'listening') -Recurse -Force -ErrorAction SilentlyContinue }   # it goes with the settings, as in the standard folder
         Remove-Item -LiteralPath (Join-Path $f.Hub '.locks') -Recurse -Force -ErrorAction SilentlyContinue
         foreach ($d in $f.Hub, $f.ModelDir) { if ((Test-Path -LiteralPath $d) -and -not (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue } }
@@ -358,12 +365,14 @@ $Work = {
     if (-not $c.Data) { $keep += 'data', 'installed.json' }   # kept chats keep the record too
     if ($f.PicBytes -gt 0 -and -not $c.Pictures -and -not $f.ModelDir) { $keep += 'pictures' }
     if ($f.SpeechBytes -gt 0 -and -not $c.Speech -and -not $f.ModelDir) { $keep += 'speech' }
+    if ($f.MusicBytes -gt 0 -and -not $c.Music -and -not $f.ModelDir) { $keep += 'music' }
     foreach ($item in Get-ChildItem $Root -Force -ErrorAction SilentlyContinue) {
         if ($keep -contains $item.Name) { continue }
         Remove-Item $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
     }
     if ($c.Pictures -and -not (Test-Path -LiteralPath $f.PicDir)) { Say 'Deleted the picture models' }
     if ($c.Speech -and -not (Test-Path -LiteralPath $f.SpeechDir)) { Say 'Deleted the voice for sound files' }
+    if ($c.Music -and -not (Test-Path -LiteralPath $f.MusicDir)) { Say 'Deleted the music models' }
     if ($c.Data) {
         if (-not (Get-ChildItem $Root -Force -ErrorAction SilentlyContinue)) { Remove-Item $Root -Force -ErrorAction SilentlyContinue }
         if (-not (Test-Path $DataDir)) { Say 'Deleted your chats, memory and settings' }

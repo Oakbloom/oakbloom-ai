@@ -27,7 +27,7 @@ const alive = pid => { try { return !/^\d+ \(.*\) Z/.test(fs.readFileSync(`/proc
 function furnish() {   // what an installed and used Oakbloom has
   fs.mkdirSync(path.join(root, 'node/bin'), { recursive: true });
   if (!has('node/bin/node')) fs.copyFileSync(process.execPath, path.join(root, 'node/bin/node'));
-  for (const f of ['app/lib/gone.js', 'app/ui/gone.js', 'app.previous/core.js', 'tools/uv/1/uv', 'light/x', 'webview2/x', 'pictures/models/z.gguf', 'pictures/state.json', 'speech/models/v.gguf', 'data/keep.txt', 'data/drafters/d.gguf']) put(path.join(root, f));
+  for (const f of ['app/lib/gone.js', 'app/ui/gone.js', 'app.previous/core.js', 'tools/uv/1/uv', 'light/x', 'webview2/x', 'pictures/models/z.gguf', 'pictures/state.json', 'speech/models/v.gguf', 'music/models/m.gguf', 'data/keep.txt', 'data/drafters/d.gguf']) put(path.join(root, f));
   put(path.join(root, 'installed.json'), JSON.stringify({ v: 1, items: {}, models: ['maker/model-GGUF:Q4_0'] }));
   put(path.join(home, '.cache/huggingface/hub/models--maker--model-GGUF/blob'));
 }
@@ -47,29 +47,29 @@ try {
   console.log('ok: start.sh leaves no old files, stop.sh ends everything of its own and nothing else');
 
   sh([path.join(root, 'app/uninstall.sh'), '--yes']);
-  assert.deepStrictEqual(fs.readdirSync(root).sort(), ['data', 'installed.json', 'pictures', 'speech'], 'nothing ticked: chats, models and the record stay, the rest goes');
+  assert.deepStrictEqual(fs.readdirSync(root).sort(), ['data', 'installed.json', 'music', 'pictures', 'speech'], 'nothing ticked: chats, models and the record stay, the rest goes');
   assert(model() && has('data/drafters/d.gguf'));
   // Ticks through a stand-in for zenity: --list answers what is in $TICK.
   put(path.join(bin, 'zenity'), '#!/bin/sh\ncase "$*" in *--checklist*) printf "%s\\n" "$*" >> "$HOME/asked"; echo "$TICK" ;; esac\n', 0o755);
   const tick = t => { furnish(); for (const f of ['uninstall.sh', 'stop.sh']) fs.copyFileSync(path.join(APP, 'linux', f), path.join(root, 'app', f)); sh([path.join(root, 'app/uninstall.sh')], { DISPLAY: ':9', TICK: t }); };
   tick('pictures');
-  assert.deepStrictEqual(fs.readdirSync(root).sort(), ['data', 'installed.json', 'speech']); assert(model());
+  assert.deepStrictEqual(fs.readdirSync(root).sort(), ['data', 'installed.json', 'music', 'speech']); assert(model());
   tick('data');
-  assert.deepStrictEqual(fs.readdirSync(root).sort(), ['pictures', 'speech'], 'chats go, models that were not ticked stay');
-  tick('data models pictures speech');
+  assert.deepStrictEqual(fs.readdirSync(root).sort(), ['music', 'pictures', 'speech'], 'chats go, models that were not ticked stay');
+  tick('data models pictures speech music');
   assert(!fs.existsSync(root) && !model(), 'everything ticked: nothing is left');
   const asked = fs.readFileSync(path.join(home, 'asked'), 'utf8');
-  for (const w of ['Your chats', 'The models Oakbloom downloaded', 'picture and video models', 'Chatterbox']) assert(asked.includes(w), `the window offers: ${w}`);
+  for (const w of ['Your chats', 'The models Oakbloom downloaded', 'picture and video models', 'Chatterbox', 'ACE-Step']) assert(asked.includes(w), `the window offers: ${w}`);
   assert(!fs.existsSync(path.join(home, '.local/share/applications/ai.oakbloom.Oakbloom.desktop')), 'the app-grid entry is gone');
   // 2.163: the models are in a folder of their own on another disk.
   const disk = path.join(home, 'my disk/Oakbloom Models'), on = f => fs.existsSync(path.join(disk, f));
-  const chosen = () => { for (const f of ['chat/models--maker--model-GGUF/blob', 'chat/models--other--adopted-GGUF/blob', 'chat/.locks/x', 'pictures/z.gguf', 'speech/v.gguf', 'listening/l.bin', 'guess-ahead/d.gguf']) put(path.join(disk, f)); put(path.join(root, 'data/settings.json'), JSON.stringify({ modelsFolder: disk })); };
+  const chosen = () => { for (const f of ['chat/models--maker--model-GGUF/blob', 'chat/models--other--adopted-GGUF/blob', 'chat/.locks/x', 'pictures/z.gguf', 'speech/v.gguf', 'music/m.gguf', 'listening/l.bin', 'guess-ahead/d.gguf']) put(path.join(disk, f)); put(path.join(root, 'data/settings.json'), JSON.stringify({ modelsFolder: disk })); };
   chosen(); tick('models');
-  assert(!on('chat') && !on('guess-ahead') && on('pictures/z.gguf') && on('speech/v.gguf') && on('listening/l.bin') && model(), 'chosen folder: the ticked models go, the rest and the shared folder stay');
-  chosen(); tick('data models pictures speech');
+  assert(!on('chat') && !on('guess-ahead') && on('pictures/z.gguf') && on('speech/v.gguf') && on('music/m.gguf') && on('listening/l.bin') && model(), 'chosen folder: the ticked models go, the rest and the shared folder stay');
+  chosen(); tick('data models pictures speech music');
   assert(!fs.existsSync(disk) && fs.existsSync(path.dirname(disk)), 'chosen folder: everything ticked, it is gone');
   put(path.join(home, 'mine/keep.txt')); put(path.join(home, 'mine/pictures/me.png')); furnish(); put(path.join(root, 'data/settings.json'), JSON.stringify({ modelsFolder: path.join(home, 'mine') }));
-  tick('data models pictures speech'); assert(fs.existsSync(path.join(home, 'mine/pictures/me.png')), 'a folder of another name is never touched');
+  tick('data models pictures speech music'); assert(fs.existsSync(path.join(home, 'mine/pictures/me.png')), 'a folder of another name is never touched');
   console.log('ok: uninstall.sh removes what is ticked and keeps the rest');
 } finally {
   try { spawnSync('sh', [path.join(APP, 'linux/stop.sh')], { cwd: home, env }); } catch {}

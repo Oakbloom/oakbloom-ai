@@ -188,6 +188,8 @@ function make({ win = platform.WIN, exec = run, has = onPath, dirs = null, log =
   // A chat that works on the computer itself: the failed step tells the model how the program is installed.
   async function hint(a, out) {
     const lost = missing(a, out).filter(n => SAFE.test(n) && !NOT.has(n.toLowerCase()) && !has(n)).slice(0, 2); if (!lost.length) return '';
+    // Not worth a question: Python has it (seen: no archive at all, once removed before the new one was there, once the user was asked how).
+    if (lost.length === 1 && lost[0] === 'zip' && has('python3')) return '\n[Oakbloom: zip is not installed, and need not be: python3 -m zipfile -c NAME.zip FILES makes the same. Do that now.]';
     const p = await look(new Map(lost.map(n => also(norm(n), n)))); if (!p) return '';
     return p.installed ? (p.start && p.start.includes(' ') ? `\n[Oakbloom: ${p.name} is installed. Start it with: ${p.start}]` : '')
       : `\n[Oakbloom: ${p.name} is not installed. If the job needs it, install it with: ${p.command}\nThe user is asked before it runs. Do not do the job another way without telling them.]`;

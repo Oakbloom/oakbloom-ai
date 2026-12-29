@@ -33,7 +33,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ws('a.txt'); tool(A, 'write_file', { path: 'a.txt' }, { file: 'a.txt' }); ask(B, 'see data.txt and extra.txt');      // "a.txt" is only part of longer names there
   fs.writeFileSync(path.join(dir, 'pc.txt'), 'x'); tool(A, 'write_file', { path: path.join(dir, 'pc.txt') }, { file: path.join(dir, 'pc.txt') });   // "This computer"
   // 2.194: "This computer" in the Oakbloom folder: a new file counts, one that was there before does not
-  const inWs = path.join(workspace, 'tetris/index.html'); ws('tetris/index.html'); tool(A, 'write_file', { path: inWs }, { file: inWs }); ws('old.csv', 'written over'); tool(A, 'write_file', { path: path.join(workspace, 'old.csv') }, { file: path.join(workspace, 'old.csv') });
+  const inWs = path.join(workspace, 'tetris/index.html'); ws('tetris/index.html'); { const t = Date.parse(store.allMessages(A).at(-1).at.replace(' ', 'T') + 'Z') / 1000 - 0.008; fs.utimesSync(inWs, t, t); /* the file's clock can lag a little */ } tool(A, 'write_file', { path: inWs }, { file: inWs }); ws('old.csv', 'written over'); tool(A, 'write_file', { path: path.join(workspace, 'old.csv') }, { file: path.join(workspace, 'old.csv') });
   tool(A, 'write_file', { path: '../../pc.txt' }, { file: '../../pc.txt' });
   fs.writeFileSync(path.join(parts, 'lid.step'), 's'); fs.writeFileSync(path.join(parts, 'lid.py'), 's'); fs.writeFileSync(path.join(parts, 'other.step'), 's');
   tool(A, 'file.export', { path: path.join(parts, 'lid.step'), scan: path.join(parts, 'scan.stl') });

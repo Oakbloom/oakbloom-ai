@@ -39,4 +39,8 @@ function buttons(p, sv) {
   if (p.turnOn) return { no, go: sv ? `Installera ${p.name} på den här datorn. Ta först reda på hur tillverkaren själv installerar det här.` : `Install ${p.name} on this computer. First look up its maker's own way to install it here.` };
   return { no, go: sv ? `Ja, installera ${p.name} med det här kommandot${p.only ? '' : ' och använd det sedan till det jag bad om'}: ${p.command}` : `Yes, install ${p.name} with this command${p.only ? '' : ', then use it for what I asked'}: ${p.command}` };
 }
-module.exports = { goesWithout, swedish, beside, buttons };
+// 2.204: what the model reads after a no to CadQuery. Left alone it wrote a mesh program of its own for half an hour and said last that there is no STEP file.
+const NO_CAD = ' [Oakbloom: no CAD program is available in this chat, so no STEP file can be made. Say that first. Then give the exact steps and sizes to draw the part in a CAD program of the user\'s own, ' +
+  'and offer to make it as an STL mesh with a script, which takes longer. Start on the mesh only if the user asked for an STL.]';
+const noCad = (rows, i) => { if (!goesWithout(rows[i].content)) return ''; while (--i >= 0 && rows[i].role !== 'user') { const s = rows[i].data && rows[i].data.suggest; if (s) return s.id === 'cadquery' ? NO_CAD : ''; } return ''; };
+module.exports = { noCad, goesWithout, swedish, beside, buttons };

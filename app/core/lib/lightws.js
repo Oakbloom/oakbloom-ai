@@ -186,6 +186,7 @@ function wsPath(p) {
   const root = its && !at ? path.join(state.projects, its.folder) : folder();
   let rel = String(p || '').trim().replace(/\\/g, '/');
   rel = rel.replace(/^~\/Workspace\/?/i, '').replace(/^\/?workspace\/?/i, '').replace(/^\.\//, '');
+  rel = dirs.ownPath(rel, root);
   if (!rel || rel.endsWith('/')) throw new Error('give a file name, for example "hello.py"');
   if (/^[a-z]:/i.test(rel) || rel.startsWith('/')) throw new Error('use a path inside the workspace, for example "data/report.csv"');
   const full = path.resolve(root, rel);
@@ -204,6 +205,10 @@ function wsPath(p) {
 }
 const relOf = full => path.relative(folder(), full).split(path.sep).join('/');
 function clip(s) { return s.length > OUT_CAP ? `${s.slice(0, OUT_CAP / 4)}\n…(${s.length - OUT_CAP} characters cut)…\n${s.slice(-OUT_CAP * 3 / 4)}` : s; }
+
+// 2.204: a program that opens "Documents/Oakbloom/Workspace/x.xlsx" from inside that folder: the name it needs (seen: it then made those folders).
+const deeper = out => { const m = /no such file or directory(?:: |, \w+ )['"]([^'"\n]+)['"]/i.exec(out) || /access to this API[\s\S]*?resource: '([^'\n]+)'/i.exec(out), n = m && dirs.ownPath(m[1], folder()); if (!n) return ''; if (n !== m[1]) return n;
+  const near = findByName(folder(), path.basename(m[1])).filter(x => x !== m[1]); return near.length === 1 ? near[0] : ''; };   // "/attached/sales.csv" (seen)
 
 // ---------- running ----------
 function runNode(args, { input, timeout, signal }) {
@@ -248,6 +253,7 @@ function result(r, started, t, partsOn) {
     ? '\n[Oakbloom: programs with their own window cannot run here. Make one self-contained HTML file with JavaScript instead: it is shown in the chat and can be played there.]'
     : /pure Python 3 wheel/.test(out) ? '\n' + NEEDS_FULL
     : /^Could not download the packages this program imports/m.test(out) ? '' : /No module named|ModuleNotFoundError/.test(out) ? '\n[Oakbloom: there is no pip. Install a pure-Python package inside the script: import micropip; await micropip.install("name")]'
+    : deeper(out) ? `\n[Oakbloom: the program is in the workspace already. The file's name there: ${deeper(out)}]`
     : DEAD_END.test(out) ? '\n' + NEEDS_FULL : '';
   return {
     ok: r.code === 0, needsFull: hint.includes(NEEDS_FULL) || undefined, text: `Exit code: ${code} (${secs} s)\n` + (out ? `Output:\n${out}` : '(no output)') + ro + hint,
@@ -333,6 +339,11 @@ function writeBytes(p, buf) {
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, buf);
   return relOf(full);
+}
+// The bytes of a picture for a document (office.js).
+function readBytes(p) {
+  const full = wsPath(p); if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Error(`there is no picture ${p} in the workspace`);
+  return fs.readFileSync(full);
 }
 function readFile({ path: p }) {
   let full; try { full = wsPath(p); } catch (e) {
@@ -439,4 +450,4 @@ function listNames() {
 }
 function fileExists(p) { try { return fs.existsSync(wsPath(p)); } catch { return null; } }
 
-module.exports = { fetchPackages, packageStatus, setParts, partsPath, writeBytes, listNames, fileExists, configure, status, setup, definitions, label, execute, openFolder, runPython, runJavascript, wsPath, PYODIDE, state };
+module.exports = { fetchPackages, packageStatus, setParts, partsPath, writeBytes, readBytes, listNames, fileExists, configure, status, setup, definitions, label, execute, openFolder, runPython, runJavascript, wsPath, PYODIDE, state };
