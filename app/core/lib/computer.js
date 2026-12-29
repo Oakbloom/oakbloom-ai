@@ -82,7 +82,17 @@ const RISKS = [
   [/\b0\.0\.0\.0\b/, 'Other computers in your network may be able to open this.'],
   [/\b(reboot|poweroff|shutdown|halt)\b|\bsystemctl\s+(reboot|poweroff|suspend|hibernate|isolate|rescue|emergency)\b|\bloginctl\s+terminate|\bsystemctl\s+(?:\S+\s+)*(stop|restart|disable|mask)\s+(?:\S+\s+)*(gdm|display-manager)/, 'This closes your programs. Save your work first.'],
 ];
-const warningsFor = cmd => WIN ? WIN.warningsFor(cmd) : RISKS.filter(([re]) => re.test(cmd)).map(r => r[1]);
+RISKS.push([/\bmitigations=off\b|\bselinux=0\b|\bnopti\b|\bnospectre_v\d\b/, 'This turns off protection against attacks, for very little speed.']);
+// 2.210: "optimize my PC" with Qwen 4 turned off the service that finds printers, among others: what stops working stands on the card.
+const SERVICES = [
+  [/avahi/, 'Printers and other devices in your network may no longer be found.'], [/cups/, 'Printing stops working.'], [/bluetooth/, 'Bluetooth stops working: headphones, mouse, keyboard.'],
+  [/ModemManager/, 'Mobile internet through a SIM card or a USB modem stops working.'], [/NetworkManager(?!-wait)|wpa_supplicant|iwd|systemd-(?:networkd|resolved)/, 'The internet connection may stop working.'],
+  [/packagekit/i, 'The Software app may no longer find or install updates.'], [/dnf\S*-automatic|fwupd/, 'Some updates are no longer fetched by themselves.'], [/systemd-oomd|earlyoom/, 'When the memory is full, the whole computer may hang instead of one program closing.'],
+  [/chronyd|systemd-timesyncd/, 'The clock is no longer set by itself.'], [/fstrim/, 'The SSD is no longer looked after by itself.'], [/pipewire|wireplumber|pulseaudio/, 'Sound stops working.'], [/upower|power-profiles-daemon|tuned|thermald/, 'Power saving and the battery display may stop working.'],
+  [/firewalld|auditd/, 'This makes the computer less protected.'], [/smartd/, 'You are no longer told when a disk begins to fail.'], [/udisks2|gvfs/, 'USB sticks may no longer open by themselves.'],
+];
+const servicesOff = cmd => { const out = []; for (const m of String(cmd).matchAll(/\bsystemctl\s+(?:-\S+\s+)*(?:stop|disable|mask)\s+([^;&|\n]+)/g)) for (const [re, t] of SERVICES) if (re.test(m[1]) && !out.includes(t)) out.push(t); return out; };
+const warningsFor = cmd => WIN ? WIN.warningsFor(cmd) : [...RISKS.filter(([re]) => re.test(cmd)).map(r => r[1]), ...servicesOff(cmd)];
 // Never right, whatever the user is asked: everything on the disk, or the whole home folder.
 function hopeless(cmd, home = os.homedir()) {
   if (WIN) return WIN.hopeless(cmd, home);
@@ -533,10 +543,14 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       // 2.203: days between two dates, counted in seconds: a day is not 86400 of them when summer time begins in between (it came out one short).
       // 2.204: and today begins at midnight, not now.
       const run = WIN || !/\b86400\b/.test(p.run) || /\d:\d|\bstat\b|\bdate -r/.test(p.run) || !/\bdate (-u )?(-d|--date)/.test(p.run) ? p.run : p.run.replace(/\$\(date \+["']?%s["']?\)/g, '$(date -d "$(date +%F)" +%s)').replace(/\$\((?=date\b(?:[^()`]|\$\([^()`]*\))*\+["']?%s)/g, '$(TZ=UTC0 ');
-      const r = await start({ command: looks || WIN ? run : `set -o pipefail\n${run}`, cwd: from, secs, signal, looks, admin, onLine: l => { if (onProgress && Date.now() - last > 500) { last = Date.now(); onProgress({ line: l }); } } });
+      // 2.210: "sudo modprobe zram; swapon --show" ended with a green tick though the first half had failed: what fails on the way is written down.
+      const slips = looks || WIN ? null : path.join(dir, `.slips-${crypto.randomBytes(6).toString('hex')}`);
+      const r = await start({ command: !slips ? run : `set -o pipefail; __slips='${slips.replace(/'/g, "'\\''")}'; trap 'printf "%s\\0" "$BASH_COMMAND" >> "$__slips"' ERR\n${run}`, cwd: from, secs, signal, looks, admin, onLine: l => { if (onProgress && Date.now() - last > 500) { last = Date.now(); onProgress({ line: l }); } } });
       if (r.cwd) places.set(chatId, r.cwd);
       if (!looks) builtPages(had, began, [from, cwd()]);
       let back = await wayback.after(was, me.began, cwd()); back += wayback.chain(me.undos = me.undos || [], p.shown, back, r.code === 0); if (back) note(back.trim().split('\n').map(l => `  ${l}`).join('\n'));
+      let slipped = []; if (slips) try { slipped = fs.readFileSync(slips, 'utf8').split('\0').filter(c => c && !onlyLooks(c.replace(/^\s*sudo\s+/, ''), from)); } catch { /* nothing failed */ } finally { fs.rmSync(slips, { force: true }); }
+      slipped = r.code === 0 && !r.why ? [...new Set(slipped)].slice(0, 3).map(c => cut(c.replace(/\s+/g, ' ').trim(), 80)) : [];
       if (r.code === 141 && !looks && /\byes\b[^|;&]*\|/.test(p.run)) r.code = 0;                                // "yes |" is always cut off
       const all = r.out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''), took = `${r.secs.toFixed(1)} s`; let out = clip(all).trimEnd();
       // An install writes hundreds of lines: the model gets what came of it.
@@ -556,10 +570,14 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       if (r.code === 0 && !looks && /\btar\b[^|;&]*\s-?-?\w*c\w*/.test(p.shown) && /\.(?:tar(?:\.\w+)?|tgz)\b/.test(p.shown) && /\b(?:e-?mail|mail|send|share|mejla?|maila|skicka|dela)\b/i.test(said) && !/\btar\b|tgz/i.test(said))
         more += `\n[Oakbloom: the user wants to send this, and many people cannot open a .tar.gz. Make a .zip instead${WIN ? ' (Compress-Archive)' : ` (${hasZip() ? 'zip -r NAME.zip FOLDER' : 'python3 -m zipfile -c NAME.zip FOLDER'})`}, look that it is there, and name the .zip in your answer. The other one can stay.]`;
       more += require('./mixednumbers').inCommand(p.shown, cdsIn(p.shown, from), me.tables = me.tables || new Set());
+      // 2.210: seen: "dnf-makecache delayed the start by 8 s" in a start of 1.2 s. The list shows how long each one ran, side by side.
+      if (/\bsystemd-analyze\b[^|;&\n]*\bblame\b/.test(p.shown) && /^\s*(?:\d+min )?[\d.]+m?s \S+\.\w+$/m.test(all) && !/critical-chain/.test(p.shown))
+        more += '\n[Oakbloom: these ran side by side, many of them after the start was over. What the start waited for: systemd-analyze critical-chain]';
       const office = r.code !== 0 && /No module named '?(openpyxl|xlsxwriter|docx|pptx|reportlab|fpdf)\b/.exec(all);
       if (office) more += `\n[Oakbloom: ${office[1]} is not needed: read_file reads such a file and create_document writes it.]`;
-      if (!looks) note(`  ${r.why || `exit code ${r.code}`}, ${took}`);
-      return { ok: r.code === 0, setup: setup || !!lack || wasExpected || undefined, sources: [], output: out.slice(-6000), summary: r.why || (r.code === 0 ? `done in ${took}` : `exit code ${r.code}`),
+      if (slipped.length) more += `\n[Oakbloom: this part failed: ${slipped.join(' ; ')}]`;
+      if (!looks) note(`  ${r.why || `exit code ${r.code}`}, ${took}${slipped.length ? `; this part failed: ${slipped.join(' ; ')}` : ''}`);
+      return { ok: r.code === 0, setup: setup || !!lack || wasExpected || undefined, sources: [], output: out.slice(-6000), summary: r.why || (slipped.length ? `part of it failed: ${slipped[0]}` : r.code === 0 ? `done in ${took}` : `exit code ${r.code}`),
         text: `Exit code: ${r.code} (${took}${r.why ? `, ${r.why}` : ''})\n${out ? `Output:\n${out}` : '(no output)'}${r.cwd && r.cwd !== from ? `\nCurrent folder: ${r.cwd}` : ''}${copies.kept.length ? `\n[Copies made before this step: ${copies.kept.join(', ')}]` : ''}${back}${more}` };
     }
 

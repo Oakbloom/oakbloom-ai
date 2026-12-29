@@ -336,7 +336,7 @@ async function answer(content, first) {
     else if (ev.type === 'exec') { hits = 0; if (ev.looks) status('Running…'); const r = await runHere(ev); await json('POST', `/api/chats/${chat}/exec`, r).catch(() => {}); }
     else if (ev.type === 'step') {
       if (ev.status === 'running') { endText(); if (ev.label && !labels.has(ev.id)) { labels.set(ev.id, ev.label); held = ev.label; } }
-      else { say(); steps++; line(`  ${dim(LAST)} ${ev.status === 'done' && ev.summary !== 'not allowed by you' ? green(SIGN.ok) : red(SIGN.bad)} ${dim(safe(ev.summary || ev.status))}`); const f = ev.status === 'done' && (ev.saved || (ev.name === 'create_document' && ev.file)); if (f) line(`    ${dim('Saved:')} ${safe(f)}`); }
+      else { say(); steps++; line(`  ${dim(LAST)} ${/^part of it failed/.test(ev.summary) ? yellow(SIGN.warn) : ev.status === 'done' && ev.summary !== 'not allowed by you' ? green(SIGN.ok) : red(SIGN.bad)} ${dim(safe(ev.summary || ev.status))}`); const f = ev.status === 'done' && (ev.saved || (ev.name === 'create_document' && ev.file)); if (f) line(`    ${dim('Saved:')} ${safe(f)}`); }
     }
     else if (ev.type === 'error') { endText(); failed = true; line(red(safe(ev.message))); }
     else if (ev.type === 'stopped') { endText(); line(dim('Stopped.')); }
