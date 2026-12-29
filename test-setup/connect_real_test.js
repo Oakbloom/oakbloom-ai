@@ -24,6 +24,10 @@ async function connect(id) {
   // Used through the same code as a chat.
   const { client } = require('../app/core/lib/mcp'), use = async (id, steps) => { const c = client({ ...(await connector(id)), defaultCwd: T }, () => {}); await c.start(); try { return await steps(c); } finally { c.stop(true); } };
   await use('solidcraft-own', async c => console.log('SolidCraft tools:', c.tools().map(t => t.name).join(', ')));
+  // 2.206: a closed Blender is opened by itself. Without a graphics card its window cannot come up: then it is said, and nothing is left hanging.
+  const box = require('../app/core/lib/toolbox').make({ root: T, log: t => console.log(t) }), t0 = Date.now(), opened = await box.ready('blender');
+  console.log(`Opened by Oakbloom after ${Date.now() - t0} ms:`, JSON.stringify(opened)); assert(opened.note || /could not be opened|did not come on/.test(opened.error), 'closed Blender');
+  require('child_process').spawnSync(process.platform === 'win32' ? 'taskkill' : 'pkill', process.platform === 'win32' ? ['/IM', 'blender.exe', '/F'] : ['-x', 'blender']); await wait(3000);
   const b = spawn(found.blender.place, [], { stdio: ['ignore', 'pipe', 'pipe'] }); let own = '', ended = false, said = '';
   for (const s of [b.stdout, b.stderr]) s.on('data', d => { own += d; }); b.on('exit', c => { ended = true; own += ` (ended: ${c})`; });
   try {
