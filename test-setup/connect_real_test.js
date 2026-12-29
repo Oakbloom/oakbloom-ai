@@ -19,7 +19,7 @@ async function connect(id) {
   assert(found.blender.place, 'Blender was not found'); assert(found['solidcraft-own'].place, 'SolidCraft was not found');
   await connect('solidcraft-own');
   const note = (await connect('blender')).setupNote;
-  assert.match(note, /^Open Blender/, 'the add-on is on');            // a new Blender with no older settings: nothing for the user to do
+  assert.match(note, /^Ask for something in Blender/, 'the add-on is on');            // a new Blender with no older settings: nothing for the user to do
 
   // Used through the same code as a chat.
   const { client } = require('../app/core/lib/mcp'), use = async (id, steps) => { const c = client({ ...(await connector(id)), defaultCwd: T }, () => {}); await c.start(); try { return await steps(c); } finally { c.stop(true); } };

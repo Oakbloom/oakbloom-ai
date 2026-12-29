@@ -55,7 +55,7 @@ const make = () => lib.make({ root: T + '/root', catalog: [uv, real('freecad'), 
   const b = await tb.install('blender', ctx);
   assert.match(fs.readFileSync(T + '/uvx-args', 'utf8'), /mcp-for-blender==2.7.1 install-addon --addons-dir \/x\/5\.3\/scripts\/addons/);
   assert.match(fs.readFileSync(T + '/blender-args', 'utf8'), /--background --python-expr .* -- on/s);
-  assert.match(b.setupNote, /Open Blender/); assert.ok(b.readOnly.includes('get_scene_info'));
+  assert.match(b.setupNote, /Oakbloom opens it if it is closed/); assert.ok(b.readOnly.includes('get_scene_info'));
   assert.match(fs.readFileSync(T + '/uvx-env', 'utf8'), /utf-8/, 'Python prints UTF-8'); assert.equal(b.env.DISABLE_TELEMETRY, 'true'); assert.equal(b.env.BLENDER_MCP_SAFE_MODE, '1');
   assert.equal(await tb.undo('blender'), ''); assert.match(fs.readFileSync(T + '/blender-args', 'utf8'), /-- off/);
   // A version of Blender that was never opened: its settings are not saved for it, so its question about the old ones still comes.
