@@ -667,6 +667,8 @@ def _sides(g, sizes):
                                                             'depth': round(float(y['len']), 3), 'targets': [whole], 'name': f'WideEnd{k}'}})
             continue
         if q.get('lo') is not None:                          # 2.203: the room under a lip: a plain box
+            if q.get('fillets') and 'the roundings in a room under a lip' not in left:
+                left.append('the roundings in a room under a lip')
             lo_, hi_, t_ = [float(v) for v in q['lo']], [float(v) for v in q['hi']], math.radians(float(q.get('turn') or 0.0))
             out.append({'command': 'sketch.create', 'params': {'plane': {'origin': [0.0, 0.0, lo_[2]], 'x_dir': r6([math.cos(t_), math.sin(t_), 0.0]), 'y_dir': r6([-math.sin(t_), math.cos(t_), 0.0])},
                                                                'name': f'LipRoom{k}Sketch', 'offset': 0}})
@@ -1447,6 +1449,51 @@ def _levels(g, sizes, pfx='', plain=False):
         (x0, y0, z0), (x1, y1, z1) = [float(v) for v in c['lo']], [float(v) for v in c['hi']]
         tr = math.radians(float(c.get('turn') or 0.0))
         cr, sr = math.cos(tr), math.sin(tr)
+        fls = c.get('fillets') or []
+        if fls and len({(int(fl['j']), int(fl['q'])) for fl in fls}) == 1:
+            # 2.204: roundings left standing in the cut's corners (the room under a lip: at its floor, under the lip):
+            # the cut's outline seen along the wall, with those corners rounded, cut over the wall's length
+            lo_, hi_ = [x0, y0, z0], [x1, y1, z1]
+            jx, qx = int(fls[0]['j']), int(fls[0]['q'])
+            w = 3 - jx - qx
+            e = [np.array([cr, sr, 0.0]), np.array([-sr, cr, 0.0]), np.array([0.0, 0.0, 1.0])]
+            even = (jx, qx, w) in ((0, 1, 2), (1, 2, 0), (2, 0, 1))
+            xa, ya = (jx, qx) if even else (qx, jx)
+            pt = lambda vj, vq: [round(vj if even else vq, 4), round(vq if even else vj, 4)]
+            rad = {(int(fl['at']), int(fl['end'])): float(fl['r']) for fl in fls}
+            V3 = lambda v: P(v[:2]) + [float(v[2])]
+            td_ = lambda v: [0.0 if abs(x_) < 1e-6 else round(float(x_), 9) for x_ in v]
+            o3 = V3(lo_[w] * e[w])
+            o3[2] = round(o3[2] - g['BASE'], 4)
+            add('sketch.create', plane={'origin': o3, 'x_dir': td_(V3(e[xa])), 'y_dir': td_(V3(e[ya]))}, name=f'SideCut{k}Sketch', offset=0)
+            run = []
+            for at, end in ((0, 0), (1, 0), (1, 1), (0, 1)):                 # round the outline, corner by corner
+                cj_, cq_ = (lo_[jx], hi_[jx])[at], (lo_[qx], hi_[qx])[end]
+                r_ = rad.get((at, end))
+                if not r_:
+                    run.append(pt(cj_, cq_))
+                    continue
+                sj, sq = (1.0, -1.0)[at], (1.0, -1.0)[end]
+                a_, b_ = (cj_, cq_ + sq * r_), (cj_ + sj * r_, cq_)             # (on the wall, on the floor)
+                first, last = (a_, b_) if at == end else (b_, a_)               # (the way round: wall to floor at two corners, floor to wall at the others)
+                h_ = r_ * (1.0 - math.sqrt(0.5))
+                run.append(pt(*first))
+                if len(run) > 1:
+                    add('sketch.line', points=run)
+                add('sketch.arc.three_point', start=pt(*first), through=pt(cj_ + sj * h_, cq_ + sq * h_), end=pt(*last))
+                run = [pt(*last)]
+            head_ = next(c_ for c_ in cmds[::-1] if c_['command'] == 'sketch.create')
+            k0 = len(cmds) - 1 - cmds[::-1].index(head_)
+            start_ = next((c_['params'].get('points', [c_['params'].get('start')])[0] for c_ in cmds[k0 + 1:] if c_['command'] in ('sketch.line', 'sketch.arc.three_point')), None)
+            if start_ is not None and run[-1] != start_:
+                run.append(start_)
+            if len(run) > 1:
+                add('sketch.line', points=run)
+            add('sketch.finish')
+            add('solid.extrude', distance=round(hi_[w] - lo_[w], 4), operation='cut', name=f'SideCut{k}')
+            continue
+        if fls:
+            left.append('the roundings in a room under a lip')
         add('sketch.create', plane='XY', name=f'SideCut{k}Sketch', offset=round(z0 - g['BASE'], 4))
         add('sketch.line', points=[P([cr * x - sr * y_, sr * x + cr * y_]) for x, y_ in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], closed=True)
         add('sketch.finish')

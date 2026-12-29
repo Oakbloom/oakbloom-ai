@@ -43,6 +43,7 @@ const SVW = [
   [/^the rounded and chamfered edges$/, 'de rundade och fasade kanterna'],
   [/^sloping, curved and free-form faces$/, 'lutande, krökta och friformade ytor'],
   [/^wider hole ends, rooms under a lip and ball-shaped bosses$/, 'vidare håländar, utrymmen under en kant och klotformade klackar'],
+  [/^the roundings in a room under a lip$/, 'rundningarna i ett utrymme under en kant'],
   [/^the small cut beyond the foot of a sloping face$/, 'det lilla snittet bortom foten av en lutande yta'],
   [/^named sizes for the other sides \(they are written as cuts with plain numbers\)$/, 'namngivna mått för de andra sidorna (de är skrivna som snitt med rena tal)'],
 ];
