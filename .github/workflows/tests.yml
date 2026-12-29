@@ -212,6 +212,8 @@ jobs:
           node test-setup/t206_hole_steps_unit.js
           node test-setup/t206_lip_room_unit.js
           node test-setup/t207_added_steps_unit.js
+          node test-setup/t208_room_corners_unit.js
+          node test-setup/t208_added_follow_unit.js
           node test-setup/t206_ball_boss_unit.js
           node test-setup/t206_scan_say_unit.js
           node test-setup/t206_outline_sizes_unit.js

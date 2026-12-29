@@ -12,7 +12,7 @@ import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from oak_cq_design import ADDED_SOLID, CadError, Design, _n, _sized, _solid, added_run, added_whole, added_write  # noqa: E402
+from oak_cq_design import ADDED_SOLID, CadError, Design, _n, _sized, _solid, added_moved, added_on, added_run, added_whole, added_write  # noqa: E402
 
 VERSION = '1.0.0'
 ALLOWED = []
@@ -50,6 +50,9 @@ def _keeping(name):
             root = self.rooted(a[0], a[2] if len(a) > 2 else k.get('operation', 'new'), a[3] if len(a) > 3 else k.get('direction', 'positive'), a[1] if len(a) > 1 else k.get('distance'))
             if root:
                 k = dict(k, root=root)
+        on = None
+        if name in ('extrude', 'hole') and not self.deep and 'addfollow' not in os.environ.get('OAK_OFF', ''):
+            on = added_on(self, name, a, k)                   # 2.206: the wall it sits on, so that it follows it
         self.deep += 1
         try:
             r = getattr(Design, name)(self, *a, **k)
@@ -57,7 +60,7 @@ def _keeping(name):
             self.deep -= 1
         if not self.deep:
             plain = lambda v: [plain(x) for x in v] if isinstance(v, (list, tuple)) else {q: plain(x) for q, x in v.items()} if isinstance(v, dict) else float(v) if isinstance(v, float) else v
-            self.kept.append([name, plain(a), plain(k)])
+            self.kept.append([name, plain(a), plain(k)] + ([on] if on else []))
         return r
     return step
 
@@ -388,6 +391,14 @@ class Session:
         r = subprocess.run([sys.executable, '-c', first, os.path.dirname(os.path.abspath(__file__)), script], cwd=os.path.dirname(script), capture_output=True, text=True, timeout=900)
         said = (r.stdout or '').strip().splitlines()[-1:] or ['']
         ok = r.returncode == 0 and 'valid True' in said[0]
+        self.moved = []                                      # 2.206: added steps that moved with their walls in this build
+        for line in (r.stdout or '').splitlines() if ok else []:
+            if line.startswith('added steps moved with their walls: '):
+                try:
+                    import ast
+                    self.moved = ast.literal_eval(line.split(': ', 1)[1])
+                except Exception:
+                    pass
         return ok, said[0] if r.returncode == 0 else (r.stderr or '').strip().splitlines()[-1:][0] if (r.stderr or '').strip() else 'it did not run'
 
     def list_again(self, script, stem, why='still had the old sizes'):
@@ -454,7 +465,17 @@ class Session:
                         f.write(data)
                 raise CadError('the part cannot be built with ' + ', '.join(said) + f' ({how[:160]}); nothing was changed')
             self.add = None
-            return {'changed': said, 'rebuilt': how, 'step': stem + '.step', 'stl': stem + '.stl',
+            moved = ''
+            if getattr(self, 'moved', None):                 # 2.206: the new places are written into the script's ADDED
+                try:
+                    with open(script, encoding='utf-8') as f:
+                        now = f.read()
+                    with open(script, 'w', encoding='utf-8', newline='\n') as f:
+                        f.write(self.added_text(now, added_moved(self.added_steps(now), self.moved)))
+                    moved = '; ' + ', '.join(f'added step {i} moved {round(abs(sh), 2):g} mm with its wall' for i, sh in self.moved)
+                except Exception as e:
+                    sys.stderr.write(f'[oak_cq] added steps: new places not written ({str(e)[:120]})\n')
+            return {'changed': said, 'rebuilt': how + moved, 'step': stem + '.step', 'stl': stem + '.stl',
                     'note': "the part's own files were built again in place (the earlier version is replaced); file.export_step {path} saves a copy under another name" + self.list_again(script, stem)}
         if cmd in ('file.export_step', 'file.export_stl'):
             ext = '.step' if cmd == 'file.export_step' else '.stl'
@@ -522,6 +543,7 @@ class Session:
             d.bodies = [_solid(cq.importers.importStep(stem + '.step').val())]
             missed = added_run(d, steps)
             w = added_whole(d)
+            steps = added_moved(steps, d.moved)
             with open(script, 'w', encoding='utf-8', newline='\n') as f:
                 f.write(self.added_text(text, steps))
             added_write(w, stem)
@@ -610,7 +632,7 @@ class Session:
         a['steps'], d.kept = steps, []
         added_write(w, stem)
         n = sum(1 for x in steps if x[0] in ADDED_SOLID)
-        return {**r, 'added': f'step {n}, kept in {os.path.basename(script)} (it stays when a size is changed); {os.path.basename(stem)}.step and .stl are written again' + self.list_again(script, stem, 'did not have this step'),
+        return {**r, 'added': f'step {n}, kept in {os.path.basename(script)} (it stays when a size is changed; added.remove {{"step": {n}}} takes it away again); {os.path.basename(stem)}.step and .stl are written again' + self.list_again(script, stem, 'did not have this step'),
                 'volume': f'{_n(v0)} -> {_n(v1)} mm3', 'part': _sized(w)}
 
     def added_remove(self, p, script, stem, text):

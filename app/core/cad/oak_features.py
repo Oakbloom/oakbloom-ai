@@ -462,6 +462,8 @@ def _lead_cuts(sides, lead_k):
                     kind = e.geomType()
                     a_, b_ = e.startPoint(), e.endPoint()
                     if kind == 'LINE':
+                        if P2(a_) == P2(b_):                 # (2.206: an edge of a hair's length: no line)
+                            continue
                         sk.append({'command': 'sketch.line', 'params': {'points': [P2(a_), P2(b_)]}})
                     elif kind == 'CIRCLE' and (a_ - b_).Length < 1e-6:
                         sk.append({'command': 'sketch.circle.center', 'params': {'center': P2(e.arcCenter()), 'diameter': round(2 * e.radius(), 4)}})
@@ -677,6 +679,8 @@ def _sides(g, sizes):
         if q.get('lo') is not None:                          # 2.204: the room under a lip: a plain box
             if q.get('fillets') and 'the roundings in a room under a lip' not in left:
                 left.append('the roundings in a room under a lip')
+            if q.get('posts') and 'the round posts in a room under a lip' not in left:   # (2.206)
+                left.append('the round posts in a room under a lip')
             lo_, hi_, t_ = [float(v) for v in q['lo']], [float(v) for v in q['hi']], math.radians(float(q.get('turn') or 0.0))
             out.append({'command': 'sketch.create', 'params': {'plane': {'origin': [0.0, 0.0, lo_[2]], 'x_dir': r6([math.cos(t_), math.sin(t_), 0.0]), 'y_dir': r6([-math.sin(t_), math.cos(t_), 0.0])},
                                                                'name': f'LipRoom{k}Sketch', 'offset': 0}})
@@ -1486,6 +1490,7 @@ def _levels(g, sizes, pfx='', plain=False):
                 first, last = (a_, b_) if at == end else (b_, a_)               # (the way round: wall to floor at two corners, floor to wall at the others)
                 h_ = r_ * (1.0 - math.sqrt(0.5))
                 run.append(pt(*first))
+                run = [q_ for i_, q_ in enumerate(run) if i_ == 0 or q_ != run[i_ - 1]]     # (2.206: a rounding as wide as the box is thick leaves no line there)
                 if len(run) > 1:
                     add('sketch.line', points=run)
                 add('sketch.arc.three_point', start=pt(*first), through=pt(cj_ + sj * h_, cq_ + sq * h_), end=pt(*last))
@@ -1495,13 +1500,16 @@ def _levels(g, sizes, pfx='', plain=False):
             start_ = next((c_['params'].get('points', [c_['params'].get('start')])[0] for c_ in cmds[k0 + 1:] if c_['command'] in ('sketch.line', 'sketch.arc.three_point')), None)
             if start_ is not None and run[-1] != start_:
                 run.append(start_)
+            run = [q_ for i_, q_ in enumerate(run) if i_ == 0 or q_ != run[i_ - 1]]
             if len(run) > 1:
                 add('sketch.line', points=run)
             add('sketch.finish')
             add('solid.extrude', distance=round(hi_[w] - lo_[w], 4), operation='cut', name=f'SideCut{k}')
             continue
-        if fls:
+        if fls and 'the roundings in a room under a lip' not in left:
             left.append('the roundings in a room under a lip')
+        if c.get('posts') and 'the round posts in a room under a lip' not in left:   # (2.206)
+            left.append('the round posts in a room under a lip')
         add('sketch.create', plane='XY', name=f'SideCut{k}Sketch', offset=round(z0 - g['BASE'], 4))
         add('sketch.line', points=[P([cr * x - sr * y_, sr * x + cr * y_]) for x, y_ in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], closed=True)
         add('sketch.finish')
@@ -1818,6 +1826,8 @@ def _as_cuts(cmds, base=None, log=lambda s: None):
                 for e in e_m:
                     kind, a_, b_ = e.geomType(), e.startPoint(), e.endPoint()
                     if kind == 'LINE':
+                        if P2(a_) == P2(b_):                 # (2.206: an edge of a hair's length: no line)
+                            continue
                         sk.append({'command': 'sketch.line', 'params': {'points': [P2(a_), P2(b_)]}})
                     elif kind == 'CIRCLE' and (a_ - b_).Length < 1e-7:
                         sk.append({'command': 'sketch.circle.center', 'params': {'center': P2(e.arcCenter()), 'diameter': round(2 * e.radius(), 10)}})
@@ -2031,7 +2041,7 @@ def added(path):
     AX = {'XY': ([1, 0, 0], [0, 1, 0], [0, 0, 1]), 'XZ': ([1, 0, 0], [0, 0, -1], [0, 1, 0]), 'YZ': ([0, 1, 0], [0, 0, 1], [1, 0, 0])}
     r6 = lambda v: [round(float(q), 6) for q in v]
     sk, out, n = {}, [], 0
-    for name, a, kw in ast.literal_eval('[' + m.group(1) + ']'):
+    for name, a, kw in (x[:3] for x in ast.literal_eval('[' + m.group(1) + ']')):
         if name == 'sketch':
             sk[a[0]] = {'plane': a[1] if len(a) > 1 else 'XY', 'offset': float(a[2]) if len(a) > 2 else 0.0, 'items': []}
         elif name == 'line':
