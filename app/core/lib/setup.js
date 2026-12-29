@@ -626,6 +626,8 @@ async function downloadModel(base, id, signal, onProgress, file = INI, sidecars)
     }
   }
   if (!post.ok) sse.body.cancel().catch(() => {});
+  // 2.209: seen on a new computer: Hugging Face answered 429 (too many questions from one network), the engine only says this.
+  if (!post.ok && /resolves no file/i.test(why)) throw new Error('Hugging Face, where the models are, did not show the files of this model. It may be busy, or your network asked too often: try again in a few minutes.');
   if (!post.ok) throw new Error(`The engine refused the download (HTTP ${post.status}): ${why.slice(0, 200)}`);
   const files = new Map();
   const dec = new TextDecoder(); let buf = '', data = [];

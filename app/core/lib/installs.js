@@ -85,4 +85,11 @@ const SETUP = /^\s*(?:sudo\s+)?(?:dnf5?|rpm|flatpak|winget)\s/i;
 const onPath = n => String(process.env.PATH || '').split(':').some(d => d && fs.existsSync(path.join(d, n)));
 const can = () => platform.LINUX && onPath('dnf') && !fs.existsSync('/run/ostree-booted');
 
-module.exports = { bare, plain, commandFor, there, unknown, lacks, libsCommand, short, title, SETUP, SCRIPT, can };
+// What an update came to: its last line counts steps, "[86/86]", two for each package (seen: "86 packages updated" for 43).
+function updated(out) {
+  const sum = /^\s*Transaction Summary:\n((?:\s+\S.*\n)+)/m.exec(out), done = /^\s*(?:Complete!|Nothing to do\.)\s*$/m.exec(out); if (!done || (!sum && !/Nothing to do/.test(done[0]))) return '';
+  const gone = [], rows = out.split('\n'); let name = '';
+  for (const l of rows) { const m = /^\s*(\S.*?)\s{2,}\d+%\s*\|/.exec(l); if (m && m[1][0] !== '[') name = m[1]; else if (/Status code: [45]\d\d|Usable URL not found|Could not resolve/.test(l) && name && !gone.includes(name)) gone.push(name); }
+  return [sum && `Packages:\n${sum[1].trimEnd()}`, done[0].trim(), gone.length && `[Oakbloom: these sources of programs did not answer, so nothing came from them: ${gone.join(', ')}. Tell the user]`].filter(Boolean).join('\n');
+}
+module.exports = { bare, updated, plain, commandFor, there, unknown, lacks, libsCommand, short, title, SETUP, SCRIPT, can };
