@@ -203,7 +203,8 @@ async function after(was, since, cwd = was && was.cwd) {
       lines.push(`Undo for ${did.replace(/^the (.*?) it deleted$/, 'the $1 this step deleted')}, made by Oakbloom: ${WIN ? `powershell -ExecutionPolicy Bypass -File "${file}"` : `bash ${/^[\w./-]+$/.test(file) ? file : q(file)}`}${moved.length ? `\nTheir names now${moved.length > NAMED ? ` (${NAMED} of ${moved.length})` : ''}: ${moved.slice(0, NAMED).map(([a, b]) => `${path.basename(b)} -> ${path.relative(path.dirname(b), a)}`).join('; ')}. Tell the user these, not what the command was meant to give.` : ''}\nTell the user this command, not one of your own, and run it yourself when they ask you to put the ${n === 1 ? 'file' : 'files'} back.`);
     }
     // Seen: "mv" without the folder put the photos in the home folder, and the user read that they were where they had been.
-    const away = moved.filter(([to, from]) => path.dirname(to) !== path.dirname(from));
+    const away = moved.filter(([to, from]) => path.dirname(to) !== path.dirname(from)
+      && !was.command.includes(path.basename(path.dirname(to))));   // 2.206: "mv movie.mkv ~/Videos/" says where it goes; that was called a mistake
     if (away.length) lines.push(`${away.length === 1 ? '1 file is' : `${away.length} files are`} not in ${path.dirname(away[0][1])} any more, but in ${path.dirname(away[0][0])}. If the user did not ask for that, put ${away.length === 1 ? 'it' : 'them'} back and do it again with the folder in the new name.`);
     // Seen twice: exiftool made a folder named "%(" and moved the photos there, and the user read that they had been renamed.
     const TIME = /\d{4}:\d\d:\d\d|\d\d:\d\d:\d\d/;
