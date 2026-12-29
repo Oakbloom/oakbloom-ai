@@ -8,6 +8,8 @@ mkdir -p "$OUT/engine"; rm -f "$OUT/late"
 # The card is given back after LIMIT minutes, whatever is still running.
 ( exec >/dev/null 2>&1; sleep $((${LIMIT:-40} * 60 - ${LESS:-0})); touch "$OUT/late" "$OUT/engine/stop" ) & W=$!
 trap 'touch "$OUT/engine/stop"; pkill -P $W; kill $W 2>/dev/null' EXIT; n=0
+# An engine that ended by itself ends the round: nothing else is loaded after it.
+gone() { [ -f "$OUT/late" ] || kill -0 $E 2>/dev/null || { echo 'the engine ended by itself, so the round ends here:'; tail -5 "$R/engine.txt"; exit 3; }; }
 for which in $ORDER; do
   [ -f "$OUT/late" ] && break; n=$((n+1)); R=$OUT/$n-$which; [ -f "$R/done" ] && continue
   rm -rf "$R"; mkdir -p "$R" "$OUT/engine"; rm -f "$OUT/engine/calls.jsonl" "$OUT/engine/stop"
@@ -16,8 +18,10 @@ for which in $ORDER; do
   for _ in $(seq 60); do grep -q 'ready on' "$R/engine.txt" && break; kill -0 $E 2>/dev/null || { cat "$R/engine.txt"; exit 3; }; sleep 1; done
   echo "== $n $which"
   node "$HERE/questions.js" "$R/questions.jsonl" "${TIMES:-1}" || true
+  gone
   wc -l < "$OUT/engine/calls.jsonl" > "$R/before-jobs"
   "$HERE/start.sh" "$R/jobs" --only "$JOBS" --where window,pc || true
+  gone
   curl -s http://127.0.0.1:9940/who 2>/dev/null > "$R/who.json" || true; cp "$OUT/engine/calls.jsonl" "$R/"; cp "$OUT/engine/logs/arcangel.log" "$R/" 2>/dev/null || true
   touch "$OUT/engine/stop"; wait $E || true; rm -f "$OUT/engine/logs/arcangel.log"; [ -f "$OUT/late" ] && { echo "stopped after the time limit"; break; }; touch "$R/done"; sleep 5
 done

@@ -14,7 +14,7 @@ const mine = [];
 const MODEL = /\bllama(\.exe)? serve(-child)?\b(?!.*--models-preset)|arcangel\/serve\.py|sd-server/;   // the one with --models-preset only starts the others
 function loaded() {
   const all = execFileSync('ps', ['-eo', 'pid,ppid,args'], { encoding: 'utf8' }).split('\n').map(l => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter(Boolean).map(m => ({ pid: +m[1], ppid: +m[2], args: m[3] }));
-  return all.filter(p => MODEL.test(p.args) && !mine.includes(p.ppid) && !p.args.includes(FOLDER) && !/^\S*\b(ba)?sh /.test(p.args)).map(p => p.args.slice(0, 160));
+  return all.filter(p => MODEL.test(p.args) && !mine.includes(p.ppid) && !p.args.includes(FOLDER) && !/^\S*\b((ba)?sh|p?grep|pkill) /.test(p.args)).map(p => p.args.slice(0, 160));
 }
 (async () => {
   const theirs = loaded();
@@ -47,10 +47,12 @@ function loaded() {
     arc = require('../../app/core/lib/arcangel').make({ root: FOLDER, logDir: path.join(FOLDER, 'logs'), base, files: use, on: () => true, hw: () => hw, log: t => { who.last = t; say(t); } });
     arc.install(); arc.onFail((why, how) => say(`ArcAngel: ${why} (${how || 'failed'})`));
   }
+  let busy = 0, asked = 0;                              // answers being written now; when the end was asked for
   const server = http.createServer(async (q, r) => {
+    if (asked) { r.writeHead(503); r.end('the round is ending'); return; }
     const ctl = new AbortController(); r.on('close', () => { if (!r.writableFinished) ctl.abort(); });
     if (q.url === '/who') { r.writeHead(200, { 'Content-Type': 'application/json' }); r.end(JSON.stringify(who)); return; }
-    if (/chat\/completions/.test(q.url)) who.chats++;
+    if (/chat\/completions/.test(q.url)) { who.chats++; busy++; r.on('close', () => busy--); }
     try {
       let body = Buffer.alloc(0); for await (const d of q) body = Buffer.concat([body, d]);
       const a = await fetch(base + q.url, { method: q.method, headers: { 'Content-Type': 'application/json', ...(q.headers['x-oak-strict'] ? { 'X-Oak-Strict': '1' } : {}) }, body: /GET|HEAD/.test(q.method) ? undefined : body.toString('utf8'), signal: ctl.signal });
@@ -66,7 +68,8 @@ function loaded() {
   const end = async why => { if (ending) return; ending = true; say(`ending: ${why}`); server.close(); if (arc) { await arc.quit().catch(() => {}); await arc.stop('the round is over').catch(e => say(e.message)); } llama.kill(); setTimeout(() => { say('the card is free'); process.exit(0); }, 3000); };
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => end(s));
   llama.on('exit', c => end(`llama.cpp ended (${c})`));
-  setInterval(() => { if (fs.existsSync(path.join(FOLDER, 'stop'))) end('asked to'); }, 1000);
+  // The answer being written is finished first (3 minutes at most): ended in the middle of one, the card's driver wrote errors in its log.
+  setInterval(() => { if (!asked && fs.existsSync(path.join(FOLDER, 'stop'))) { asked = Date.now(); if (busy) say('asked to end: after this answer'); } if (asked && (!busy || Date.now() - asked > 180000)) end('asked to'); }, 1000);
   // Oakbloom opened by its owner in the meantime and asked something: they go first, this gives the card back.
   setInterval(() => { const o = loaded(); if (o.length) end(`another model is being loaded: ${o[0]}`); }, 2000);
   say(`ready on ${PORT}: ${model}${ARC ? ', with ArcAngel' : ''}`);
