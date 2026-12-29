@@ -488,7 +488,7 @@ function pictureCard(kind = 'picture') {
     if (!u) { text.textContent = 'This sound file is no longer available.'; bar.hidden = true; return; }
     const a = el('audio'); a.controls = true; a.preload = 'metadata'; a.setAttribute('aria-label', card._title || `${what} made by the model`); a.src = u;
     const acts = el('div', 'pic-actions'); acts.append(...fileButtons(id, u, id.split('.').pop()));
-    card.replaceChildren(a, acts); keepScrolled();
+    card.replaceChildren(GNOMEWIN ? ownPlayer(a) : a, acts); keepScrolled();
   });
   card.show = id => {
     if (card._done) return; card._done = true;
@@ -508,6 +508,29 @@ function pictureCard(kind = 'picture') {
     });
   };
   return card;
+}
+// 2.209: WebKitGTK's own player keeps a loading ring and "--:--" for a sound that plays: in Oakbloom's window on Linux the
+// buttons are ours. Play or pause, where it is, and the time; the sound element itself does the playing.
+const playTime = s => { const t = Number.isFinite(s) ? Math.max(0, Math.floor(s + 0.05)) : 0; return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+function ownPlayer(a) {
+  const box = el('div', 'player'), play = el('button', 'player-play'), at = el('input', 'player-at'), time = el('span', 'player-time'), path = d => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`;
+  a.controls = false; play.type = 'button'; at.type = 'range'; at.min = 0; at.max = 1000; at.step = 1; at.value = 0; at.setAttribute('aria-label', 'Where in the sound');
+  let held = false;
+  const show = () => {
+    const on = !a.paused && !a.ended, long = Number.isFinite(a.duration) ? a.duration : 0, now = held ? at.value / 1000 * long : a.currentTime;
+    if (play.dataset.on !== String(on)) { play.dataset.on = on; play.innerHTML = path(on ? 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z' : 'M8 5v14l11-7z'); play.title = on ? 'Pause' : 'Play'; play.setAttribute('aria-label', play.title); }
+    at.disabled = !long; if (!held) at.value = long ? Math.round(now / long * 1000) : 0;
+    at.style.setProperty('--done', `${at.value / 10}%`); time.textContent = `${playTime(now)} / ${long ? playTime(long) : '–:––'}`; at.setAttribute('aria-valuetext', time.textContent);
+  };
+  play.addEventListener('click', () => {
+    if (!a.paused && !a.ended) { a.pause(); return; }
+    for (const o of document.querySelectorAll('.player audio')) if (o !== a) o.pause();
+    a.play().catch(() => flashHint('This sound could not be played here. Use Open to play it in another program.'));
+  });
+  at.addEventListener('input', () => { held = true; show(); });
+  at.addEventListener('change', () => { if (Number.isFinite(a.duration)) a.currentTime = at.value / 1000 * a.duration; held = false; show(); });
+  for (const e of ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended', 'seeked']) a.addEventListener(e, show);
+  show(); box.append(play, at, time, a); return box;
 }
 function previewCard(spec, title, opts = {}) {
   const card = el('div', 'preview');

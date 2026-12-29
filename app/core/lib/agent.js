@@ -307,6 +307,15 @@ const KEEP_IMAGE_TURNS = 3;    // only the newest few messages with images send 
 const MAX_SHOTS = 2;
 // look_at_page calls per answer: small models rarely improve after a few looks, bigger ones can use more.
 // Has this chat already written, changed or read this file? Then replacing it is part of this chat's work.
+// The same change of the newest picture as one that was just made in this answer; not when the user wants several.
+function editedTwice(tried, args, said) {
+  if (/\b(?:two|three|four|five|several|different|versions?|variants?|variations?|times|twice|again|\d+|två|tre|fyra|flera|olika|varianter|versioner|gånger|igen)\b/i.test(said)) return false;
+  const words = t => new Set(String(t || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []), now = words(args.instruction);
+  return now.size > 0 && tried.some(t => {
+    if (t.name !== 'edit_picture' || t.ok === false || t.notWritten || (Number(args.picture) || 1) > 2) return false;
+    const old = words((t.args || {}).instruction), both = [...now].filter(w => old.has(w)).length; return both / (now.size + old.size - both) >= 0.6;
+  });
+}
 function touchedHere(rows, p) {
   const norm = x => String(x || '').trim().replace(/\\/g, '/').replace(/^~\/Workspace\/?/i, '').replace(/^\/?workspace\/?/i, '').replace(/^\.\//, '').toLowerCase();
   const want = norm(p);
@@ -1859,6 +1868,11 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         }
       }
       if (!refused && args && call.name === 'create_document') { const t = ics.instead(String((store.messages(chatId).filter(m => m.role === 'user').pop() || {}).content || ''), args.path); if (t) refused = { ok: false, notWritten: true, summary: 'a calendar file was asked for', text: t }; }
+      // 2.209: one asked-for change of a picture, made a second time on its own result (seen: twice the time, "I called it twice by mistake").
+      if (!refused && args && call.name === 'edit_picture') {
+        const twin = editedTwice(tried, args, asked());
+        if (twin) refused = { ok: true, notWritten: true, summary: 'already done', text: 'Not run again: you made this same change a moment ago, and the user sees the changed picture. Finish your answer. (If they want something else changed too, ask for only that.)' };
+      }
       const again = !refused && !!prev && prev.same && prev.at === changes && guarded(call.name, args); if (again) head.again();
       if (again) refused = { ok: true, notWritten: true, summary: 'already done',
         text: `Not run again: you have already done exactly this step twice in this answer, with the same result:\n${prev.text.slice(0, 600)}${prev.text.length > 600 ? "\n[…]" : ""}\nUse that result and go on to the next step of your plan (for a scan: start building the part).` };
@@ -2075,4 +2089,4 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   emit({ type: 'done', stats: totals() });
 }
 
-module.exports = { run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
+module.exports = { editedTwice, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
