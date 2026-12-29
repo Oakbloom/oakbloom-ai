@@ -2061,8 +2061,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       const note = await finishPart().catch(e => { console.log(`[best] ${e.message}`); return ''; });
       const built = b.step && b.score ? { step: b.step, w03: b.score.w03, w05: b.score.w05, volume: typeof b.volume === 'number' ? b.volume : undefined } : undefined;
       const before = rowsNow().filter(m => m.role === 'assistant' && m.data && m.data.built).pop();
-      const again = OFF.has('samepart') || !own || !before ? '' : SS.same(before.data.built, built, offertext.swedish(asked()));   // 2.204: the same part came out: say so first
-      const text = again + (own || describe(b)) + note;
+      const again = OFF.has('samepart') || !own || !before ? '' : SS.same(before.data.built, built, offertext.swedish(asked()), b.names);   // 2.204: the same part came out: only that is said
+      const text = (again || own || describe(b)) + note;
       emit({ type: 'text', text });
       const partFiles = [...appFiles].filter(f => text.includes(f)).map(f => path.basename(f));
       if (partFiles.length) emit({ type: 'partFiles', files: partFiles });

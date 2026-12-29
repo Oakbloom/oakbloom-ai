@@ -342,6 +342,31 @@ class Session:
         ok = r.returncode == 0 and 'valid True' in said[0]
         return ok, said[0] if r.returncode == 0 else (r.stderr or '').strip().splitlines()[-1:][0] if (r.stderr or '').strip() else 'it did not run'
 
+    def list_again(self, script, stem):
+        # 2.204: the same part as features for a CAD program (<name>-features.json) kept the old sizes after a change, and
+        # whoever opened it there got the old part. Written again from the script, checked against the new STEP; a list
+        # that cannot follow is taken away, and that is said.
+        path = stem + '-features.json'
+        if not os.path.isfile(path):
+            return ''
+        import subprocess
+        fresh = path + '.new'
+        try:
+            r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'oak_features.py'), script, fresh, stem + '.step'],
+                               cwd=os.path.dirname(script), capture_output=True, text=True, timeout=90)
+            info = json.loads((r.stdout or '').strip().splitlines()[-1])
+            if info and (info.get('check') or {}).get('same') and os.path.isfile(fresh):
+                os.replace(fresh, path)
+                return ''
+        except Exception as e:
+            sys.stderr.write(f'[oak_cq] feature list: {str(e)[:120]}\n')
+        for f in (fresh, path):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+        return f'. {os.path.basename(path)} still had the old sizes and could not be made again, so it was removed: tell the user'
+
     def run_clean(self, cmd, p):
         script, stem = self.clean, os.path.splitext(self.clean)[0]
         text, sizes = self.sizes_of(script)
@@ -381,7 +406,7 @@ class Session:
                         f.write(data)
                 raise CadError('the part cannot be built with ' + ', '.join(said) + f' ({how[:160]}); nothing was changed')
             return {'changed': said, 'rebuilt': how, 'step': stem + '.step', 'stl': stem + '.stl',
-                    'note': "the part's own files were built again in place (the earlier version is replaced); file.export_step {path} saves a copy under another name"}
+                    'note': "the part's own files were built again in place (the earlier version is replaced); file.export_step {path} saves a copy under another name" + self.list_again(script, stem)}
         if cmd in ('file.export_step', 'file.export_stl'):
             ext = '.step' if cmd == 'file.export_step' else '.stl'
             path = self.path(p.get('path'))
@@ -400,7 +425,7 @@ class Session:
             raise CadError(f'{cmd!r} is not a command. This part\'s sizes: id "parameters.list" shows them, id "parameters.change" with params {{changes: {{name: "12 mm"}}}} changes them.')
         raise CadError(f"this part is the one Oakbloom built from the scan ({os.path.basename(script)}): its sizes are named values. "
                        'parameters.list shows them, parameters.change changes them and builds the part again. A cut or a new shape cannot be added to '
-                       'this part here: say so to the user (it is done in a CAD program, on the STEP file). file.new only if the user asked for another, new part.')
+                       'this part here, nor by building the scan again: say so to the user (it is done in a CAD program, on the STEP file) and offer no new version. file.new only if the user asked for another, new part.')
         # (2.204: "For other changes start a new design with file.new" sent a model that was asked for one cut into
         # drawing the whole part again from nothing: 20 minutes, a worse part)
 
@@ -574,7 +599,8 @@ def call_tool(name, a):
             return {'design': os.path.basename(S.clean), 'built_by': 'Oakbloom, from the scan', 'step': stem + '.step',
                     'parameters': {k: v[1] for k, v in S.sizes_of(S.clean)[1].items()},
                     'change': 'call_command {id: "parameters.change", params: {changes: {name: "12 mm"}}} changes sizes and builds the part again; '
-                              'file.export_step {path} saves a copy; parameters.list shows what each size is'}
+                              'file.export_step {path} saves a copy; parameters.list shows what each size is',
+                    'cannot': 'new holes, cuts and shapes: not here, nor by building the scan again. Tell the user; it is done in a CAD program, on the STEP file'}
         return {**S.d.measure(), 'sketches': list(S.d.sketches), 'features': list(S.d.features), 'parameters': {k: S.num_param(k) for k in S.params}}
     raise CadError(f'unknown tool {name}')
 

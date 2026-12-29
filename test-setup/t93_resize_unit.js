@@ -36,6 +36,16 @@ out['use'] = tryit('design.use', {'design': info['design']})
 out['list'] = tryit('parameters.list', {})
 six = [q for q in out['list']['ok']['parameters'] if '6 of this size' in q.get('note', '')][0]
 out['six'] = six; out['v0'] = vol('flange-levels.step')
+import oak_features; lst = 'flange-levels-features.json'
+b2 = cq.Workplane('XY').box(40, 30, 10, centered=False).union(cq.Workplane('XY').box(12, 30, 25, centered=False)); S.write_stl('step.stl', np.array([[p.x, p.y, p.z] for p in b2.val().tessellate(0.01, 0.1)[0]])[np.array(b2.val().tessellate(0.01, 0.1)[1])])
+srv.as_built(L.build('step.stl', 'step-levels.step', 'step-levels.stl', design=os.path.abspath('step-levels.py')))
+out['first'] = (oak_features.write('step-levels.py', 'step-levels-features.json', 'step-levels.step') or {}).get('check')
+tryit('design.use', {'design': os.path.abspath('step-levels.py')})
+top = [q for q in srv.run('parameters.list', {})['parameters'] if q['name'].startswith('top')][-1]
+out['moved'] = tryit('parameters.change', {'changes': {top['name']: '30 mm'}})
+out['list_now'] = [c['params'] for c in json.load(open('step-levels-features.json'))['commands'] if c['command'] == 'parameters.add'] if os.path.isfile('step-levels-features.json') else []
+out['same_now'] = oak_features.check(json.load(open('step-levels-features.json'))['commands'], 'step-levels.step') if out['list_now'] else None
+tryit('design.use', {'design': info['design']})
 out['change'] = tryit('parameters.change', {'changes': {six['name']: '10 mm'}})
 out['v1'] = vol('flange-levels.step')
 out['nine'] = tryit('parameters.change', {'changes': {six['name']: '9 mm'}})
@@ -60,6 +70,11 @@ out['noid'] = tool('call_command', {'id': 'plist', 'params': {}})
 out['batch'] = tool('batch', {'commands': [{'command': 'parameters.list'}]})
 out['own'] = tool('call_command', {'id': 'file.export_step', 'params': {'path': os.path.abspath('flange-levels.step')}})
 out['new1'] = tool('batch', {'commands': [{'command': 'file.new'}, {'command': 'sketch.create', 'params': {'name': 's0', 'plane': 'XY'}}]})
+import subprocess
+open(lst, 'w').write('{"commands": []}'); keep_run = subprocess.run
+subprocess.run = lambda a, *q, **k: (_ for _ in ()).throw(OSError('no list')) if any(str(x).endswith('oak_features.py') for x in a) else keep_run(a, *q, **k)
+out['gone'] = [srv.run('parameters.change', {'changes': {six['name']: '10 mm'}})['note'], os.path.exists(lst)]
+subprocess.run = keep_run
 out['still'] = tool('call_command', {'id': 'parameters.list'})
 srv.run('file.new', {})
 out['inspect2'] = tool('inspect_design', {})
@@ -79,6 +94,8 @@ ok(r.change.ok && /valid True/.test(r.change.ok.rebuilt) && Math.abs((r.v0 - r.v
 ok(r.sketch.err && /parameters\.change/.test(r.sketch.err), 'other design commands say how to change this part: ' + JSON.stringify(r.sketch));
 ok(r.export.ok && Math.abs(r.v_copy - r.v1) < 1, 'export gives the rebuilt part');
 ok(r.bad.err && /nothing was changed/.test(r.bad.err) && Math.abs(r.v2 - r.v1) < 1 && r.text_ok, 'a size that cannot be built leaves the part as it was: ' + JSON.stringify(r.bad));
+ok(r.first && r.first.same && r.moved.ok && r.same_now && r.same_now.same && r.list_now.some(q => /^30(\.0)? mm$/.test(q.expression)), 'the list of features for a CAD program follows the change: ' + JSON.stringify([r.first, r.moved, r.same_now, r.list_now]));
+ok(/still had the old sizes and could not be made again, so it was removed/.test(r.gone[0]) && !r.gone[1], 'a list that cannot follow is removed, and that is said: ' + JSON.stringify(r.gone));
 ok(r.unknown.err && /Named values: /.test(r.unknown.err), 'an unknown name lists the names');
 ok(r.inspect.ok && /flange-levels\.py$/.test(r.inspect.ok.design) && Math.abs(r.inspect.ok.parameters[r.six.name] - 10) < 1e-6 && /parameters\.change/.test(r.inspect.ok.change), 'inspect_design shows the built part and its sizes: ' + JSON.stringify(r.inspect).slice(0, 300));
 ok(r.wrapped.ok && r.wrapped.ok.parameters.length >= 4, 'a command wrapped under a made-up id is still run: ' + JSON.stringify(r.wrapped).slice(0, 200));

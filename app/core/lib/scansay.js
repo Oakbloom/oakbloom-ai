@@ -115,14 +115,16 @@ function worse(last, built, sv) {
     : `\n\n*Oakbloom: the part made in this answer is further from the scan than the first build (${now} % against ${was} % within 0.3 mm), so the change has not worked. The first build is untouched: ${built.step}.*`;
 }
 // 2.204: asked to change something on the built part, the scan build ran again and gave the same part; the answer
-// was the first build's text once more and read as if the change had been made. The line that opens such an answer
-// (before: the build stored with the earlier answer, now: this one; '' when they differ).
-function same(before, now, sv) {
+// was the first build's text once more and read as if the change had been made. The whole answer in that case, short: a
+// user who asked for a hole had to find in thirteen lines that there is none.
+// (before: the build stored with the earlier answer, now: this one, names: its sizes; '' when they differ).
+function same(before, now, sv, names = []) {
   const eq = (a, b) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 0.05;
   if (!before || !now || !before.step || before.step !== now.step || !eq(before.w03, now.w03) || !eq(before.w05, now.w05)) return '';
   if (typeof before.volume === 'number' && typeof now.volume === 'number' && Math.abs(before.volume - now.volume) > 1e-4 * Math.abs(now.volume)) return '';
+  const n = names.slice(0, 8).join(', ') + (names.length > 8 ? ', …' : '');
   return sv
-    ? '**Ingenting ändrades.** Bygget gav samma del som förut. Om du bad om en ändring är den inte gjord: jag kan ändra de namngivna måtten som står sist, andra ändringar behöver ett CAD-program.\n\n'
-    : '**Nothing was changed.** The build gave the same part as before. If you asked for a change, it has not been made: I can change the named sizes listed at the end, other changes need a CAD program.\n\n';
+    ? `**Ingenting ändrades.** Skanningen byggdes en gång till och gav samma del som förut: ${now.step}. Nya hål, urtag och former kan inte läggas till på den delen här: det görs i ett CAD-program, i STEP-filen.${n ? ` Det jag kan ändra är de namngivna måtten: ${n}.` : ''}`
+    : `**Nothing was changed.** The scan was built once more and gave the same part as before: ${now.step}. New holes, cuts and shapes can't be added to that part here: that is done in a CAD program, on the STEP file.${n ? ` What I can change are its named sizes: ${n}.` : ''}`;
 }
 module.exports = { say, places, mm, worse, same, inSwedish };
