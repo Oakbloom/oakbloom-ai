@@ -323,9 +323,18 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
     };
   }
 
+  // 2.207: "a song with ACE-Step" made the model look for a separate ACE-Step tool in the package lists and the registry. The answer to such a
+  // search, at once; null: it is about something else.
+  function named(query) {
+    const q = String(query || '').toLowerCase().replace(/[^a-z0-9]/g, ''), m = list.find(x => q.includes({ ace: 'acestep', minimax: 'minimaxmusic' }[x.id])), now = m && inUse();
+    if (!m) return null;
+    if (now) return { ok: true, sources: [], summary: 'built in', text: `${m.name} is built into Oakbloom: your make_music tool makes the song${now === m ? ' with it' : `, now with ${now.name}. The user can choose ${m.name} under Setup, "Pictures, video & music"`}. Call make_music.` };
+    return { ok: true, sources: [], summary: 'not downloaded', text: `${m.name} is built into Oakbloom but not downloaded yet. Tell the user to download it under Setup, "Pictures, video & music".` };
+  }
+
   function stop() { for (const c of procs) { try { c.kill(); } catch { /* gone */ } } }
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* in use */ }
-  return { status, install, use, remove, make, tools, stop, installed, isBusy: () => busy, dir };
+  return { status, install, use, remove, make, tools, named, stop, installed, isBusy: () => busy, dir };
 }
 
 module.exports = { makeMusic, wanted, lengthFor, label, DEF, MODELS, artistIn, wantsShort };

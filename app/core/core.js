@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.206.0';
+const VERSION = '2.207.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -125,6 +125,17 @@ const programs = require('./lib/programs').make({ log: t => console.log(t) });
 const regCatalog = () => toolboxLib.CATALOG.concat(process.env.OAK_TEST_TOOLS ? require(path.resolve(process.env.OAK_TEST_TOOLS)) : []);
 const addedUnchecked = () => new Set((readSettings().connectors || []).map(c => c.unchecked).filter(Boolean));
 const cadReady = () => (readSettings().connectors || []).some(c => c && c.enabled !== false && toolOf(c) === 'cadquery');
+// 2.207: Stop is heard while a package list or the registry is read. Those took up to minutes on a slow network, and the answer went on until
+// they were done. The reading itself ends on its own time limit, and what it found is remembered for the next question.
+function untilStop(p, signal) {
+  if (!signal) return p;
+  p.catch(() => {});
+  return new Promise((ok, no) => {
+    const end = () => no(new Error('stopped')); if (signal.aborted) return end();
+    signal.addEventListener('abort', end, { once: true });
+    p.then(ok, no).finally(() => signal.removeEventListener('abort', end));
+  });
+}
 function suggestTools(chat = null) {
   const added = addedTools();
   // 2.46: a program that is already connected (also one set up by hand, not from the list) is never suggested again.
@@ -154,8 +165,13 @@ function suggestTools(chat = null) {
   const orConnect = p => { const t = p && p.install && p.install.installed && !p.install.already && canConnect(p.install.name); return t ? connectCard(t, p.install.keys) : p; };
   const self = { cadCard, cadOpen, orConnect, DEFS: toolboxLib.suggestDefs(open), has: n => n === 'suggest_tool' || n === 'find_tool',
     label: (n, a) => n === 'find_tool' ? `Looking up tools for ${require('./lib/plainsteps').cut(a && a.query, 40)}` : `Suggesting ${(toolbox.byId(a && a.id) || {}).name || (a && (a.registry || a.id) ? String(a.registry || a.id).split('/').pop() : 'a tool')}`,
-    async execute(n, a) {
+    async execute(n, a, signal) {
+      try { return await untilStop(self.find(n, a), signal); }
+      catch (e) { if (signal && signal.aborted) return { ok: false, sources: [], summary: 'stopped', text: 'The user pressed Stop.' }; throw e; }
+    },
+    async find(n, a) {
       if (n === 'find_tool') {
+        const song = chat && !/\b(mcp|connector|koppling)/i.test(chat().last) && music.named(a && a.query); if (song) return song;   // 2.207: "a song with ACE-Step"
         const p = orConnect(chat && await programs.offer(a && a.query, chat())); if (p) return p;         // 2.182: a program for the computer itself
         const c = chat && await insteadOfCad(a && a.query); if (c) return c;
         // 2.205: the user's own program, found here but not connected: no unchecked tool from the registry for it.
@@ -996,7 +1012,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
         offered: all.flatMap(m => (m.role === 'tool' && m.data && (m.data.install || m.data.suggest || {}).keys) || []) }; };
     // 2.198: a part wanted in a CAD program that is not here, and CadQuery is: it is switched on for the job (a small model offered to add
     // an unchecked SolidCraft tool instead).
-    const cadFor = !here && !hasPart && cadReady() ? ((await programs.cad({ ...aboutPrograms(), cadReady: true }).catch(() => null)) || {}).cad : undefined, cadHere = cadFor !== undefined;
+    const cadFor = !here && !hasPart && cadReady() ? ((await untilStop(programs.cad({ ...aboutPrograms(), cadReady: true }), abort.signal).catch(() => null)) || {}).cad : undefined, cadHere = cadFor !== undefined;
     const conns = await connectors.forChat(chatId, emit, {
       // 2.203: the program the user named is another one than CadQuery (it said "I assume that's the one you meant by SolidCraft")
       also: c => (cadFor && toolOf(c) === 'cadquery' ? `\n${cadFor} was not found on the user's computer. CadQuery is another program: say that you use it instead, and that the STEP file opens in ${cadFor}.` : ''),
@@ -1050,9 +1066,9 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const asked = conns && conns.askedFor ? conns.askedFor() : [];
     const ownOut = asked.length > 0 && !asked.some(n => /cadquery/i.test(n));
     const suggest = here ? null : suggestTools(aboutPrograms);
-    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()),
+    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => untilStop(programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()), abort.signal),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
-      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.orConnect(await suggest.cadCard(await programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() }))), atWork: () => programs.note(aboutPrograms()), copying: a => programs.copying(a, aboutPrograms()) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
+      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.orConnect(await suggest.cadCard(await untilStop(programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() }), abort.signal))), atWork: () => untilStop(programs.note(aboutPrograms()), abort.signal), copying: a => untilStop(programs.copying(a, aboutPrograms()), abort.signal) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
     catch (e) {
       // A model that crashes the engine while loading: fix the known cases in its settings and try once more.
@@ -1268,7 +1284,7 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
   if (!content && !saved.length && !files.length) return sendJson(res, 400, { error: 'the message is empty' });
 
   return answer(res, chatId, model, body.webSearch, emit => {
-    if (old) removeImagesOf(store.setAside(chatId, (store.messages(chatId).filter(r => r.id < old.id).pop() || { id: 0 }).id), saved);
+    if (old) removeImagesOf(store.setAside(chatId, (store.messages(chatId).filter(r => r.id < old.id).pop() || { id: 0 }).id, content), saved);
     const first = store.messages(chatId).length === 0;
     const data = {};
     if (saved.length) data.images = saved;

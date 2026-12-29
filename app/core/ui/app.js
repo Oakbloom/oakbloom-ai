@@ -770,7 +770,7 @@ const turnText = root => [...root.querySelectorAll('.md')].map(n => n._src || ''
 // 2.129: "‹ 1/2 ›" under a message that was edited or an answer that was written again: the earlier versions are kept.
 function versionSwitch(v) {
   const box = el('span', 'ver'), step = (icon, title, id) => {
-    const b = actionButton(icon, title, () => showVersion(id)); b.disabled = !id || state.busy; return b;
+    const b = actionButton(icon, title, () => showVersion(id)); b.disabled = !id || state.busy || !!(state.current && state.current.running); return b;
   };
   box.append(step('back', 'Earlier version', v.prev), el('span', 'ver-n', `${v.n}/${v.of}`), step('fwd', 'Later version', v.next));
   return box;
@@ -784,7 +784,16 @@ async function showVersion(id) {
 }
 async function loadVersions(chatId) {
   const c = await getJson(`/api/chats/${chatId}`).catch(() => null);
-  if (c && state.current && state.current.id === chatId) { state.current.versions = c.versions; refreshActions(); }
+  if (c && state.current && state.current.id === chatId) { state.current.versions = c.versions; if (state.busy) userVersions(); else refreshActions(); }
+}
+// 2.207: "2/2" stands under an edited message from the start, not only when its answer is done: it looked as if the rest of the chat was lost.
+function userVersions() {
+  for (const u of log.querySelectorAll('.msg.user')) {
+    const bar = u.querySelector('.actions'); if (!bar) continue;
+    bar.querySelectorAll('.ver').forEach(n => n.remove());
+    const v = ((state.current && state.current.versions) || []).find(x => x.on === 'user' && x.user === Number(u.dataset.id));
+    if (v) bar.prepend(versionSwitch(v));
+  }
 }
 // Go on from an answer in a new chat; this one stays as it is.
 async function branchFrom(root) {
@@ -822,12 +831,10 @@ function refreshActions() {
     const v = versions.find(x => x.on === 'answer' && x.user === userBefore(root));
     if (v) bar.prepend(versionSwitch(v));
   });
+  userVersions();
   for (const u of log.querySelectorAll('.msg.user')) {
     const bar = u.querySelector('.actions');
     if (!bar) continue;
-    bar.querySelectorAll('.ver').forEach(n => n.remove());
-    const v = versions.find(x => x.on === 'user' && x.user === Number(u.dataset.id));
-    if (v) bar.prepend(versionSwitch(v));
     if (bar.querySelector('.act:not(.ver .act)')) continue;
     bar.append(actionButton('copy', 'Copy message', b => navigator.clipboard.writeText(u._text || '').then(() => flashButton(b, 'Copied'))));
     if (u.dataset.id) bar.append(actionButton('edit', 'Edit message', () => startEdit(u)));
@@ -2246,7 +2253,7 @@ async function consume(r, turn, chatId, userNode, ctrl) {
       let ev; try { ev = JSON.parse(chunk.slice(6)); } catch { continue; }
       if (ctrl.signal.aborted) return;
       if (ev.type === 'gone') return true;
-      if (ev.type === 'user' && userNode) userNode.dataset.id = ev.id;
+      if (ev.type === 'user' && userNode) { userNode.dataset.id = ev.id; if (userNode._edited) loadVersions(chatId); }
       handle(turn, ev, chatId);
     }
   }
@@ -2254,7 +2261,7 @@ async function consume(r, turn, chatId, userNode, ctrl) {
 function detachStream() {
   if (state.stream) { state.stream.ctrl.abort(); state.stream = null; }
 }
-async function runStream(start, turn, chatId, userNode) {
+async function runStream(start, turn, chatId, userNode, refused) {
   detachStream();
   const ctrl = new AbortController();
   state.stream = { chatId, ctrl };
@@ -2264,7 +2271,7 @@ async function runStream(start, turn, chatId, userNode) {
   let gone = false;
   try {
     const r = await start(ctrl.signal);
-    if (!r.ok || !r.body) { turn.setStatus(''); turn.error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`); return; }
+    if (!r.ok || !r.body) { const why = (await r.json().catch(() => ({}))).error || `HTTP ${r.status}`; turn.setStatus(''); if (refused) refused(why); else turn.error(why); return; }
     gone = !!await consume(r, turn, chatId, userNode, ctrl);
   } catch (err) {
     if (!ctrl.signal.aborted) turn.error(`Lost contact with Oakbloom: ${err.message}`);
@@ -2272,7 +2279,7 @@ async function runStream(start, turn, chatId, userNode) {
     if (ctrl.signal.aborted) return;          // the window moved to another chat; the answer goes on in the Core
     if (state.stream && state.stream.ctrl === ctrl) state.stream = null;
     turn.flush(); turn.setStatus(''); turn.endThinking(); turn.stopLive();
-    setBusy(false);
+    setBusy(false); if (state.current && state.current.id === chatId) state.current.running = false;
     refreshActions();
     loadChats();
     // 2.180.1: the answer got done just before the window asked for it: the chat was left without its last answer.
@@ -2280,8 +2287,8 @@ async function runStream(start, turn, chatId, userNode) {
     else if (state.current && state.current.id === chatId) { input.focus(); sendQueued(chatId, state.stopped === chatId || !!turn.root.querySelector('.error')); }
   }
 }
-function streamAnswer(url, body, turn, chatId, userNode) {
-  return runStream(signal => api(url, { method: 'POST', body: JSON.stringify(body), signal }), turn, chatId, userNode);
+function streamAnswer(url, body, turn, chatId, userNode, refused) {
+  return runStream(signal => api(url, { method: 'POST', body: JSON.stringify(body), signal }), turn, chatId, userNode, refused);
 }
 // An answer that is being written while the window was elsewhere (or before a reload): show what has
 // happened so far and follow the rest.
@@ -2390,14 +2397,13 @@ async function continueAnswer() {
   await streamAnswer(`/api/chats/${state.current.id}/continue`, { model, webSearch: $('web').checked, research: $('research').checked, computer: $('pc').checked, thinking: state.thinking }, turn, state.current.id);
 }
 
-// Edit one of your messages: everything after it is replaced by a new answer.
-function startEdit(node) {
+// Edit one of your messages: a new version of the chat starts there, and the one before is kept (‹ 1/2 ›). text: what stood in the box before.
+function startEdit(node, text) {
   if (state.busy || node.classList.contains('editing')) return;
   node.classList.add('editing');
   const box = el('div', 'edit-box');
-  const ta = el('textarea', 'edit-input'); ta.value = node._text; ta.rows = Math.min(10, Math.max(2, node._text.split('\n').length));
-  const later = node.nextElementSibling && node.nextElementSibling.nextElementSibling;
-  const note = el('div', 'edit-note', later ? 'A new version starts from here. The one you see now is kept.' : '');
+  const ta = el('textarea', 'edit-input'); ta.value = text ?? node._text; ta.rows = Math.min(10, Math.max(2, ta.value.split('\n').length));
+  const note = el('div', 'edit-note', node.nextElementSibling ? 'A new version starts from here. The one you see now is kept.' : '');
   const cancel = el('button', 'btn-quiet', 'Cancel'); cancel.type = 'button';
   const save = el('button', 'btn-main', 'Send'); save.type = 'button';
   const bar = el('div', 'edit-bar'); bar.append(note, cancel, save);
@@ -2418,15 +2424,22 @@ function startEdit(node) {
     const hasMedia = node.querySelector('.thumbs, .files');
     if ((!text && !hasMedia) || !model || state.busy) return;
     close();
-    // remove everything after this message, then show the edited text
+    // take away everything after this message, then show the edited text (2.207: all of it comes back when the edit is refused)
+    const was = [...log.children], old = node._text; let no = '';
     while (node.nextElementSibling) node.nextElementSibling.remove();
-    node._text = text;
+    node._text = text; node._edited = true;
     let b = node.querySelector('.body');
     if (text) { if (!b) { b = el('div', 'body'); node.insertBefore(b, node.querySelector('.actions')); } b.textContent = text; } else if (b) b.remove();
     node.querySelector('.actions').textContent = '';
-    const turn = makeTurn(); log.append(turn.root);
+    const turn = makeTurn(), chat = state.current.id; log.append(turn.root);
     turn.setStatus('Reading your message…');
-    await streamAnswer(`/api/chats/${state.current.id}/messages/${node.dataset.id}/edit`, { content: text, model, webSearch: $('web').checked, research: $('research').checked, computer: $('pc').checked, thinking: state.thinking }, turn, state.current.id, node);
+    await streamAnswer(`/api/chats/${chat}/messages/${node.dataset.id}/edit`, { content: text, model, webSearch: $('web').checked, research: $('research').checked, computer: $('pc').checked, thinking: state.thinking }, turn, chat, node, why => { no = why; });
+    if (no && state.current && state.current.id === chat) {
+      node._text = old; b = node.querySelector('.body');
+      if (old) { if (!b) { b = el('div', 'body'); node.insertBefore(b, node.querySelector('.actions')); } b.textContent = old; } else if (b) b.remove();
+      log.replaceChildren(...was); refreshActions();
+      startEdit(node, text); flashHint(`The message was not changed: ${no}`, 8000); return;
+    }
     if (state.current) loadVersions(state.current.id);
   });
 }
