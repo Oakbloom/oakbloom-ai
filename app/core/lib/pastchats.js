@@ -38,6 +38,14 @@ const DEFS = [
 function make(store, chatId) {
   const project = store.chatProject(chatId);
   const where = project ? 'in this project' : 'outside projects';
+  const said = id => store.messages(id).filter(m => (m.role === 'user' || m.role === 'assistant') && m.content && m.content.trim() && !(m.data && m.data.hidden));
+  // 2.208: what the chat came to, when the excerpts are from before it. (Seen: 14,850 kr left in the first answer, 14,401 after "add a row
+  // for internet": the words of the search stood in the first answer only, and the old number was given as the result.)
+  function ending(h, ts) {
+    const all = said(h.id), last = all[all.length - 1]; if (!last || h.msgs.some(m => m.id >= last.id)) return '';
+    const ask = last.role === 'assistant' && all[all.length - 2]; const seen = Math.max(0, ...h.msgs.map(m => m.id));
+    return `\n   The chat went on after that, so numbers above may be out of date. It ends with:` + (ask && ask.role === 'user' && ask.id > seen ? `\n   User: ${excerpt(ask.content, [], 160)}` : '') + `\n   ${last.role === 'user' ? 'User' : 'Assistant'}, ${day(last.at)}: ${excerpt(last.content, ts)}`;
+  }
   return {
     DEFS,
     label(name, a) {
@@ -53,7 +61,7 @@ function make(store, chatId) {
         if (!hits.length) return { ok: true, text: `No earlier chats ${where} contain ${ts.map(t => `"${t}"`).join(', ')}. Say so if it matters; do not guess what was said.`, summary: 'nothing found', sources: [], chats: [] };
         const text = `Earlier chats ${where} that match ${ts.map(t => `"${t}"`).join(', ')} (best first). Use read_chat with an id to read one.\n\n` +
           hits.map((h, i) => `${i + 1}. "${h.title}" (id ${h.id}, last used ${day(h.updated)}; matches: ${h.matched.join(', ')})\n` +
-            h.msgs.map(m => `   ${m.role === 'user' ? 'User' : 'Assistant'}, ${day(m.at)}: ${excerpt(m.content, ts)}`).join('\n')).join('\n\n');
+            h.msgs.map(m => `   ${m.role === 'user' ? 'User' : 'Assistant'}, ${day(m.at)}: ${excerpt(m.content, ts)}`).join('\n') + (i < 3 ? ending(h, ts) : '')).join('\n\n');
         return { ok: true, text, summary: `${hits.length} chat${hits.length === 1 ? '' : 's'} found`, sources: [], chats: hits.map(h => ({ id: h.id, title: h.title })) };
       }
       if (name === 'read_chat') {
@@ -61,7 +69,7 @@ function make(store, chatId) {
         const c = /^[0-9a-f-]{36}$/.test(id) ? store.getChat(id) : null;
         if (!c || id === chatId) return { ok: false, text: 'Error: no such earlier chat. Use an id from search_chats.', summary: 'not found', sources: [] };
         if ((c.project || null) !== project) return { ok: false, text: `Error: that chat is not ${where}.`, summary: 'not available here', sources: [] };
-        const msgs = store.messages(id).filter(m => (m.role === 'user' || m.role === 'assistant') && m.content && m.content.trim() && !(m.data && m.data.hidden));
+        const msgs = said(id);
         const from = Math.max(1, parseInt(args.from, 10) || 1);
         let room = 14000; const parts = []; let i = from - 1;
         for (; i < msgs.length && room > 0; i++) {

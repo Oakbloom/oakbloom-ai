@@ -206,6 +206,7 @@ jobs:
           node test-setup/t211_slow_load_unit.js
           node test-setup/t212_saved_picture_unit.js
           node test-setup/t213_not_asked_unit.js
+          node test-setup/t214_chat_end_unit.js
           node test-setup/t203_first_unit.js
           node test-setup/t204_wayback_unit.js
           node test-setup/t206_offline_unit.js
