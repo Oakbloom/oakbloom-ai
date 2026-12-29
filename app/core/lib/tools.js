@@ -386,9 +386,9 @@ function makeTools({ web = true, wsAsleep = false, workspace = null, memory = nu
       if (/^(create_document|write_file)$/.test(name) && args && /\.(svg|html?)$/i.test(String(args.path || '').trim())) {
         const key = typeof args.content === 'string' ? 'content' : 'markdown', t = args[key];
         if (typeof t === 'string') {
-          const svg = /\.svg$/i.test(String(args.path).trim()), whole = svg ? /<svg[\s>][\s\S]*<\/svg>/i.exec(t) : /^[ \t]*```/m.test(t) && !/^\s*</.test(t) ? /(?:<!doctype html|<html)[\s\S]*<\/html>/i.exec(t) : null;
+          const svg = /\.svg$/i.test(String(args.path).trim()), whole = svg ? (/<svg[\s>][\s\S]*<\/svg>/i.exec(t) || /<svg\s[^>]*\/>/i.exec(t)) : /^[ \t]*```/m.test(t) && !/^\s*</.test(t) ? /(?:<!doctype html|<html)[\s\S]*<\/html>/i.exec(t) : null;
           if (svg && !whole) return { ok: false, text: 'Error: not written. An .svg file is one whole <svg …>…</svg> and nothing else; this has none, or it is not finished.', summary: 'not a whole drawing', sources: [] };
-          if (whole && (svg ? !/^\s*(?:<\?xml|<!--|<!doctype|<svg)/i.test(t) || !/<\/svg>\s*$/i.test(t) : true)) args = { ...args, [key]: whole[0] };
+          if (whole && (svg ? !/^\s*(?:<\?xml|<!--|<!doctype|<svg)/i.test(t) || !/(?:<\/svg>|\/>)\s*$/i.test(t) : true)) args = { ...args, [key]: whole[0] };
         }
       }
       // 2.49: a page, drawing or script asked for through create_document (seen three times with the workspace asleep) is

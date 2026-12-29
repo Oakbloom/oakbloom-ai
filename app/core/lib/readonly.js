@@ -288,7 +288,7 @@ function writtenOut(text) {
 // "$(systemctl is-active cups)" between double quotes, for echo and printf alone: what it gives is only shown. The mark stands for it.
 const GIVEN = '\ue000';
 function withGiven(text, cwd) {
-  if (text.includes(GIVEN) || /\bcd\b/.test(text)) return text;
+  if (text.includes(GIVEN) || text.includes('$((') || /\bcd\b/.test(text)) return text;
   return text.replace(/'[^']*'|"[^"`]*"/g, q => (q[0] === "'" ? q : q.replace(/\$\(([^()'"`$\\]*)\)/g, (all, c) => (onlyLooks(c, cwd) ? GIVEN : all))));
 }
 // Does this command only look? cwd: the folder it runs in.
