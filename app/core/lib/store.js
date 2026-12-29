@@ -177,11 +177,14 @@ function open(dataDir) {
     // ---------- earlier versions (2.129) ----------
     // Sets everything after message `after` aside as an earlier version. A tail with no answer in it (only an error) is
     // not worth keeping: it is deleted, and its rows are returned so their images can be removed.
-    setAside(chatId, after) {
+    // 2.207: but never what the user wrote: a message whose answer was stopped or failed was gone for good once it was edited.
+    // now: the text that takes its place; the same text sent again is no version.
+    setAside(chatId, after, now = null) {
       const tail = q.msgsFrom.all(chatId, after + 1).map(parse);
       if (!tail.length) return [];
       const full = q.msgs.all(chatId).filter(m => m.id > after).map(parse), ids = new Set(tail.map(m => m.id));
-      const answered = full.some(m => m.role === 'assistant' && (String(m.content).trim() || (m.data && m.data.toolCalls))) || q.versions.all(chatId).some(v => ids.has(v.after));
+      const answered = full.some(m => m.role === 'assistant' && (String(m.content).trim() || (m.data && m.data.toolCalls))) || q.versions.all(chatId).some(v => ids.has(v.after)) ||
+        full.some(m => m.role === 'user' && !(m.data && m.data.hidden) && String(m.content).trim() && String(m.content).trim() !== now);
       if (!answered) return this.deleteFrom(chatId, after + 1);
       db.exec('BEGIN');
       try { q.putAside.run(Number(q.newVersion.run(chatId, after, tail[0].id).lastInsertRowid), chatId, after); this.deleteFrom(chatId, after + 1); db.exec('COMMIT'); }

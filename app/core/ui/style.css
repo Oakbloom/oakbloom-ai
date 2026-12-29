@@ -167,6 +167,7 @@ input:placeholder-shown { text-overflow: ellipsis; }   /* a long hint in a narro
 .msg.user:hover .actions, .msg.user .actions:focus-within { opacity: 1; }
 .msg.ai .actions { opacity: .75; } .msg.ai:hover .actions { opacity: 1; }
 body.busy .actions { visibility: hidden; }
+body.busy .msg.user .ver { visibility: visible; }   /* 2.207: that the earlier version is kept is seen from the start */
 .msg.user .actions:has(.ver) { opacity: 1; }
 .ver { display: inline-flex; align-items: center; margin-right: 4px; color: var(--quiet); }
 .ver-n { font-size: 12.5px; font-variant-numeric: tabular-nums; min-width: 24px; text-align: center; }

@@ -1832,7 +1832,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       }
       if (early) refused = early;                            // 2.194: the program is looked up already
       // 2.194: not a copy of the user's own program inside the workspace.
-      if (!refused && args !== null && tools.copying && /^run_/.test(call.name)) { const p = await tools.copying(args).catch(() => null); if (p) refused = { ...p, text: `This step was not run. ${p.text}` }; }
+      if (!refused && args !== null && tools.copying && /^run_/.test(call.name)) { const p = await tools.copying(args).catch(() => null); if (p) refused = { ...p, text: `This step was not run. ${p.text}` }; else if (signal.aborted) refused = { ok: false, summary: 'stopped', text: 'The user pressed Stop: this step was not run.' }; }
       let traced = false, onComputer = false;
       if (!refused && args !== null && (!namedJob || (connectors.named(call.name) && /cadquery/i.test((connectors.connectorOf(call.name) || {}).name || ''))) && appFirst() && !appBuilt && !scanOf && toolNames.includes('part_sketches') && connectors && connectors.has(call.name) && /__(call_command|batch)$/.test(call.name) && call.name.split('__')[0] === String(cadTool() || '').split('__')[0]) {
         const all = store.messages(chatId);

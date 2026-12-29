@@ -365,7 +365,7 @@ function makeTools({ web = true, wsAsleep = false, workspace = null, memory = nu
       if (asleep && WS_NAMES.has(name)) wake();
       if (pictures && pictures.has(name)) return pictures.execute(name, args, signal, onProgress);
       if (connectors && connectors.has(name)) return connectors.execute(name, args, signal);
-      if (suggest && suggest.has(name)) return suggest.execute(name, args);
+      if (suggest && suggest.has(name)) return suggest.execute(name, args, signal);
       if (parts && parts.has(name)) return parts.execute(name, args, chatId);
       if (web && name === 'web_search') return webSearch(args, signal);
       if (web && name === 'read_web_page') {
