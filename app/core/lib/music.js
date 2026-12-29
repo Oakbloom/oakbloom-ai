@@ -21,7 +21,7 @@ const MINI = from('https://huggingface.co/mradermacher/MiniMax-Music3-GGUF/resol
 const OURS = from('https://github.com/oakbloom/oakbloom-ai/releases/download/music-program-dea01b4/');
 const speech = require('./speech');
 const MODELS = [
-  { id: 'ace', name: 'ACE-Step 1.5', maker: 'ACE Studio and StepFun', license: 'MIT', does: 'Songs with singing in many languages, Swedish too, and music without singing. Fast.',
+  { id: 'ace', name: 'ACE-Step 1.5', maker: 'ACE Studio and StepFun', license: 'MIT', does: 'Songs with singing in many languages, Swedish too, and music without singing. Fast: about 15 seconds for each minute of music on a card with 12 GB, and about a minute on one with 8 GB. At most 4 minutes long.',
     build: 'dea01b4', programs: ['ace-lm', 'ace-synth'], libs: ['libgomp.so.1', 'libvulkan.so.1'],
     packs: {
       linux: OURS('acestep-dea01b4-linux-x64.tar.gz', 17729662, '1a5a3f03a32d0a3cad384853bd9247feb4a17d74432e9d8524efd6171847f8a2'),
@@ -36,7 +36,7 @@ const MODELS = [
     } },
   { id: 'minimax', name: 'MiniMax Music 3', maker: 'MiniMax', license: 'MiniMax-Music3 Community License', licenseUrl: 'https://huggingface.co/MiniMaxAI/MiniMax-Music3/blob/main/LICENSE',
     does: 'Songs with singing, made mostly for English and Chinese. Music without singing too, though a voice can slip in. Slow: 3 to 4 minutes for each minute of music on a card with 12 GB. At most 3 minutes long.',
-    terms: 'Free to use, also to earn money with, on its maker\'s terms: say that the music is made with AI when you share it, do not copy other people\'s songs or voices, and show the name MiniMax-Music3 in a product you sell. Above 20 million dollars a year you need their permission.',
+    terms: 'Do not copy other people\'s songs or voices. In a product you sell, show the name MiniMax-Music3, and ask MiniMax first above $20 million a year.',   // that it is made with AI stands over both models
     needs: { ram: 15e9, vram: 11e9, say: '16 GB' },
     build: speech.BUILD, programs: ['llama-tts'], libs: [...speech.ENGINES.linux.libs, 'libvulkan.so.1'], packs: speech.ENGINES,
     usesMib: 11000, longest: 180,            // it took 11.9 GB of an Arc B580 for 3 to 4 minutes
@@ -286,7 +286,7 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
 
   function status() {
     const now = inUse(), speeds = readState().speeds;
-    return { supported: supported(), busy, models: list.map(m => ({ id: m.id, name: m.name, maker: m.maker, license: m.license, licenseUrl: m.licenseUrl, does: m.does, terms: m.terms, needs: m.needs, installed: has(m), inUse: m === now,
+    return { supported: supported(), busy, models: list.map(m => ({ id: m.id, name: m.name, maker: m.maker, license: m.license, licenseUrl: m.licenseUrl, does: m.does, terms: m.terms, needs: m.needs, installed: has(m), filesHere: Object.keys(m.files).every(k => haveFile(m, k)), inUse: m === now,
       toDownload: missingBytes(m), bytes: Object.values(m.files).reduce((n, f) => n + f.bytes, 0), speed: speeds[m.id] || null })) };
   }
 

@@ -275,7 +275,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
       };
       child.stdout.on('data', take); child.stderr.on('data', take);
       const end = () => { clearTimeout(timer); if (signal) signal.removeEventListener('abort', kill); procs.delete(child); };
-      child.on('error', e => { end(); reject(Object.assign(new Error(e.code === 'ENOENT' ? 'The picture engine is missing. Download it again under "Setup" → Pictures & video.' : blockedText), { blocked: e.code !== 'ENOENT' })); });
+      child.on('error', e => { end(); reject(Object.assign(new Error(e.code === 'ENOENT' ? 'The picture engine is missing. Download it again under "Setup" → Pictures, video & music.' : blockedText), { blocked: e.code !== 'ENOENT' })); });
       child.on('close', code => { end(); if (buf.trim()) onLine(buf, () => {}); resolve({ code, out, timedOut, ms: Date.now() - t0 }); });
     });
   }
@@ -495,7 +495,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
   function status() {
     const s = readState();
     return { supported: supported(), engine: haveEngine(), tag: tagNow(), busy, tuned: s.tuned && s.tuned.engine === tagNow() ? s.tuned : null,
-      models: Object.values(MODELS).map(m => ({ id: m.id, name: m.name, maker: m.maker, license: m.license, does: m.does, edits: !!m.edits, video: !!m.video, inUse: m.id === filmer(), needs: m.needs, terms: m.terms, installed: installed(m.id),
+      models: Object.values(MODELS).map(m => ({ id: m.id, name: m.name, maker: m.maker, license: m.license, does: m.does, edits: !!m.edits, video: !!m.video, inUse: m.id === filmer(), needs: m.needs, terms: m.terms, installed: installed(m.id), filesHere: m.files.every(haveFile),
         bytes: m.files.reduce((n, k) => n + files[k].bytes, 0), toDownload: installed(m.id) ? 0 : missingBytes(m.id),
         seconds: (s.seconds || {})[m.id] || null, editSeconds: (s.seconds || {})[m.id + '-edit'] || null, sharpSeconds: (s.seconds || {})[m.id + '-sharp'] || null,
         longSeconds: ((m.video || {}).long || []).map(n => [n, (s.seconds || {})[`${m.id}-${n}`]]).filter(x => x[1]) })) };
@@ -557,7 +557,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
             text: `Done: the ${name === 'make_picture' ? 'picture' : 'changed picture'} (${r.width} x ${r.height}, by ${r.model}) is now shown to the user in the chat. ` +
               'You cannot see it yourself, so do not claim that it came out right. Answer in one or two short sentences, without a link or an image tag.' +
               // 2.135: asked to change a picture without the model for it, the chat model drew a new one and said nothing about it.
-              (name === 'make_picture' && !e && chatPictures().length ? ` This is a new picture; the earlier one was not changed. If the user asked for a change, tell them that, and that ${MODELS.klein.name} can change a picture once it is downloaded in Setup → Pictures & video.` : '') +
+              (name === 'make_picture' && !e && chatPictures().length ? ` This is a new picture; the earlier one was not changed. If the user asked for a change, tell them that, and that ${MODELS.klein.name} can change a picture once it is downloaded in Setup → Pictures, video & music.` : '') +
               (r.small ? ' It was made on the processor, so it is smaller than usual.' : '') };
         } catch (err) {
           if (signal && signal.aborted) return { ok: false, text: 'The user stopped the picture.', summary: 'stopped', sources: [] };

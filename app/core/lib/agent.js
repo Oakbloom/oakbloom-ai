@@ -88,8 +88,8 @@ const SYSTEM = require('./platform').systemName();
 const ABOUT_BROWSER = 'The Browser button at the top right ' + (LINUX ? '' : 'of a chat (in Oakbloom\'s own window on Windows 11) ') + 'opens a browser next to the chat that the user and you both can use; it has its own sign-ins, cleared in Setup → General. ';
 // 2.120: and for the voices under Setup → Voice.
 const ABOUT_SPEECH = 'When asked in a chat ("make a sound file of this", "put a voice over the video"), Oakbloom makes sound files of a text and puts a voice over a video, with the natural voice, or with the user\'s own voice from a recording of 10 seconds (Setup → Voice → Your own voice, Chatterbox, an extra download of 1.2 GB). ';
-// 2.115: the same for the models under Setup → Pictures & video.
-const ABOUT_PICTURES = 'Setup → Pictures & video has models that make pictures, change pictures and make short videos (LTX-2.5: 5, 15 or 30 seconds with sound, 30 GB, needs 64 GB of memory; Wan 2.2: 5 seconds, silent and slower, 24 GB, needs 32 GB of memory; both need a graphics card with 12 GB; Setup chooses between them); once downloaded, the user just asks for one in a chat. The same tab has ACE-Step (6 GB) and MiniMax Music 3 (9 GB, needs a graphics card with 12 GB), which make songs, with or without singing. ';
+// 2.115: the same for the models under Setup → Pictures, video & music.
+const ABOUT_PICTURES = 'Setup → Pictures, video & music has models that make pictures, change pictures and make short videos (LTX-2.5: 5, 15 or 30 seconds with sound, 30 GB, needs 64 GB of memory; Wan 2.2: 5 seconds, silent and slower, 24 GB, needs 32 GB of memory; both need a graphics card with 12 GB; Setup chooses between them); once downloaded, the user just asks for one in a chat. It also has ACE-Step (6 GB) and MiniMax Music 3 (9 GB, needs a graphics card with 12 GB), which make songs, with or without singing. ';
 // 2.174: and for working on the computer itself.
 const ABOUT_COMPUTER = LINUX || process.platform === 'win32' ? 'To install programs or drivers, change settings or find faults on the computer itself, the user turns on Tools → This computer in a chat (you then run commands there, and they allow each change), or types oakbloom in a terminal. ' : '';
 // 2.203: asked "where do I change the workspace folder?" and "how do I add a connector?", it did not know, or asked which kind.
@@ -152,11 +152,11 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
     'You can make real pictures (photos, illustrations, paintings, logos, posters, cards) with make_picture. Use it whenever the user asks for a picture, photo, image or artwork of something; ' +
       'use an svg drawing only for diagrams, charts and simple icons, or when they ask for SVG. Write the prompt in English whatever language the user writes in, with the subject, setting, light and style. ' +
       (names.has('edit_picture') ? 'To change a picture in this chat (one the user attached or one you made) use edit_picture with an instruction in English. '
-        : 'You cannot change an existing picture: to change one you made, call make_picture again with a full prompt; for pictures the user attached, say that editing needs the FLUX.2 klein model from "Setup" → Pictures & video. ') +
+        : 'You cannot change an existing picture: to change one you made, call make_picture again with a full prompt; for pictures the user attached, say that editing needs the FLUX.2 klein model from "Setup" → Pictures, video & music. ') +
       (terminal ? 'The picture is saved as a file; say where. ' : 'The picture is shown in the chat by itself. ') + 'Make one picture per request unless the user asks for more, and never say that you made a picture without calling the tool.');
   else if (tools.length && !(computerRules && !require('./pictures').wantsPicture(said))) lines.push(
     'You cannot make photos or artwork yet. If the user asks for a picture, photo or painting of something (not a chart: make that as a picture file with a program), always say that Oakbloom can make them with a picture model ' +
-      'that the user can download ' + (terminal ? 'in its window (oakbloom window), under Setup → Pictures & video.' : 'under "Setup" → Pictures & video; you can offer an svg drawing.'));
+      'that the user can download ' + (terminal ? 'in its window (oakbloom window), under Setup → Pictures, video & music.' : 'under "Setup" → Pictures, video & music; you can offer an svg drawing.'));
   if (names.has('search_document')) {
     lines.push('Large attached documents (marked [doc:id]) are not in the chat in full, only their start. To answer about one, search it with search_document ' +
       '(try several searches with different words, in the language of the document), read the useful pages with read_document, and give the page numbers you used. ' +

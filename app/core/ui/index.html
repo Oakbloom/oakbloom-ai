@@ -32,7 +32,7 @@
       <nav id="setup-tabs" class="setup-tabs" role="tablist" aria-orientation="vertical" aria-label="Setup sections">
       <button type="button" role="tab" class="nav-row" data-tab="general"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></g></svg><span>General</span></button>
       <button type="button" role="tab" class="nav-row" data-tab="models"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3"/></g></svg><span>Model</span></button>
-      <button type="button" role="tab" class="nav-row" data-tab="pictures"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17l5-4 3.5 2.6L16 12l4.5 4"/></g></svg><span>Pictures &amp; video</span></button>
+      <button type="button" role="tab" class="nav-row" data-tab="pictures"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17l5-4 3.5 2.6L16 12l4.5 4"/></g></svg><span>Pictures, video &amp; music</span></button>
       <button type="button" role="tab" class="nav-row" data-tab="voice"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></g></svg><span>Voice</span></button>
       <button type="button" role="tab" class="nav-row" data-tab="memory"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h10a1 1 0 0 1 1 1v16l-6-4.2-6 4.2v-16a1 1 0 0 1 1-1z"/></g></svg><span>Memory</span></button>
       <button type="button" role="tab" class="nav-row" data-tab="workspace"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></g></svg><span>Files &amp; folders</span></button>
@@ -234,18 +234,18 @@
         </div>
       </section>
       <section class="set" data-tab="pictures">
-        <h3>Models</h3>
+        <h3>Pictures</h3>
         <div class="card bare">
-          <p class="quiet">Download a model once, then ask for a picture or a short video in any chat. They are made on this computer.</p>
+          <p class="quiet">Download a model once, then ask for a picture in any chat, or for a change in one. All on this page is made on this computer.</p>
           <div id="pic-notes"></div>
           <div id="pic-models" class="picks"></div>
         </div>
       </section>
-      <section class="set" data-tab="pictures" id="pic-engine-card" hidden>
-        <h3>Picture engine</h3>
-        <div class="card">
-          <div id="pic-engine" class="kv"></div>
-          <div class="actions-row" id="pic-actions"></div>
+      <section class="set" data-tab="pictures" id="video-card" hidden>
+        <h3>Video</h3>
+        <div class="card bare">
+          <p class="quiet">Makes short video clips when you ask in a chat.</p>
+          <div id="video-models" class="picks"></div>
         </div>
       </section>
       <section class="set" data-tab="pictures">
@@ -254,6 +254,13 @@
           <p class="quiet">Makes songs with singing, or music without, when you ask in a chat. Say that a song is made with AI when you share it.</p>
           <div id="music-notes"></div>
           <div id="music-models" class="picks"></div>
+        </div>
+      </section>
+      <section class="set" data-tab="pictures" id="pic-engine-card" hidden>
+        <h3>Picture and video engine</h3>
+        <div class="card">
+          <div id="pic-engine" class="kv"></div>
+          <div class="actions-row" id="pic-actions"></div>
         </div>
       </section>
       <section class="set" data-tab="voice">

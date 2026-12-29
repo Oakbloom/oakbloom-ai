@@ -26,11 +26,13 @@ $('setup-tabs').addEventListener('keydown', e => {   // up and down, Home and En
   if (to === undefined) return;
   e.preventDefault(); showSetupTab(setupTabs[to].dataset.tab); setupTabs[to].focus();
 });
+// 2.205: what has scrolled up fades out under the section's name, instead of being cut in the middle of a line.
+document.querySelector('.setup-body').addEventListener('scroll', e => e.target.classList.toggle('scrolled', e.target.scrollTop > 4), { passive: true });
 // The side list shows the chats, or Setup's sections.
 function setupShown(on) {
   $('setup').hidden = !on; $('side-setup').hidden = !on; $('side-chats').hidden = on;
   document.body.classList.toggle('in-setup', on);
-  if (on) document.querySelector('#setup-tabs [aria-selected="true"]').focus({ preventScroll: true });
+  if (on) document.querySelector('#setup-tabs [aria-selected="true"]').focus({ preventScroll: true, focusVisible: false });   // the row is marked already; the ring comes with the arrow keys
   if (GNOMEWIN) sayToWindow('title:' + (on ? 'Setup' : $('title').textContent));   // its header bar names what is open
 }
 function openSetup(tab) {
@@ -591,7 +593,7 @@ const markWelcomed = () => { state.settings.welcomed = true; api('/api/settings'
 const wl = { s: null, pics: null, pick: null, tiny: null, abort: null, running: false };
 // 2.34.1: pictures are offered (not ticked) only where they work well: a graphics card with 6 GB or more, 16 GB memory,
 // no Smart App Control (it blocks the unsigned picture engine), and room on the disk next to the chat model.
-// Everyone else finds them under Setup → Pictures & video. Returns the bytes to download, or 0 for "do not offer".
+// Everyone else finds them under Setup → Pictures, video & music. Returns the bytes to download, or 0 for "do not offer".
 function welcomePicturesBytes() {
   const h = (wl.s && wl.s.hardware) || {}, p = wl.pics, m = p && p.models.find(x => x.id === 'zimage');
   if (!m || m.installed || !p.supported || p.smartAppControl === 'on') return 0;
@@ -723,7 +725,7 @@ async function runWelcome() {
   state.settings.model = wl.pick.id;
   msg.className = 'wl-msg ok';
   msg.textContent = $('wl-voice').checked ? 'All set! Type a question, or click the microphone (or the talk button next to it) and just talk.' : 'All set! Ask your first question.';
-  if (noPics) msg.textContent += ' The picture model was not installed; you can try again under "Setup" → Pictures & video.';
+  if (noPics) msg.textContent += ' The picture model was not installed; you can try again under "Setup" → Pictures, video & music.';
   else if ($('wl-pics').checked) msg.textContent += ' For a picture, just ask for one in a chat.';
   $('wl-go').textContent = 'Start chatting'; $('wl-self').hidden = true; $('wl-foot').textContent = 'You can change the voice, pictures and more later under "Setup" (bottom left).';
   $('wl-go').focus();
@@ -951,12 +953,12 @@ $('mem-on').addEventListener('change', async () => {
 
 // ---------- pictures (2.34) ----------
 async function refreshPictures() {
-  const box = $('pic-models'), notes = $('pic-notes');
-  let p; try { p = await getJson('/api/pictures'); } catch (e) { box.textContent = ''; notes.textContent = e.message; return; }
-  notes.textContent = ''; box.textContent = '';
+  const box = $('pic-models'), films = $('video-models'), notes = $('pic-notes');
+  let p; try { p = await getJson('/api/pictures'); } catch (e) { box.textContent = films.textContent = ''; $('video-card').hidden = true; notes.textContent = e.message; return; }
+  notes.textContent = ''; box.textContent = films.textContent = '';
   const note = (t, cls) => notes.append(el('p', 'small pic-note' + (cls ? ' ' + cls : ''), t));
   const any = p.models.some(m => m.installed), anyPic = p.models.some(m => m.installed && !m.video);
-  $('pic-engine-card').hidden = !anyPic;
+  $('pic-engine-card').hidden = !anyPic; $('video-card').hidden = !p.supported;
   if (!p.supported) { note('Making pictures needs Windows or Linux on an ordinary (x64) computer for now.', 'warn-text'); return; }
   if (p.smartAppControl === 'on') note('Smart App Control is on and blocks the picture engine, because it is not signed. To make pictures, ' + SAC_OFF + (any ? '' : ' Oakbloom tries the engine first and downloads the large models only if it runs.'), 'warn-text');
   const hw = setupInfo && setupInfo.hardware;
@@ -965,18 +967,18 @@ async function refreshPictures() {
   for (const m of p.models) {
     const c = el('div', 'pick' + (m.id === 'zimage' && !m.installed ? ' rec' : ''));
     const top = el('div', 'pick-top');
-    top.append(el('span', 'pick-label', m.video ? 'Make videos' : m.edits ? 'Edit pictures' : 'Make pictures'));
+    top.append(el('span', 'pick-label', m.name), el('span', 'quiet small', m.maker));   // 2.205: the section says what it makes, the card which model it is
     const choice = m.video && m.installed && p.models.filter(x => x.video && x.installed).length > 1;   // two video models: one is in use
     if (m.installed) top.append(el('span', 'badge ok', choice && m.inUse ? 'In use' : 'Installed')); else if (m.id === 'zimage') top.append(el('span', 'badge', 'Start here'));
     const times = [m.seconds && `a new ${m.video ? 'video' : 'picture'} takes about ${picTime(m.seconds)}`, m.sharpSeconds && `a sharper one about ${picTime(m.sharpSeconds)}`, ...(m.longSeconds || []).map(([n, t]) => `one of ${n} seconds about ${picTime(t)}`), m.editSeconds && `a change about ${picTime(m.editSeconds)}`].filter(Boolean).join(', ');
-    c.append(top, el('div', 'pick-name', `${m.name} · ${m.maker}`),
-      el('div', 'quiet small', m.installed ? (times ? `On this computer ${times}` : m.video ? 'Ready: ask for a video in a chat' : m.edits ? 'Ready: say in a chat what to change in a picture' : 'Ready: ask for a picture in a chat') : `${fmtGB(m.toDownload)} download · license ${m.license}`), el('div', 'small', m.does));
+    c.append(top,
+      el('div', 'quiet small', m.installed ? (times ? `On this computer ${times}` : m.video ? 'Ready: ask for a video in a chat' : m.edits ? 'Ready: say in a chat what to change in a picture' : 'Ready: ask for a picture in a chat') : leftToGet(m)), el('div', 'small', m.does));
     if (m.terms) c.append(el('div', 'quiet small', m.terms));
     const short = !m.installed && m.needs ? tooSmallFor(m.needs, hw) : '';
     if (short) c.append(el('div', 'small warn-text', short));
     const act = el('div', 'pick-act');
     if (short) act.hidden = true;
-    else if (!m.installed) act.append(button('Download', m.edits || m.video ? 'btn-quiet' : 'btn-main', e => runJob('/api/pictures/install', { id: m.id }, `Downloading ${m.name}`, () => refreshPictures(), e.currentTarget)));
+    else if (!m.installed) act.append(button(m.filesHere ? 'Finish setup' : 'Download', m.edits || m.video ? 'btn-quiet' : 'btn-main', e => runJob('/api/pictures/install', { id: m.id }, m.filesHere ? `Finishing ${m.name}` : `Downloading ${m.name}`, () => refreshPictures(), e.currentTarget)));
     else {
       const del = button('Remove', 'btn-quiet', async e => {
         const b = e.currentTarget;
@@ -994,7 +996,7 @@ async function refreshPictures() {
       }));
       act.append(del);
     }
-    c.append(act); box.append(c);
+    c.append(act); (m.video ? films : box).append(c);
   }
   if (!anyPic) return;
   const t = p.tuned;
@@ -1015,6 +1017,8 @@ function tooSmallFor(needs, hw) {
   if (!hw.gpu || (card && card < needs.vram)) less.push(hw.gpu ? `a graphics card with ${Math.round(card / GB)} GB` : 'no separate graphics card');
   return less.length ? `Needs ${needs.say} of memory and a graphics card with 12 GB. This computer has ${less.join(' and ')}.` : '';
 }
+// Before it is installed: what is left to download, and its license. With all of the model's files here, only its small program is missing.
+const leftToGet = m => `${m.filesHere ? `The model is already on this computer · ${fmtGB(m.toDownload)} left to download` : `${fmtGB(m.toDownload)} download`} · ${/licen[sc]e/i.test(m.license) ? m.license : `license ${m.license}`}`;
 const picTime = s => (s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`);
 
 // ---------- music (see core/lib/music.js) ----------
@@ -1028,10 +1032,10 @@ async function refreshMusic() {
   const hw = setupInfo && setupInfo.hardware, any = s.models.some(m => m.installed), choice = s.models.filter(m => m.installed).length > 1;
   for (const m of s.models) {
     const c = el('div', 'pick' + (m.id === 'ace' && !any ? ' rec' : '')), top = el('div', 'pick-top'), r = m.speed && m.speed.ratio;
-    top.append(el('span', 'pick-label', 'Make music'));
+    top.append(el('span', 'pick-label', m.name), el('span', 'quiet small', m.maker));
     if (m.installed) top.append(el('span', 'badge ok', choice && m.inUse ? 'In use' : 'Installed')); else if (m.id === 'ace' && !any) top.append(el('span', 'badge', 'Start here'));
-    c.append(top, el('div', 'pick-name', `${m.name} · ${m.maker}`),
-      el('div', 'quiet small', !m.installed ? `${fmtGB(m.toDownload)} download · license ${m.license}` : r ? `On this computer a song of 2 minutes takes about ${picTime(r * 120)}${/^cpu/i.test(m.speed.card) ? ' (on the processor)' : ''}` : 'Ready: ask for a song in a chat'),
+    c.append(top,
+      el('div', 'quiet small', !m.installed ? leftToGet(m) : r ? `On this computer a song of 2 minutes takes about ${picTime(r * 120)}${/^cpu/i.test(m.speed.card) ? ' (on the processor)' : ''}` : 'Ready: ask for a song in a chat'),
       el('div', 'small', m.does));
     if (m.terms) {
       const t = el('div', 'quiet small', m.terms + ' '), a = el('a', '', 'Read the license');
@@ -1041,7 +1045,7 @@ async function refreshMusic() {
     if (short) c.append(el('div', 'small warn-text', short));
     const act = el('div', 'pick-act');
     if (short) act.hidden = true;
-    else if (!m.installed) act.append(button('Download', m.id === 'ace' ? 'btn-main' : 'btn-quiet', e => runJob('/api/music/install', { id: m.id }, `Downloading ${m.name}`, () => refreshMusic(), e.currentTarget)));
+    else if (!m.installed) act.append(button(m.filesHere ? 'Finish setup' : 'Download', m.id === 'ace' ? 'btn-main' : 'btn-quiet', e => runJob('/api/music/install', { id: m.id }, m.filesHere ? `Finishing ${m.name}` : `Downloading ${m.name}`, () => refreshMusic(), e.currentTarget)));
     else {
       if (choice && !m.inUse) act.append(button('Use this one', 'btn-main', async e => {
         const b = e.currentTarget; b.disabled = true; b.textContent = 'Switching…';

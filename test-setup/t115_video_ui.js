@@ -38,10 +38,10 @@ let bad = 0; const check = (ok, what, more) => { console.log(ok ? 'ok  ' : 'FAIL
       await pg.goto(`http://127.0.0.1:${core}/#k=${T}`); await pg.waitForSelector('#input'); await wait(700); return pg;
     };
     const shot = async (pg, name) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await pg.screenshot({ path: path.join(OUT, `${name}.png`) }); } };
-    const pics = async pg => { await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab=pictures]'); await pg.waitForSelector('#pic-models .pick'); await wait(300); return pg.locator('#pic-models .pick', { hasText: 'LTX-2.5' }); };
+    const pics = async pg => { await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab=pictures]'); await pg.waitForSelector('#video-models .pick'); await wait(300); return pg.locator('#video-models .pick', { hasText: 'LTX-2.5' }); };
     const ask = async (pg, text) => { await pg.fill('#input', text); await pg.keyboard.press('Enter'); };
 
-    for (const scheme of ['light', 'dark']) { const pg = await start(scheme); const c = await pics(pg); check(/LTX-2\.5 · Lightricks/.test(await c.innerText()) && await c.getByRole('button', { name: 'Download' }).isVisible(), `Setup offers the video model (${scheme})`, await c.innerText()); await shot(pg, `setup-offer-${scheme}`); await pg.context().close(); }
+    for (const scheme of ['light', 'dark']) { const pg = await start(scheme); const c = await pics(pg); check(/LTX-2\.5\s+Lightricks/.test(await c.innerText()) && await c.getByRole('button', { name: 'Download' }).isVisible(), `Setup offers the video model (${scheme})`, await c.innerText()); await shot(pg, `setup-offer-${scheme}`); await pg.context().close(); }
     have('ltx'); have('zimage');
 
     const pg = await start();
@@ -82,7 +82,7 @@ let bad = 0; const check = (ok, what, more) => { console.log(ok ? 'ok  ' : 'FAIL
     for (const scheme of ['light', 'dark']) { const s2 = await start(scheme); const c = await pics(s2); check(/Installed/.test(await c.innerText()) && /takes about/.test(await c.innerText()), `Setup shows it installed (${scheme})`, await c.innerText()); await shot(s2, `setup-installed-${scheme}`); await s2.context().close(); }
     // Wan too: one is in use, the other has the button
     have('wan');
-    for (const scheme of ['light', 'dark']) { const s3 = await start(scheme); await pics(s3); const card = n => s3.locator('#pic-models .pick', { hasText: n }); await card('Wan 2.2').scrollIntoViewIfNeeded();
+    for (const scheme of ['light', 'dark']) { const s3 = await start(scheme); await pics(s3); const card = n => s3.locator('#video-models .pick', { hasText: n }); await card('Wan 2.2').scrollIntoViewIfNeeded();
       const [now, other] = scheme === 'light' ? ['LTX-2.5', 'Wan 2.2'] : ['Wan 2.2', 'LTX-2.5'];
       check(/In use/.test(await card(now).innerText()) && await card(other).getByRole('button', { name: 'Use this one' }).isVisible() && !(await card(now).getByRole('button', { name: 'Use this one' }).count()), `${now} is in use, ${other} can be chosen`); await shot(s3, `setup-both-${scheme}`);
       await card(other).getByRole('button', { name: 'Use this one' }).click(); await card(other).getByText('In use').waitFor(); check(!/In use/.test(await card(now).innerText()), `${other} chosen`); await s3.context().close(); }
