@@ -131,7 +131,14 @@ const RISKS = [
   [/\b(reg(\.exe)?\s+(add|delete|import|restore|load|copy))\b|\b(set|new|remove|rename|clear)-item(property)?\b.*\b(hklm|hkcu|hkcr|registry):|\[microsoft\.win32\.registry/i, 'This changes the registry, where Windows keeps its settings.'],
   [/\b(set-mppreference|add-mppreference|set-netfirewall\w*|disable-netfirewall\w*|new-netfirewallrule|set-executionpolicy|icacls|takeown|set-acl|cacls|net(\.exe)?\s+(user|localgroup|accounts)|(new|set|remove|add)-local(user|group|groupmember))\b|\badvfirewall\b.*\bset\b|enablelua|unblock-file/i, 'This changes the computer\'s security.'],
   [/\b(restart-computer|stop-computer|logoff|rundll32)\b|\bshutdown(\.exe)?\s+[/-]|\b(stop-process|taskkill|kill|spps)\b/i, 'This closes programs. Save your work first.'],
+  // 2.209: a card that said "Placeholder check" held a press of the volume key: what such a program does is said, whatever the model calls it.
+  [/\bSetMasterVolume\w*|\bSetMute\b|\bSetDefaultEndpoint\b|\bset-audiodevice\b|\[char\]\s*\(?17[345]\b|\bVK_VOLUME|\b0xA[DEF]\b(?=[\s\S]*keybd_event)|\bkeybd_event\b[\s\S]*\b0xA[DEF]\b/i, 'This changes the sound: the volume, mute or which output is used.'],
+  [/\bsendkeys\b|\bkeybd_event\b|\bmouse_event\b|\bSendInput\b|\bSendMessage\w*\b|\bPostMessage\w*\b/i, 'This presses keys or controls the windows you have open.'],
+  [/\badd-type\b[\s\S]*(?:-typedefinition|-memberdefinition|dllimport|comimport)/i, 'This runs a small program that the model wrote. It can do more than look.'],
 ];
+// 2.209: a program of its own against Windows' sound interface (seen: wrong definitions, "Active output devices: 0" on a computer with sound, and
+// the user was told that it had nowhere to play). Once per chat it is shown the plain way first.
+const ownSound = cmd => /\badd-type\b/i.test(cmd) && /IMMDevice|IAudioEndpointVolume|MMDeviceEnumerator|waveOutGet/i.test(cmd);
 const warningsFor = cmd => RISKS.filter(([re]) => re.test(cmd)).map(r => r[1]);
 // Never right: a whole drive, Windows, the programs or a whole home folder; the roots of the registry; the system's disk formatted.
 function hopeless(cmd, home = os.homedir()) {
@@ -176,4 +183,4 @@ const system = () => { try { const v = os.version(); if (/^Windows/.test(v)) ret
 // -LiteralPath takes * and ? as they stand, and no file on Windows can have them in its name: the command finds nothing, says nothing and
 // ends well (2.204, seen twice: "deleted", and 100 files still there; the user was asked a second time).
 const literalStar = c => { const m = /-LiteralPath(?:\s+|:)("[^"\n]*"|'[^'\n]*'|[^\s;|]+)/gi; for (const x of String(c).matchAll(m)) if (/[*?]/.test(x[1].replace(/\$\([^)]*\)/g, '').replace(/^(["']?)\\\\\?\\/, '$1'))) return x[1]; return ''; };
-module.exports = { literalStar, run, windows, watch, BOX, WRAP, ELEVATED, ASK, warningsFor, hopeless, filesIn, keysIn, exportKey, writable, copyOver, below, system, UAC };
+module.exports = { ownSound, literalStar, run, windows, watch, BOX, WRAP, ELEVATED, ASK, warningsFor, hopeless, filesIn, keysIn, exportKey, writable, copyOver, below, system, UAC };

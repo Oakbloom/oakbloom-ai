@@ -32,4 +32,6 @@ a.deepStrictEqual(plainLines('call_command', { id: 'solid.extrude', params: { di
 a.deepStrictEqual(plainLines('call_command', { id: 'timeline.edit', params: { feature: 'Extrude1', set: { distance: '30 mm', deep: { x: 1 } } } }), ['Change the step “Extrude1”: distance = 30 mm']);
 a.deepStrictEqual(plainLines('call_command', { id: 'timeline.delete', params: { feature: 'Extrude2' } }), ['Take away the step “Extrude2”']);
 a.deepStrictEqual(plainLines('screenshot', { source: 'model', width: 480 }), ['Take a picture of the part']); a.deepStrictEqual(plainLines('screenshot', { path: 'C:\\x\\p.png' }), ['Take a picture of the part and save it as p.png']);
+{ const code = 'import bpy\n' + 'bpy.ops.mesh.primitive_cube_add(size=2)\n'.repeat(4) + 'bpy.context.scene.render.filepath = r"C:\\Users\\jo\\Pictures\\cat.png"\nopen("/home/jo/x.txt")', l = plainLines('execute_blender_code', { code });
+  a.deepStrictEqual(l.slice(1), ['names the file or folder: C:\\Users\\jo\\Pictures\\cat.png', 'names the file or folder: /home/jo/x.txt']); a.strictEqual(plainLines('x', { code: 'print("/a/b")' }).length, 1); }
 console.log('steps in plain words: all passed');

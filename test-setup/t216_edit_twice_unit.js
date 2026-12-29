@@ -13,6 +13,10 @@ assert.ok(!f([{ ...did(a)[0], ok: false }], { instruction: a }, 'blue'), 'one th
   for (const q of ['Why is there no cone?', 'why?', 'But why is it not there?', 'Varför finns det ingen kon?', 'Where is the cone?']) assert.ok(w(rows(q)), q);
   for (const q of ['Try again', 'Yes, add it', 'Why not? Add it now.', 'Add the cone anyway?', 'Can you add it after all?']) assert.ok(!w(rows(q)), q);
   assert.ok(!w(rows('Why is there no cone?', 'done'))); assert.ok(!w([{ role: 'user', content: 'Why?' }])); }
+// a photo in black and white needs no picture model
+{ const { onlyGrey: g } = require('../app/core/lib/agent'), i = 'Convert this image to black and white grayscale';
+  for (const q of ['Make this photo black and white and give me the file.', 'Gör bilden svartvit', 'can you turn this picture into grayscale?']) assert.ok(g(i, q), q);
+  for (const q of ['Make it black and white with a red umbrella', 'Make it look like an old black and white film with grain', 'Make it winter']) assert.ok(!g(i, q), q); assert.ok(!g('Make it winter', 'black and white')); }
 // the same document under a second name
 { const { sameDocument: d } = require('../app/core/lib/agent'), text = '# Hyresavtal\n\nMellan Anna och Bo.\n\nHyran är 9 000 kr.\n\nUppsägning tre månader.', t = [{ name: 'create_document', ok: true, args: { path: 'Oakbloom/kontrakt-hybrid.docx', markdown: text } }];
   assert.equal(d(t, { path: 'kontrakt.docx', markdown: text }), 'kontrakt-hybrid.docx'); assert.equal(d(t, { path: 'Oakbloom/kontrakt-hybrid.docx', markdown: text }), null, 'the same file again');

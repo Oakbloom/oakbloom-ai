@@ -101,10 +101,16 @@ function mismeasured(text, rows) {
 }
 // 2.209: "Remind me tomorrow at 9", and the answer only says that it cannot (after a script that nobody can use): a calendar file can.
 const REMIND = /\b(?:remind me|set (?:me )?(?:a |an )?(?:reminder|alarm)|påminn mig|sätt (?:en )?(?:påminnelse|ett alarm|alarm))\b/iu, CANNOT = /\b(?:can(?:no|['’])t|can not|unable to|not able to|don['’]t have (?:a|any|the) (?:way|tool|ability)|kan (?:tyvärr )?(?:inte|ej))\b[^.\n]{0,60}\b(?:remind|alarm|reminder|notif|påminn|larm)/iu;
+// Or it promises what it cannot do (seen: "If you write to me tomorrow morning, I'll remind you", with a saved memory and no calendar file).
+const WILL = /\bI(?:['’]ll| will| am going to)\b[^.\n]{0,40}\bremind\b|\bjag (?:påminner|kommer att påminna|ska påminna)\b|\breminder\b[^.\n]{0,40}\b(?:is|has been|was)\s+(?:now\s+)?(?:set|saved|noted|created|stored)\b|\bpåminnelsen?\b[^.\n]{0,40}\b(?:sparad|satt|skapad|noterad)\b/iu;
+const TIMED = /\d|\b(?:tomorrow|tonight|today|morning|noon|evening|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|i ?morgon|ikväll|i kväll|idag|i dag|vecka|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag)\b/iu;
+const reminderAsked = said => REMIND.test(String(said || '')) && TIMED.test(String(said || ''));
+// The reminder saved as a lasting fact about the user: it comes back in every later chat, and reminds nobody.
+const notAFact = said => (reminderAsked(said) && !/\b(?:remember|forget|keep in mind|memory|kom ihåg|glöm|minnet)\b/iu.test(said) ? 'Not saved: a reminder for one day is not a lasting fact about the user, and memory reminds nobody. A calendar file (.ics) made with write_file, with an alarm at that time, does.' : '');
 function noReminder(text, rows) {
-  const at = rows.map(r => r.role).lastIndexOf('user'); if (at < 0 || !REMIND.test(String(rows[at].content || '')) || !CANNOT.test(String(text || ''))) return '';
+  const at = rows.map(r => r.role).lastIndexOf('user'); if (at < 0 || !REMIND.test(String(rows[at].content || '')) || !(CANNOT.test(String(text || '')) || (reminderAsked(rows[at].content) && WILL.test(String(text || ''))))) return '';
   if (rows.slice(at + 1).some(r => r.role === 'tool' && /\.ics\b/i.test(JSON.stringify((r.data && r.data.args) || '')))) return '';
-  return 'Right, but a calendar can: write a file that ends in .ics with write_file, one event at the time the user named with an alarm (BEGIN:VALARM … TRIGGER:PT0S). Then say that you cannot remind them yourself, and that opening the file once puts it in their calendar, which does. If the time is not clear, ask instead.';
+  return 'You cannot remind them yourself, but a calendar can: write a file that ends in .ics with write_file, one event at the time the user named with an alarm (BEGIN:VALARM … TRIGGER:PT0S). Then say that you cannot remind them yourself, and that opening the file once puts it in their calendar, which does. If the time is not clear, ask instead.';
 }
 function leftUndone(text, rows) {
   if (onlyPromised(text)) return `You wrote: "${String(text).trim().split(/\n\s*\n/).pop().slice(0, 400)}" and then stopped, so it is not done. Do it now with your tools, or say plainly that you cannot.`;
@@ -130,4 +136,4 @@ function brokenAt(text) {
   try { JSON.parse(t); return ''; } catch (e) { const m = /position (\d+)/.exec(e.message), at = m ? +m[1] : t.length; return ` (it breaks after …${JSON.stringify(t.slice(Math.max(0, at - 80), at))})`; }
 }
 
-module.exports = { readable, brokenAt, mend, onlyPromised, leftUndone };
+module.exports = { readable, brokenAt, mend, onlyPromised, leftUndone, notAFact };

@@ -456,6 +456,7 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
         if (!cmd) return null;
         if (hopeless(cmd)) return { refuse: 'Not run: this would delete the system or the whole home folder. Name the exact files or folders that should go.' };
         if (TUNNEL.test(cmd) && !WANTS_TUNNEL.test(said)) return { refuse: 'Not run, and the user was not asked: this would open their computer to the whole internet, and they did not ask for that. Do not suggest it either. To test a page, use look_at_page; the user opens its file or its http://localhost address themselves.' };
+        if (WIN && WIN.ownSound(cmd) && !of(chatId).sound) { of(chatId).sound = true; return { refuse: 'Not run, and the user was not asked: definitions of the sound interface written from memory give wrong answers here. Get-PnpDevice -Class AudioEndpoint -PresentOnly shows the outputs, and Get-Service Audiosrv the sound service. Whether it is muted, how loud it is and which output is chosen, the user sees in a second with a click on the speaker symbol: ask them that.', setup: true }; }
         const star = WIN && WIN.literalStar(cmd); if (star) return { refuse: `Not run, and the user was not asked: -LiteralPath takes * and ? as they stand, so ${star} matches nothing. Use -Path for a pattern.`, setup: true };
         const p = await plan(cmd);
         if (p.refuse) return { refuse: p.refuse, setup: true };

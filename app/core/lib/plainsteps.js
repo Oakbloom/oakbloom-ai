@@ -86,6 +86,12 @@ function cadLines(tool, args) {
   return out.map(o => (o.n > 1 ? `${o.l} (${o.n} times)` : o.l));
 }
 
+// 2.209: the files that a longer piece of code names, whole: the line above is cut (seen: in the middle of the path a picture went to).
+function filesIn(v) {
+  if (typeof v !== 'string' || v.length <= 120) return [];
+  const all = [...new Set([...v.matchAll(/(["'])((?:[A-Za-z]:[\\/]|~?\/)[^"'\n]{2,240})\1/g)].map(m => m[2].replace(/\\\\/g, '\\')))];
+  return all.length ? [...all.slice(0, 4).map(f => `names the file or folder: ${f}`), ...(all.length > 4 ? [`and ${all.length - 4} more, under Details`] : [])] : [];
+}
 const SHOWN = 8;
 // The lines on the card that asks: the CAD steps, or the call's own short values ("path: C:\…"). [] when the name says it all.
 function plainLines(tool, args) {
@@ -93,7 +99,7 @@ function plainLines(tool, args) {
   const cad = cadLines(tool, args);
   if (cad) return cad.length > SHOWN ? [...cad.slice(0, SHOWN - 1), `and ${cad.length - SHOWN + 1} more steps, all under Details`] : cad;
   return Object.entries(args && typeof args === 'object' && !Array.isArray(args) ? args : {}).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v) && String(v).trim())
-    .slice(0, 5).map(([k, v]) => `${cut(k.replace(/_/g, ' '), 40)}: ${cut(v, 120)}`);
+    .slice(0, 5).flatMap(([k, v]) => [`${cut(k.replace(/_/g, ' '), 40)}: ${cut(v, 120)}`, ...filesIn(v)]);
 }
 // "make a block of 40 × 30 × 5 mm, and 3 more": the first thing that is made or changed, for the step's line. null when it is no CAD step.
 function cadShort(tool, args) {

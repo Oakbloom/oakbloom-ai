@@ -75,10 +75,11 @@ function modelIdentity(id) {
 // The same tag repeats the language rule (2.32.7): far up in the system prompt it lost against a long pasted text, and
 // an English message with "41 300 SEK" and a long English text got a Swedish answer now and then.
 // 2.47: the tag for one message, from the time the chat stored it (UTC "YYYY-MM-DD HH:MM:SS").
-function sentTag(at) {
+// 2.209: a short message that is plainly English says so by name (seen: "Remind me tomorrow at 9" with a Swedish time zone, answered in Swedish).
+function sentTag(at, said = '') {
   const d = at instanceof Date ? at : new Date(String(at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(at)) ? '' : 'Z'));
   if (isNaN(d)) return '';
-  return `\n\n[sent ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}; answer in the language of my own words above, unless I asked for another]`;
+  return `\n\n[sent ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}; answer in ${said.length <= 400 && require('./offertext').english(said) ? 'English, the language of my own words above' : 'the language of my own words above'}, unless I asked for another]`;
 }
 // 2.198: it asked "Which OS are you on?". A chat that works on the computer itself has this in its own rules.
 const SYSTEM = require('./platform').systemName();
@@ -306,6 +307,12 @@ const KEEP_IMAGE_TURNS = 3;    // only the newest few messages with images send 
 // They are the newest in the whole chat, not only in this answer, so a new message does not change earlier text.
 const MAX_SHOTS = 2;
 // look_at_page calls per answer: small models rarely improve after a few looks, bigger ones can use more.
+// 2.209: a photo made black and white and nothing else (seen: 171 s, 320 x 240 became 1184 x 880, and the photo was drawn anew).
+const GREY = /\b(?:black[- ]and[- ]white|b ?& ?w|gr[ae]y ?scale|monochrome)\b|svart ?-?vit|gråskala/i;
+function onlyGrey(instruction, said) {
+  const rest = t => String(t || '').replace(new RegExp(GREY.source, 'gi'), ' ').replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(w => w && !/^(?:make|turn|convert|change|get|give|send|save|this|that|the|it|its|a|an|my|photo|photos?|picture|image|into|to|in|and|me|file|as|please|can|could|you|version|of|gör|göra|om|den|det|här|bilden|bild|fotot|foto|till|i|och|ge|mig|filen|fil|en|kan|du|är)$/i.test(w));
+  return GREY.test(instruction || '') && GREY.test(said || '') && rest(said).length === 0;
+}
 // 2.209: "Why is there no cone?" after a no to the cone: that is a question, not a yes (seen: the same card came up again at once).
 function asksWhyNot(rows) {
   const mine = rows.map((r, i) => (r.role === 'user' && !(r.data && r.data.hidden) ? i : -1)).filter(i => i >= 0), at = mine.at(-1), before = mine.at(-2);
@@ -679,7 +686,7 @@ function toModelMessages(rows, dataUrl, { toolImages = true, budget = CONTEXT_CH
       const text = withFiles(r.content, d.files) + offertext.noCad(rows, rows.indexOf(r)) + (String(r.content || '').trim() ? saved : '');
       // 2.47: every message keeps the time it was sent (and the language rule) for good. Until 2.46 only the newest message
       // carried it, so each new message changed the one before it and the engine read that whole exchange again.
-      const tag = stamp && r.at && !(d.hidden) ? sentTag(r.at) : '';
+      const tag = stamp && r.at && !(d.hidden) ? sentTag(r.at, String(r.content || '')) : '';
       if (!imgs.length) { out.push({ role: 'user', content: text + tag }); continue; }
       const urls = keep.has(r) && dataUrl ? imgs.map(dataUrl).filter(Boolean) : [];
       if (!urls.length) {
@@ -1882,10 +1889,12 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           refused = { ok: false, summary: 'arguments do not fit', text: `Error: ${call.name} was not run, because its arguments do not fit: ${c.bad.join('; ')}.\n\nThe arguments of ${call.name}:\n${(schemaText(fullByName.get(call.name).function.parameters) || '  (none)').slice(0, 3000)}` };
         }
       }
+      if (!refused && args && call.name === 'remember') { const t = callfix.notAFact(asked()); if (t) refused = { ok: false, notWritten: true, summary: 'a reminder, not a lasting fact', text: t }; }
       if (!refused && args && call.name === 'create_document') { const t = ics.instead(String((store.messages(chatId).filter(m => m.role === 'user').pop() || {}).content || ''), args.path); if (t) refused = { ok: false, notWritten: true, summary: 'a calendar file was asked for', text: t }; }
       // 2.209: one asked-for change of a picture, made a second time on its own result (seen: twice the time, "I called it twice by mistake").
       if (!refused && args && call.name === 'edit_picture') {
-        const twin = editedTwice(tried, args, asked());
+        if (toolNames.some(n => n === 'run_python' || n === 'use_workspace') && onlyGrey(args.instruction, asked())) refused = { ok: false, notWritten: true, summary: 'done without drawing it anew', text: 'Not run: the picture model draws the whole photo anew, in another size. For black and white, change the photo itself with run_python and Pillow (convert("L")), keep its size, and save it under a clear name.' };
+        const twin = !refused && editedTwice(tried, args, asked());
         if (twin) refused = { ok: true, notWritten: true, summary: 'already done', text: 'Not run again: you made this same change a moment ago, and the user sees the changed picture. Finish your answer. (If they want something else changed too, ask for only that.)' };
       }
       const again = !refused && !!prev && prev.same && prev.at === changes && guarded(call.name, args); if (again) head.again();
@@ -2109,4 +2118,4 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   emit({ type: 'done', stats: totals() });
 }
 
-module.exports = { sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
+module.exports = { onlyGrey, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
