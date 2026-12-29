@@ -729,6 +729,7 @@ ul.approve-list { padding: 0 0 0 16px; color: var(--ink); line-height: 1.5; }
 @media (max-width: 560px) { .tool-row { flex-wrap: wrap; } .tool-row .folder-info { flex: 1 1 200px; } .tool-row .tool-act { margin-left: auto; flex-wrap: wrap; } }   /* 2.204: what stands on the right goes to the next line instead of squeezing the text */
 .suggest-card .approve-what { color: var(--ink); }
 .suggest-card .suggest-why, .suggest-card .suggest-meta { margin: 4px 0 0 24px; }
+.own-missing .folder-name, .own-missing .tool-what { color: var(--quiet); }
 .tool-row .tool-next { color: var(--accent); margin-top: 2px; }
 /* 2.42: unchecked tools from the MCP Registry */
 .install-card .install-cmd { margin: 6px 0 0 24px; padding: 8px 10px; background: var(--code); border-radius: 8px; font: 12.5px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }

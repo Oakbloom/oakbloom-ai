@@ -432,8 +432,8 @@ async function runJob(url, body, title, onDone, anchor, opts = {}) {
   const tick = setInterval(() => { if (lastFrac == null) { show(title, lastText + since(), null); here.set(short(lastText) + since(), null); } }, 1000);
   try {
     await stream(url, body, ev => {
-      if (ev.type === 'status') { lastText = ev.text; lastFrac = null; lastAt = Date.now(); markSetup(null); show(title, ev.text, null); here.set(short(ev.text), null); }
-      if (ev.type === 'progress') {
+      if (ev.type === 'status' || (ev.type === 'progress' && !ev.done && !ev.total)) { lastText = ev.text; lastFrac = null; lastAt = Date.now(); markSetup(null); show(title, ev.text, null); here.set(short(ev.text), null); }
+      else if (ev.type === 'progress') {
         const frac = ev.total ? ev.done / ev.total : null;
         const leftText = left(ev);
         lastFrac = frac; markSetup(frac);
@@ -1546,7 +1546,7 @@ async function refreshConnectors(note) {
     del.addEventListener('click', async () => {
       if (!del.classList.contains('confirm')) { del.classList.add('confirm'); del.textContent = 'Remove?'; setTimeout(() => { del.classList.remove('confirm'); del.textContent = 'Remove'; }, 3000); return; }
       del.disabled = true; del.textContent = 'Removing…';
-      await api(`/api/connectors/${encodeURIComponent(c.id)}`, { method: 'DELETE' }); refreshConnectors();
+      await api(`/api/connectors/${encodeURIComponent(c.id)}`, { method: 'DELETE' }); refreshConnectors(); refreshTools(false);
     });
     row.append(lineIcon('puzzle', 'folder-ico', 18), info, on, ask, test, ...(c.tool ? [] : [edit]), stepsBtn, del, result, stepsBox);
     box.append(row);
@@ -1560,13 +1560,57 @@ function toolJob(t, title, btn) {
   runJob('/api/tools/install', { id: t.id }, title, () => { refreshTools(false); refreshConnectors(); }, btn,
     { quiet: true, onFail: m => { toolErr[t.id] = m; refreshTools(false); } });
 }
+// 2.205: programs the user already has. The ones that are here come first; one that is not has no button, only where to get it.
+// Left: the name and one line; right: how it stands and what can be done. Where it was found is in the tooltip.
+function drawOwn(tools) {
+  const box = $('own-list'); box.textContent = ''; $('own-programs').hidden = !tools.length;
+  const rank = t => (t.added || t.place || t.almost ? 0 : t.elsewhere ? 2 : 1);
+  for (const t of [...tools].sort((a, b) => rank(a) - rank(b))) {
+    const row = el('div', 'folder-row tool-row own-row'), info = el('div', 'folder-info'), act = el('div', 'tool-act'), here = t.added || t.place || t.almost;
+    row.dataset.program = t.id;
+    const name = el('div', 'folder-name', `${t.name} `), home = el('a', 'quiet small tool-home', 'website'); home.href = t.home; home.target = '_blank'; home.rel = 'noopener noreferrer'; name.append(home);
+    info.append(name, el('div', 'small tool-what', t.what));
+    if (t.place) info.title = `Found: ${t.place}`;
+    if (t.thirdParty && !t.added) info.append(el('div', 'quiet small', t.thirdParty));
+    if (t.almost && !t.place && !t.added) info.append(el('div', 'small tool-next', t.almost));
+    if (t.gone) info.append(el('div', 'small bad-text', t.place ? `${t.name} has moved since it was connected.` : `${t.name} is no longer where it was when it was connected.`));
+    else if (t.setupNote) info.append(el('div', 'small tool-next', t.setupNote));
+    if (toolErr[t.id]) info.append(el('div', 'small bad-text tool-err', toolErr[t.id]));
+    const job = (label, title, doing) => { const b = button(label, 'btn-quiet small-btn', e => toolJob(t, doing, e.currentTarget)); b.title = title; act.append(b); };
+    if (t.busy) act.append(el('span', 'quiet small', t.busy.text || 'Connecting…'));
+    else if (t.added) {
+      if (t.gone && t.place) job('Connect again', `Use ${t.name} from where it is now`, `Connecting ${t.name}`);
+      else if (t.update) job(`Update to ${t.newest}`, `Get version ${t.newest} of the add-on for ${t.name}`, `Updating ${t.name}`);
+      else if (!t.gone) act.append(el('span', 'good-text small tool-added', '✓ Connected'));
+      act.append(removeTool(t, 'Disconnect', `Disconnect ${t.name}. The program itself stays as it is.`, true));
+    } else if (t.place) job('Connect', `Let the model work in ${t.name} when you ask for it`, `Connecting ${t.name}`);
+    else if (!t.almost) act.append(el('span', 'quiet small', t.elsewhere ? 'Windows only' : 'Not found'));
+    if (!here) row.classList.add('own-missing');
+    row.append(lineIcon('puzzle', 'folder-ico', 18), info, act); box.append(row);
+  }
+}
+// Asks once more on the button itself, then takes the tool away. icon: the small bin, as for models.
+function removeTool(t, word, title, icon) {
+  const rm = el('button', icon ? 'remove icon' : 'btn-quiet small-btn'); rm.type = 'button'; rm.title = title;
+  const idle = () => { rm.classList.remove('confirm'); if (icon) { rm.innerHTML = BIN; rm.setAttribute('aria-label', `${word} ${t.name}`); } else rm.textContent = word; }; idle();   // BIN is a fixed icon
+  rm.addEventListener('click', async () => {
+    if (!rm.classList.contains('confirm')) { rm.classList.add('confirm'); rm.textContent = icon ? `${word} ${t.name}?` : `${word}?`; setTimeout(() => { if (rm.isConnected && !rm.disabled) idle(); }, 4000); return; }
+    rm.disabled = true; rm.textContent = `${word.replace(/e$/, '')}ing…`; delete toolErr[t.id];
+    try { const r = await getJson(`/api/tools/${encodeURIComponent(t.id)}`, { method: 'DELETE' }); if (r.warning) toolErr[t.id] = r.warning; }
+    catch (e) { toolErr[t.id] = e.message; }
+    refreshTools(false); refreshConnectors();
+  });
+  return rm;
+}
 async function refreshTools(check) {
   // The first draw is at once; the newest versions are looked up behind it (a few seconds at most).
   let r; try { r = await getJson(check === false ? '/api/tools' : '/api/tools?check=1'); } catch (e) { $('tool-list').textContent = e.message; return; }
   const box0 = $('tool-list'), added = $('tool-added'); box0.textContent = ''; added.textContent = '';
   if (r.smartAppControl === 'on') box0.append(el('p', 'small warn-text', 'Smart App Control is on and blocks CadQuery, because parts of it are not signed. To build parts, ' + SAC_OFF));
-  $('tool-set-up').hidden = !r.tools.some(t => t.offer !== 'builtin');
-  for (const t of r.tools) {
+  drawOwn(r.tools.filter(t => t.offer === 'connect'));
+  const rest = r.tools.filter(t => t.offer !== 'connect');
+  $('tool-set-up').hidden = !rest.some(t => t.offer !== 'builtin');
+  for (const t of rest) {
     const box = t.offer === 'builtin' ? box0 : added;   // 2.72: tools set up from the registry or the old list go below
     const row = el('div', 'folder-row tool-row');
     const info = el('div', 'folder-info');
@@ -1587,18 +1631,7 @@ async function refreshTools(check) {
       } else act.append(el('span', 'good-text small tool-added', t.helper ? 'Installed' : 'Added'));
       // A helper that an added tool runs with stays; its row says which tool uses it instead of a Remove that can't work.
       if (t.usedBy && t.usedBy.length) act.append(el('span', 'quiet small', `Used by ${t.usedBy.join(', ')}`));
-      else {
-        const rm = el('button', 'btn-quiet small-btn', 'Remove'); rm.type = 'button';
-        rm.title = t.helper ? 'Remove the downloaded files' : 'Remove the connector and the files Oakbloom downloaded for it';
-        rm.addEventListener('click', async () => {
-          if (!rm.classList.contains('confirm')) { rm.classList.add('confirm'); rm.textContent = 'Remove?'; setTimeout(() => { rm.classList.remove('confirm'); rm.textContent = 'Remove'; }, 3000); return; }
-          rm.disabled = true; rm.textContent = 'Removing…'; delete toolErr[t.id];
-          try { const r = await getJson(`/api/tools/${encodeURIComponent(t.id)}`, { method: 'DELETE' }); if (r.warning) toolErr[t.id] = r.warning; }
-          catch (e) { toolErr[t.id] = e.message; }
-          refreshTools(false); refreshConnectors();
-        });
-        act.append(rm);
-      }
+      else act.append(removeTool(t, 'Remove', t.helper ? 'Remove the downloaded files' : 'Remove the connector and the files Oakbloom downloaded for it'));
     } else if (t.helper) act.append(el('span', 'quiet small', 'Added with the tools that need it'));
     else {
       const add = el('button', 'btn-main small-btn', 'Add'); add.type = 'button'; add.title = `Download and add ${t.name}`;

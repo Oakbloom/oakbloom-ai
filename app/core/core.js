@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.204.0';
+const VERSION = '2.205.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -72,7 +72,9 @@ const toolbox = toolboxLib.make({ root: ROOT, log: t => console.log(t), findProg
 // small for other languages, Silero voice detection. Replaces Gemma 4 E2B (see lib/listen.js).
 const listen = require('./lib/listen').make({ models: () => modelPlaces().listening, dataDir: DATA, logDir: path.join(ROOT, 'logs'), toolbox, log: t => console.log(t) });
 // A connector added by hand before 2.40 (same name as a tool in the list) counts as that tool.
-const toolOf = c => c.unchecked ? undefined : c.tool || (toolboxLib.CATALOG.concat(process.env.OAK_TEST_TOOLS ? require(path.resolve(process.env.OAK_TEST_TOOLS)) : []).find(t => t.name.toLowerCase() === String(c.name).toLowerCase()) || {}).id;
+// 2.205: so does one that runs a program from "Connect your programs", whatever name it was given.
+const toolOf = c => { if (c.unchecked) return undefined; if (c.tool) return c.tool; const all = regCatalog(), line = [c.command, ...(c.args || [])].join(' ');
+  return (all.find(t => t.name.toLowerCase() === String(c.name).toLowerCase()) || all.find(t => t.known && t.known.test(line)) || {}).id; };
 // id -> the tool version in its connector (for npx/uvx tools; downloads know theirs from their folder).
 const addedTools = () => Object.fromEntries((readSettings().connectors || []).filter(toolOf).map(c => [toolOf(c), c.toolVersion || null]));
 // Adds a tool from the list and its connector (once). send gets the progress.
@@ -82,6 +84,13 @@ async function addTool(id, send, signal) {
   if (def && def.offer === 'retired' && !Object.prototype.hasOwnProperty.call(addedTools(), id)) throw new Error(`${def.name} is no longer offered. Search the MCP Registry instead.`);
   const conn = await toolbox.install(id, { partsDir: PARTS_DIR, browser: require('./lib/preview').browserPath(), current: addedTools()[id] }, send, signal);
   if (!conn) { await switchTools(id); return null; }   // a helper (uv): the tools that run with it move to the new version
+  // 2.205: a program of the user's own is started once before it counts as connected.
+  if (def && def.offer === 'connect') {
+    send({ type: 'status', text: `Checking that ${def.name} answers…` });
+    const t = await connectors.test({ id: 'check', ...conn });
+    if (signal && signal.aborted) throw new Error('Cancelled.');
+    if (!t.ok) throw new Error(`${def.name} was found, but did not start as a connector: ${t.error}`);
+  }
   const list = readSettings().connectors || [];
   const old = list.find(c => toolOf(c) === id);
   if (!old && list.length >= 20) throw new Error('At most 20 connectors can be added. Remove one in Setup first.');
@@ -142,6 +151,9 @@ function suggestTools(chat = null) {
       if (n === 'find_tool') {
         const p = chat && await programs.offer(a && a.query, chat()); if (p) return p;         // 2.182: a program for the computer itself
         const c = chat && await insteadOfCad(a && a.query); if (c) return c;
+        // 2.205: the user's own program, found here but not connected: no unchecked tool from the registry for it.
+        const q = norm(a && a.query), mine = q && toolbox.list(addedTools(), { connect: true }).find(t => t.offer === 'connect' && !t.added && t.place && q.includes(norm(t.name)) && !connected.has(norm(t.name)));
+        if (mine) return { ok: true, sources: [], summary: `${mine.name} can be connected`, text: `${mine.name} is on the user's computer but not connected to Oakbloom. Only the user can do that: tell them to open Setup, Tools & programs, and press Connect next to ${mine.name}. It works from their next message after that.` };
         // 2.201: a tool of Oakbloom's own is not in the registry; "no tool for that" made a model build the part another way.
         const own = open.find(t => [t.id, t.name].map(norm).includes(norm(a && a.query)));
         if (own) return { ok: true, summary: `${own.name} is built in`, text: `${own.name} is built into Oakbloom but not added yet. Call suggest_tool with id "${own.id}": the user then gets a card that adds it.` };
@@ -1730,7 +1742,8 @@ async function api(req, res, url) {
     if (new URL(req.url, 'http://x').searchParams.get('check')) await toolbox.check();
     // 2.41: what is left to do for a tool with an add-on (open Blender…) comes from its connector.
     const notes = Object.fromEntries((readSettings().connectors || []).filter(c => toolOf(c) && c.setupNote).map(c => [toolOf(c), c.setupNote]));
-    return sendJson(res, 200, { smartAppControl: await smartAppControl(), tools: toolbox.list(addedTools()).map(t => ({ ...t, setupNote: t.added ? notes[t.id] || '' : '' })) });
+    return sendJson(res, 200, { smartAppControl: await smartAppControl(), tools: toolbox.list(addedTools(), { connect: true }).map(t => ({ ...t, setupNote: t.added ? notes[t.id] || '' : '',
+      gone: t.offer === 'connect' && t.added && (readSettings().connectors || []).some(c => toolOf(c) === t.id && path.isAbsolute(c.command) && !fs.existsSync(c.command)) })) });
   }
   if (p === '/api/tools/install' && M === 'POST') {
     let b = {}; try { b = await readJson(req); } catch {}
@@ -1756,7 +1769,7 @@ async function api(req, res, url) {
     connectors.sync();
     const left = t ? await toolbox.undo(t.id) : '';   // its add-on inside Blender/FreeCAD goes too, where it can
     try { if (t) toolbox.remove(t.id); } catch (e) { return sendJson(res, 200, { ok: true, warning: `${t.name} was removed. ${e.message}${left ? ' ' + left : ''}` }); }
-    return sendJson(res, 200, { ok: true, ...(left ? { warning: `${t.name} was removed. ${left}` } : {}) });
+    return sendJson(res, 200, { ok: true, ...(left ? { warning: `${t.name} was ${t.offer === 'connect' ? 'disconnected' : 'removed'}. ${left}` } : {}) });
   }
   if (p === '/api/connectors/pick-program' && M === 'POST') {
     try { return sendJson(res, 200, { path: await require('./lib/mcp').pickProgram() }); } catch (e) { return sendJson(res, 500, { error: e.message }); }
