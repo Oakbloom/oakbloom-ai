@@ -405,7 +405,7 @@ const CALL_TOOL = { type: 'function', function: { name: 'call_tool', description
 // All connectors: started when a chat first needs them, then kept running so a design stays open between answers.
 const useProgramDef = names => ({ type: 'function', function: { name: 'use_program', description: 'Switch on a connected program for this chat, when the task needs it. Its tools appear in your next step.',
   parameters: { type: 'object', properties: { name: { type: 'string', enum: names } }, required: ['name'] } } });
-function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', pages = null, livePageOf = () => null, dropArgsOf = () => [], prepare = null, onChange = null, openChats = () => new Set(), designOf = () => null }) {
+function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', pages = null, livePageOf = () => null, dropArgsOf = () => [], prepare = null, ready = null, onChange = null, openChats = () => new Set(), designOf = () => null }) {
   const clients = new Map();   // id -> client
   const allowedIn = new Map(); // chatId -> Set of connector ids the user allowed for the whole chat
   const pending = new Map();   // `${chatId}:${callId}` -> resolve
@@ -680,6 +680,8 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
           for (const v of map.values()) if (v.c === old) { v.c = c; v.tool = c.tools().find(t => t.name === v.tool.name) || v.tool; }
         }
         lastChat.set(cid, chatId);
+        const open = ready ? await ready(m.c.conn, signal) : {};   // 2.206: a program that must be open is opened first
+        if (open.error) return { ok: false, text: `Error: ${open.error}`, summary: cut(open.error, 120), sources: [] };
         for (const k of dropArgsOf(m.c.conn) || []) if (args && typeof args === 'object' && k in args) { args = { ...args }; delete args[k]; }
         touch(cid);
         const fresh = seenStart.get(`${chatId}:${cid}`) !== (starts.get(cid) || 0);
@@ -692,6 +694,7 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
           const r = design && await m.c.call('call_command', { id: 'design.use', params: { design } }, signal).catch(() => null);
           if (r && !r.isError) { note = ''; log(`[connector] ${m.c.conn.name}: ${path.basename(design)} opened again for its chat`); }
         }
+        if (open.note) note += `\n[Oakbloom note: ${open.note}]`;
         try {
           let raw;
           if (m.c.conn.window) {
