@@ -1,7 +1,7 @@
 // 2.208: "Clean up my Downloads folder" does not delete what the user never spoke of deleting (lib/notasked.js).   node t213_not_asked_unit.js
 'use strict';
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), assert = require('node:assert');
-const T = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'oak-ask-')), H = path.join(T, 'home'), D = path.join(H, 'Downloads'); process.env.HOME = H; process.env.USERPROFILE = H;
+const T = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'oak-ask-')), H = path.join(T, 'home'), D = path.join(H, 'Downloads'); process.env.HOME = H; process.env.USERPROFILE = H;
 const { goes } = require('../app/core/lib/notasked');
 const put = (n, t) => { fs.mkdirSync(path.dirname(path.join(H, n)), { recursive: true }); fs.writeFileSync(path.join(H, n), t); };
 for (const [n, t] of [['Downloads/movie.mkv', 'film'], ['Downloads/setup-old.iso', 'disk'], ['Downloads/report.pdf', 'same'], ['Downloads/report (1).pdf', 'same'], ['Downloads/empty.part', ''], ['Downloads/build/x.o', 'o'], ['Downloads/old/x.txt', 'x'], ['code/.git/HEAD', 'x'], ['code/a.js', 'a']]) put(n, t);
@@ -18,5 +18,5 @@ assert.strictEqual(names('rm movie.mkv', undefined, { since: 0 }), '', 'made in 
   const pc = require('../app/core/lib/computer').make({ dataDir: path.join(T, 'data') }).forChat('c', { said: 'Clean up my Downloads folder.' }), a = { command: 'cd ~/Downloads && rm movie.mkv' };
   const t = pc.unread('run_command', a, []); assert.match(t, /^Not run.*deletes their movie\.mkv\..*ask in your answer/); assert.ok(fs.existsSync(path.join(D, 'movie.mkv')));
   assert.strictEqual(pc.unread('run_command', a, []), ''); assert.ok(await pc.question('run_command', a), 'and then it is asked about');
-  fs.rmSync(T, { recursive: true }); console.log('not asked unit passed'); process.exit(0);
+  try { fs.rmSync(T, { recursive: true, maxRetries: 20, retryDelay: 100 }); } catch { /* still in use */ } console.log('not asked unit passed'); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

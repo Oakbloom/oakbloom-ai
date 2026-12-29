@@ -36,5 +36,5 @@ const old = path.join(parts, 'old.png'); fs.writeFileSync(old, PNG); fs.utimesSy
 
   // The refusal names whose question it was: the model sent the user to Blender for a prompt that does not exist there.
   assert.match(fs.readFileSync(path.join(__dirname, '../app/core/lib/agent.js'), 'utf8'), /Oakbloom's own question in this chat, so this was not done\. \$\{who\.name\} itself asked nothing/);
-  fs.rmSync(T, { recursive: true }); console.log('saved picture unit passed'); process.exit(0);
+  try { fs.rmSync(T, { recursive: true, maxRetries: 20, retryDelay: 100 }); } catch { /* Windows: the program that was stopped still stands in it */ } console.log('saved picture unit passed'); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
