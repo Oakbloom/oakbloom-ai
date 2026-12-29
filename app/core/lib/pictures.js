@@ -73,19 +73,19 @@ const FILES = {
 // wantMiB: below this budget (what the engine says the card can give) klein decodes in tiles.
 const MODELS = {
   zimage: { id: 'zimage', name: 'Z-Image Turbo', maker: 'Alibaba', license: 'Apache 2.0', files: ['zimage', 'zvae', 'text'], steps: 8, tile: true, usesMiB: 5400, wantMiB: 3000,
-    does: 'Makes new pictures. Good at realistic photos and at text on signs.' },
+    typical: 50, does: 'Makes new pictures. Good at realistic photos and at text on signs.' },
   klein: { id: 'klein', name: 'FLUX.2 klein 4B', maker: 'Black Forest Labs', license: 'Apache 2.0', files: ['klein', 'kvae', 'text'], steps: 4, tile: false, usesMiB: 8400, wantMiB: 8000, edits: true,
-    does: 'Changes pictures you already have, for example a new season or background.' },
+    typical: 90, does: 'Changes pictures you already have, for example a new season or background.' },
   // needs: measured on an Arc B580 (12 GB) with 64 GB: about 11 GB of the card and 39 GB of memory while it works.
   ltx: { id: 'ltx', name: 'LTX-2.5', maker: 'Lightricks', license: 'LTX-2 Community', files: ['ltx', 'ltxvae', 'ltxaudio', 'ltxup', 'ltxtext'], usesMiB: 11000, needs: { vram: 11e9, ram: 60e9, say: '64 GB' },
     video: { fps: 24, frames: 121, sound: true, minutes: 4, sharpMinutes: 9, long: [15, 30], stages: [8], sharpStages: [8, 3], sizes: { landscape: { normal: [768, 512], sharp: [1280, 704] }, portrait: { normal: [512, 768], sharp: [704, 1280] } } },
-    does: 'Makes video clips with sound: 5 seconds, or 15 or 30 when you ask for it. Good at places, people, animals and things that move; not at text in the picture.',
+    typical: 240, does: 'Makes video clips with sound: 5 seconds, or 15 or 30 when you ask for it. Good at places, people, animals and things that move; not at text in the picture.',
     terms: 'Free for private use, and for companies with less than $10 million in yearly revenue. Say that a clip is made with AI when you share it.' },
   // Two models that work one after the other: the first lays out the movement, the second draws the detail. The two small
   // 4-step files make it do in 4 steps what takes 40 without them. About 11 GB of the card and 21 GB of memory.
   wan: { id: 'wan', name: 'Wan 2.2 14B', maker: 'Alibaba', license: 'Apache 2.0', files: ['wanhigh', 'wanlow', 'wanvae', 'wantext', 'wanfasthigh', 'wanfastlow'], usesMiB: 11000, needs: { vram: 11e9, ram: 30e9, say: '32 GB' },
     video: { fps: 16, frames: 81, sound: false, minutes: 9, sharpMinutes: 26, stages: [2, 2], sharpStages: [2, 2], sizes: { landscape: { normal: [512, 384], sharp: [832, 480] }, portrait: { normal: [384, 512], sharp: [480, 832] } } },
-    does: 'Makes 5-second video clips without sound. Sharp pictures, but slow: about 9 minutes for a small clip and 26 for a larger one.' },
+    typical: 540, does: 'Makes video clips of 5 seconds, without sound. Sharp pictures. A larger clip takes about three times as long.' },
 };
 // video: a clip is 5 seconds; long (2.119) = the longer lengths it can make in parts, about a minute of work for each second. "sharp" is the larger size; LTX draws it at half the size first and then at the full size.
 // stages: the steps of each round of drawing. LTX: the engine's own choice of attention is the faster one for the normal
@@ -275,7 +275,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
       };
       child.stdout.on('data', take); child.stderr.on('data', take);
       const end = () => { clearTimeout(timer); if (signal) signal.removeEventListener('abort', kill); procs.delete(child); };
-      child.on('error', e => { end(); reject(Object.assign(new Error(e.code === 'ENOENT' ? 'The picture engine is missing. Download it again under "Setup" → Pictures & video.' : blockedText), { blocked: e.code !== 'ENOENT' })); });
+      child.on('error', e => { end(); reject(Object.assign(new Error(e.code === 'ENOENT' ? 'The picture engine is missing. Download it again under "Setup" → Pictures, video & music.' : blockedText), { blocked: e.code !== 'ENOENT' })); });
       child.on('close', code => { end(); if (buf.trim()) onLine(buf, () => {}); resolve({ code, out, timedOut, ms: Date.now() - t0 }); });
     });
   }
@@ -495,7 +495,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
   function status() {
     const s = readState();
     return { supported: supported(), engine: haveEngine(), tag: tagNow(), busy, tuned: s.tuned && s.tuned.engine === tagNow() ? s.tuned : null,
-      models: Object.values(MODELS).map(m => ({ id: m.id, name: m.name, maker: m.maker, license: m.license, does: m.does, edits: !!m.edits, video: !!m.video, inUse: m.id === filmer(), needs: m.needs, terms: m.terms, installed: installed(m.id),
+      models: Object.values(MODELS).map(m => ({ id: m.id, name: m.name, maker: m.maker, license: m.license, does: m.does, typical: m.typical, cardBytes: m.usesMiB * 1048576, edits: !!m.edits, video: !!m.video, inUse: m.id === filmer(), needs: m.needs, terms: m.terms, installed: installed(m.id), filesHere: m.files.every(haveFile),
         bytes: m.files.reduce((n, k) => n + files[k].bytes, 0), toDownload: installed(m.id) ? 0 : missingBytes(m.id),
         seconds: (s.seconds || {})[m.id] || null, editSeconds: (s.seconds || {})[m.id + '-edit'] || null, sharpSeconds: (s.seconds || {})[m.id + '-sharp'] || null,
         longSeconds: ((m.video || {}).long || []).map(n => [n, (s.seconds || {})[`${m.id}-${n}`]]).filter(x => x[1]) })) };
@@ -557,7 +557,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
             text: `Done: the ${name === 'make_picture' ? 'picture' : 'changed picture'} (${r.width} x ${r.height}, by ${r.model}) is now shown to the user in the chat. ` +
               'You cannot see it yourself, so do not claim that it came out right. Answer in one or two short sentences, without a link or an image tag.' +
               // 2.135: asked to change a picture without the model for it, the chat model drew a new one and said nothing about it.
-              (name === 'make_picture' && !e && chatPictures().length ? ` This is a new picture; the earlier one was not changed. If the user asked for a change, tell them that, and that ${MODELS.klein.name} can change a picture once it is downloaded in Setup → Pictures & video.` : '') +
+              (name === 'make_picture' && !e && chatPictures().length ? ` This is a new picture; the earlier one was not changed. If the user asked for a change, tell them that, and that ${MODELS.klein.name} can change a picture once it is downloaded in Setup → Pictures, video & music.` : '') +
               (r.small ? ' It was made on the processor, so it is smaller than usual.' : '') };
         } catch (err) {
           if (signal && signal.aborted) return { ok: false, text: 'The user stopped the picture.', summary: 'stopped', sources: [] };

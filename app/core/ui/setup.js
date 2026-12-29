@@ -26,11 +26,13 @@ $('setup-tabs').addEventListener('keydown', e => {   // up and down, Home and En
   if (to === undefined) return;
   e.preventDefault(); showSetupTab(setupTabs[to].dataset.tab); setupTabs[to].focus();
 });
+// 2.205: what has scrolled up fades out under the section's name, instead of being cut in the middle of a line.
+document.querySelector('.setup-body').addEventListener('scroll', e => e.target.classList.toggle('scrolled', e.target.scrollTop > 4), { passive: true });
 // The side list shows the chats, or Setup's sections.
 function setupShown(on) {
   $('setup').hidden = !on; $('side-setup').hidden = !on; $('side-chats').hidden = on;
   document.body.classList.toggle('in-setup', on);
-  if (on) document.querySelector('#setup-tabs [aria-selected="true"]').focus({ preventScroll: true });
+  if (on) document.querySelector('#setup-tabs [aria-selected="true"]').focus({ preventScroll: true, focusVisible: false });   // the row is marked already; the ring comes with the arrow keys
   if (GNOMEWIN) sayToWindow('title:' + (on ? 'Setup' : $('title').textContent));   // its header bar names what is open
 }
 function openSetup(tab) {
@@ -43,7 +45,7 @@ function openSetup(tab) {
   $('win-card').hidden = !OAKWIN;   // 2.109: only Oakbloom's own window has a background to choose
   for (const b of $('win-backdrop').children) b.classList.toggle('on', b.dataset.backdrop === (state.settings.windowBackdrop || 'mica'));
   cardShows = {};
-  setupShown(true); const drawn = refreshSetup(); refreshMemory(); refreshVoiceCard(); refreshSpeech(); refreshUpdate(); refreshHome(); refreshFolders(); refreshPictures(); refreshMusic(); if (!setupInfo) Promise.resolve(drawn).then(() => refreshPictures(), () => {}); refreshConnectors(); refreshLinks(); refreshTools(false).then(() => refreshTools());
+  setupShown(true); const drawn = refreshSetup(); refreshMemory(); refreshVoiceCard(); refreshSpeech(); refreshUpdate(); refreshHome(); refreshFolders(); refreshPictures(); refreshMusic(); if (!setupInfo) Promise.resolve(drawn).then(() => { refreshPictures(); refreshMusic(); }, () => {}); refreshConnectors(); refreshLinks(); refreshTools(false).then(() => refreshTools());
   return drawn;
 }
 // 2.127: Setup can be left while something downloads (a video model is 30 GB, and the chat was locked out until it was
@@ -80,6 +82,61 @@ function removeButton(id, bytes, iconOnly) {
   });
   return del;
 }
+// 2.205: one way to remove things all over Setup: a small bin that asks once more. run() may redraw the page; without a redraw it is back.
+function binButton(ask, title, run, name = 'Remove', busy = 'Removing\u2026') {
+  const b = el('button', 'remove icon'); b.type = 'button'; b.title = title;
+  const idle = () => { b.classList.remove('confirm'); b.disabled = false; b.innerHTML = BIN; b.setAttribute('aria-label', name); }; idle();   // BIN is a fixed icon
+  b.addEventListener('click', async () => {
+    if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.removeAttribute('aria-label'); b.textContent = ask; setTimeout(() => { if (b.isConnected && b.classList.contains('confirm') && !b.disabled) idle(); }, 4000); return; }
+    b.disabled = true; b.textContent = busy;
+    try { await run(b); } catch (e) { flashHint(e.message); }
+    if (b.isConnected) idle();
+  });
+  return b;
+}
+// What stands at the right of a card or row: chosen among several, or simply there.
+const inUseMark = () => el('span', 'in-use', '\u2713 In use'), readyMark = () => el('span', 'in-use ready', '\u2713 Ready');
+// For the calls that answer { error } when something went wrong.
+async function ask(url, body) { const r = await api(url, { method: 'POST', body: JSON.stringify(body || {}) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'That did not work.'); }
+
+// 2.205: a model that makes pictures, video or music, as the chat models' cards: its name, bars, what it is good at, and at the foot
+// its state and one action. kind: { url, choice (several do the same job, so one is in use), first (the next step on this computer) }.
+function mediaCard(m, fastest, kind, redraw) {
+  const hw = setupInfo && setupInfo.hardware, vram = hw && hw.gpu ? hw.gpu.vram : 0, on = kind.choice && m.installed && m.inUse, short = !m.installed && m.needs ? tooSmallFor(m.needs, hw) : '';
+  const c = el('div', `m-card media${on ? ' on' : ''}${short ? ' off' : ''}`), bars = el('div', 'm-bars'), pace = paceOf(m);
+  const bar = (label, pct, text, tip) => { const b = el('div', 'm-bar'), f = el('div'); f.style.width = `${pct ? Math.min(100, Math.max(3, Math.round(pct))) : 0}%`; b.append(f); b.title = tip; bars.append(el('span', 'quiet', label), b, el('span', null, text)); };
+  bar('Speed', pace ? fastest / pace.seconds * 100 : 0, pace ? picTime(pace.seconds) : 'Not tested', !pace ? 'Not measured yet on a graphics card like this' : pace.here ? 'Measured on this computer' : 'Measured on an Intel Arc B580 with 12 GB');
+  bar('Memory', vram ? m.cardBytes / vram * 100 : 0, fmtGB(m.cardBytes), `Of the graphics card's own memory, while it works${vram ? ` (this one has ${fmtGB(vram)})` : ''}`);
+  const long = (m.longSeconds || []).map(([n, t]) => ` One of ${n} seconds takes about ${picTime(t)} here.`).join('');
+  const terms = el('div', 'quiet small m-terms', `Licence: ${m.license}. ${m.terms || ''} `);
+  if (m.licenseUrl) { const a = el('a', '', 'Read the licence'); a.href = m.licenseUrl; a.target = '_blank'; a.rel = 'noreferrer'; terms.append(a); }
+  const name = el('div', 'm-name', m.name); name.append(el('span', 'quiet small m-maker', m.maker));
+  c.append(name, bars, el('div', 'quiet small m-text', m.does + long), terms);
+  if (short) { c.append(el('div', 'small m-lack', short)); return c; }
+  const foot = el('div', 'm-foot'), state = el('div', 'quiet small m-state'), act = el('div', 'm-act');
+  const say = (a, b) => state.append(el('div', null, a), el('div', null, b));
+  if (!m.installed) {
+    if (m.filesHere) say('Almost ready', `${fmtGB(m.toDownload)} left to download`); else say('Not downloaded', fmtGB(m.toDownload));
+    act.append(button(m.filesHere ? 'Finish setup' : 'Download', kind.first ? 'btn-main' : 'btn-quiet', e => runJob(`${kind.url}/install`, { id: m.id }, `${m.filesHere ? 'Finishing' : 'Downloading'} ${m.name}`, redraw, e.currentTarget)));
+  } else {
+    say('Downloaded', fmtGB(m.bytes));
+    act.append(!kind.choice ? readyMark() : on ? inUseMark() : button('Use', 'btn-main', async e => {
+      const b = e.currentTarget; b.disabled = true;
+      try { await ask(`${kind.url}/use`, { id: m.id }); } catch (x) { flashHint(x.message); }
+      redraw();
+    }), binButton(`Delete ${fmtGB(m.bytes)}?`, `Delete ${m.name} from the disk`, async () => { try { await ask(`${kind.url}/remove`, { id: m.id }); } finally { redraw(); } }));
+  }
+  foot.append(state, act); c.append(foot);
+  return c;
+}
+// How long one picture, one clip or one minute of music takes: measured here, or else on the test computer when this card is as large.
+function paceOf(m) {
+  const hw = setupInfo && setupInfo.hardware, vram = hw && hw.gpu ? hw.gpu.vram : 0;
+  const here = m.seconds || m.editSeconds || (m.speed && m.speed.ratio && m.speed.ratio * 60);
+  if (here) return { seconds: here, here: true };
+  return m.typical && vram > 11e9 ? { seconds: m.typical } : null;
+}
+const fastestOf = list => Math.min(...list.map(m => (paceOf(m) || { seconds: Infinity }).seconds));
 function canRemove(id) {
   const m = setupInfo && setupInfo.models.find(x => x.id === id);
   return !!m && (m.canRemove !== false || !!(setupInfo.presets && setupInfo.presets[id]));
@@ -184,10 +241,7 @@ async function refreshSetup() {
       el('div', 'quiet small', `${olds.length} model${olds.length === 1 ? '' : 's'} from earlier versions of Oakbloom, not used any more.`));
     om.append(info);
     if (win) {
-      const del = button('Remove', 'btn-quiet', () => {
-        if (!del.classList.contains('confirm')) { del.classList.add('confirm'); del.textContent = gb ? `Delete ${fmtGB(gb)}?` : 'Remove them?'; setTimeout(() => { if (del.isConnected) { del.classList.remove('confirm'); del.textContent = 'Remove'; } }, 4000); return; }
-        runJob('/api/setup/remove-old', {}, 'Removing old models', () => flashHint('The old models are removed.'), del);
-      });
+      const del = binButton(gb ? `Delete ${fmtGB(gb)}?` : 'Remove them?', 'Remove them', b => runJob('/api/setup/remove-old', {}, 'Removing old models', () => flashHint('The old models are removed.'), b));
       om.append(del);
     }
   }
@@ -591,7 +645,7 @@ const markWelcomed = () => { state.settings.welcomed = true; api('/api/settings'
 const wl = { s: null, pics: null, pick: null, tiny: null, abort: null, running: false };
 // 2.34.1: pictures are offered (not ticked) only where they work well: a graphics card with 6 GB or more, 16 GB memory,
 // no Smart App Control (it blocks the unsigned picture engine), and room on the disk next to the chat model.
-// Everyone else finds them under Setup → Pictures & video. Returns the bytes to download, or 0 for "do not offer".
+// Everyone else finds them under Setup → Pictures, video & music. Returns the bytes to download, or 0 for "do not offer".
 function welcomePicturesBytes() {
   const h = (wl.s && wl.s.hardware) || {}, p = wl.pics, m = p && p.models.find(x => x.id === 'zimage');
   if (!m || m.installed || !p.supported || p.smartAppControl === 'on') return 0;
@@ -723,7 +777,7 @@ async function runWelcome() {
   state.settings.model = wl.pick.id;
   msg.className = 'wl-msg ok';
   msg.textContent = $('wl-voice').checked ? 'All set! Type a question, or click the microphone (or the talk button next to it) and just talk.' : 'All set! Ask your first question.';
-  if (noPics) msg.textContent += ' The picture model was not installed; you can try again under "Setup" → Pictures & video.';
+  if (noPics) msg.textContent += ' The picture model was not installed; you can try again under "Setup" → Pictures, video & music.';
   else if ($('wl-pics').checked) msg.textContent += ' For a picture, just ask for one in a chat.';
   $('wl-go').textContent = 'Start chatting'; $('wl-self').hidden = true; $('wl-foot').textContent = 'You can change the voice, pictures and more later under "Setup" (bottom left).';
   $('wl-go').focus();
@@ -790,13 +844,14 @@ function renderChoice(all) {
   if (!(all.light.ready && all.full && all.full.distro && all.full.sealed)) { choice.hidden = true; return; }
   choice.hidden = false;
   choice.append(el('span', 'quiet small', 'The model uses:'));
+  const seg = el('div', 'm-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Workspace the model uses'); choice.append(seg);
   for (const [kind, text] of [['light', 'Workspace'], ['full', 'Full workspace']]) {
-    const b = button(all.kind === kind ? `\u2713 ${text}` : text, all.kind === kind ? 'btn-main' : 'btn-quiet', async () => {
+    const b = button(all.kind === kind ? `\u2713 ${text}` : text, all.kind === kind ? 'on' : '', async () => {
       await api('/api/settings', { method: 'PUT', body: JSON.stringify({ workspaceKind: kind }) });
       refreshWorkspace(true, false);
     });
     b.setAttribute('aria-pressed', String(all.kind === kind));
-    choice.append(b);
+    seg.append(b);
   }
 }
 
@@ -951,51 +1006,19 @@ $('mem-on').addEventListener('change', async () => {
 
 // ---------- pictures (2.34) ----------
 async function refreshPictures() {
-  const box = $('pic-models'), notes = $('pic-notes');
-  let p; try { p = await getJson('/api/pictures'); } catch (e) { box.textContent = ''; notes.textContent = e.message; return; }
-  notes.textContent = ''; box.textContent = '';
+  const box = $('pic-models'), films = $('video-models'), notes = $('pic-notes');
+  let p; try { p = await getJson('/api/pictures'); } catch (e) { box.textContent = films.textContent = ''; $('video-card').hidden = true; notes.textContent = e.message; return; }
+  notes.textContent = ''; box.textContent = films.textContent = '';
   const note = (t, cls) => notes.append(el('p', 'small pic-note' + (cls ? ' ' + cls : ''), t));
   const any = p.models.some(m => m.installed), anyPic = p.models.some(m => m.installed && !m.video);
-  $('pic-engine-card').hidden = !anyPic;
+  $('pic-engine-card').hidden = !anyPic; $('video-card').hidden = !p.supported;
   if (!p.supported) { note('Making pictures needs Windows or Linux on an ordinary (x64) computer for now.', 'warn-text'); return; }
   if (p.smartAppControl === 'on') note('Smart App Control is on and blocks the picture engine, because it is not signed. To make pictures, ' + SAC_OFF + (any ? '' : ' Oakbloom tries the engine first and downloads the large models only if it runs.'), 'warn-text');
   const hw = setupInfo && setupInfo.hardware;
   if (!any && hw && !hw.error && !hw.gpu) note('This computer has no separate graphics card. Pictures may take several minutes each.', 'warn-text');
   if (!any && hw && hw.ram && hw.ram < 12 * GB) note('This computer has little memory for picture models (16 GB or more is best).', 'warn-text');
-  for (const m of p.models) {
-    const c = el('div', 'pick' + (m.id === 'zimage' && !m.installed ? ' rec' : ''));
-    const top = el('div', 'pick-top');
-    top.append(el('span', 'pick-label', m.video ? 'Make videos' : m.edits ? 'Edit pictures' : 'Make pictures'));
-    const choice = m.video && m.installed && p.models.filter(x => x.video && x.installed).length > 1;   // two video models: one is in use
-    if (m.installed) top.append(el('span', 'badge ok', choice && m.inUse ? 'In use' : 'Installed')); else if (m.id === 'zimage') top.append(el('span', 'badge', 'Start here'));
-    const times = [m.seconds && `a new ${m.video ? 'video' : 'picture'} takes about ${picTime(m.seconds)}`, m.sharpSeconds && `a sharper one about ${picTime(m.sharpSeconds)}`, ...(m.longSeconds || []).map(([n, t]) => `one of ${n} seconds about ${picTime(t)}`), m.editSeconds && `a change about ${picTime(m.editSeconds)}`].filter(Boolean).join(', ');
-    c.append(top, el('div', 'pick-name', `${m.name} · ${m.maker}`),
-      el('div', 'quiet small', m.installed ? (times ? `On this computer ${times}` : m.video ? 'Ready: ask for a video in a chat' : m.edits ? 'Ready: say in a chat what to change in a picture' : 'Ready: ask for a picture in a chat') : `${fmtGB(m.toDownload)} download · license ${m.license}`), el('div', 'small', m.does));
-    if (m.terms) c.append(el('div', 'quiet small', m.terms));
-    const short = !m.installed && m.needs ? tooSmallFor(m.needs, hw) : '';
-    if (short) c.append(el('div', 'small warn-text', short));
-    const act = el('div', 'pick-act');
-    if (short) act.hidden = true;
-    else if (!m.installed) act.append(button('Download', m.edits || m.video ? 'btn-quiet' : 'btn-main', e => runJob('/api/pictures/install', { id: m.id }, `Downloading ${m.name}`, () => refreshPictures(), e.currentTarget)));
-    else {
-      const del = button('Remove', 'btn-quiet', async e => {
-        const b = e.currentTarget;
-        if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'Click again to delete'; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'Remove'; }, 4000); return; }
-        b.disabled = true; b.textContent = 'Removing…';
-        const r = await api('/api/pictures/remove', { method: 'POST', body: JSON.stringify({ id: m.id }) });
-        if (!r.ok) flashHint((await r.json().catch(() => ({}))).error || 'Could not remove it.');
-        refreshPictures();
-      });
-      if (choice && !m.inUse) act.append(button('Use this one', 'btn-main', async e => {
-        const b = e.currentTarget; b.disabled = true; b.textContent = 'Switching…';
-        const r = await api('/api/pictures/use', { method: 'POST', body: JSON.stringify({ id: m.id }) });
-        if (!r.ok) flashHint((await r.json().catch(() => ({}))).error || 'Could not switch.');
-        refreshPictures();
-      }));
-      act.append(del);
-    }
-    c.append(act); box.append(c);
-  }
+  for (const [list, to] of [[p.models.filter(m => !m.video), box], [p.models.filter(m => m.video), films]]) for (const m of list)
+    to.append(mediaCard(m, fastestOf(list), { url: '/api/pictures', choice: m.video, first: m.id === 'zimage' && !anyPic }, () => refreshPictures()));
   if (!anyPic) return;
   const t = p.tuned;
   kv($('pic-engine'), t ? [
@@ -1025,42 +1048,12 @@ async function refreshMusic() {
   const note = t => notes.append(el('p', 'small pic-note warn-text', t));
   if (!s.supported) { note('Making music needs Windows or Linux on an ordinary (x64) computer for now.'); return; }
   if (s.smartAppControl === 'on') note('Smart App Control is on and blocks the music program, because it is not signed. To make music, ' + SAC_OFF);
-  const hw = setupInfo && setupInfo.hardware, any = s.models.some(m => m.installed), choice = s.models.filter(m => m.installed).length > 1;
-  for (const m of s.models) {
-    const c = el('div', 'pick' + (m.id === 'ace' && !any ? ' rec' : '')), top = el('div', 'pick-top'), r = m.speed && m.speed.ratio;
-    top.append(el('span', 'pick-label', 'Make music'));
-    if (m.installed) top.append(el('span', 'badge ok', choice && m.inUse ? 'In use' : 'Installed')); else if (m.id === 'ace' && !any) top.append(el('span', 'badge', 'Start here'));
-    c.append(top, el('div', 'pick-name', `${m.name} · ${m.maker}`),
-      el('div', 'quiet small', !m.installed ? `${fmtGB(m.toDownload)} download · license ${m.license}` : r ? `On this computer a song of 2 minutes takes about ${picTime(r * 120)}${/^cpu/i.test(m.speed.card) ? ' (on the processor)' : ''}` : 'Ready: ask for a song in a chat'),
-      el('div', 'small', m.does));
-    if (m.terms) {
-      const t = el('div', 'quiet small', m.terms + ' '), a = el('a', '', 'Read the license');
-      a.href = m.licenseUrl; a.target = '_blank'; a.rel = 'noreferrer'; t.append(a); c.append(t);
-    }
-    const short = !m.installed && m.needs ? tooSmallFor(m.needs, hw) : '';
-    if (short) c.append(el('div', 'small warn-text', short));
-    const act = el('div', 'pick-act');
-    if (short) act.hidden = true;
-    else if (!m.installed) act.append(button('Download', m.id === 'ace' ? 'btn-main' : 'btn-quiet', e => runJob('/api/music/install', { id: m.id }, `Downloading ${m.name}`, () => refreshMusic(), e.currentTarget)));
-    else {
-      if (choice && !m.inUse) act.append(button('Use this one', 'btn-main', async e => {
-        const b = e.currentTarget; b.disabled = true; b.textContent = 'Switching…';
-        const r2 = await api('/api/music/use', { method: 'POST', body: JSON.stringify({ id: m.id }) });
-        if (!r2.ok) flashHint((await r2.json().catch(() => ({}))).error || 'Could not switch.');
-        refreshMusic();
-      }));
-      act.append(button('Remove', 'btn-quiet', async e => {
-        const b = e.currentTarget;
-        if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = `Click again to delete ${fmtGB(m.bytes)}`; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'Remove'; }, 4000); return; }
-        b.disabled = true; b.textContent = 'Removing…';
-        const r2 = await api('/api/music/remove', { method: 'POST', body: JSON.stringify({ id: m.id }) });
-        if (!r2.ok) flashHint((await r2.json().catch(() => ({}))).error || 'Could not remove it.');
-        refreshMusic();
-      }));
-    }
-    c.append(act); box.append(c);
-  }
+  const any = s.models.some(m => m.installed);
+  for (const m of s.models) box.append(mediaCard(m, fastestOf(s.models), { url: '/api/music', choice: true, first: m.id === 'ace' && !any }, () => refreshMusic()));
 }
+
+// The foot of a card that stands alone: its state in one or two short lines; a longer explanation in one line across the card.
+function footState(box, state, more, cls) { box.className = `small m-state ${cls || 'quiet'}`; box.replaceChildren(el('div', null, state), ...(more ? [el('div', null, more)] : [])); }
 
 // ---------- 7. natural voice ----------
 async function refreshVoiceCard() {
@@ -1068,13 +1061,11 @@ async function refreshVoiceCard() {
   const status = $('voice-status'), acts = $('voice-actions');
   acts.textContent = '';
   if (!v.installed) {
-    status.textContent = 'Not downloaded.';
-    status.className = 'small quiet';
-    acts.append(button('Download natural voice', 'btn-quiet', e => runJob('/api/voice/install', {}, 'Setting up the natural voice', () => { refreshVoiceCard(); }, e.currentTarget)));
+    footState(status, 'Not downloaded', '1.5 GB');
+    acts.append(button('Download', 'btn-quiet', e => runJob('/api/voice/install', {}, 'Setting up the natural voice', () => { refreshVoiceCard(); }, e.currentTarget)));
     return;
   }
-  status.textContent = `✓ Installed${v.running ? ' and running' : ' (starts when something is read aloud)'}.`;
-  status.className = 'small';
+  footState(status, v.running ? 'Running' : 'Downloaded', v.running ? '1.5 GB' : 'Starts when something is read aloud');
   const pick = el('select', 'voice-pick');
   for (const [val, label] of [['female', 'Female voice'], ['male', 'Male voice']]) { const o = new Option(label, val); pick.append(o); }
   pick.value = v.voice || 'female';
@@ -1095,15 +1086,8 @@ async function refreshVoiceCard() {
     };
     show(); b._poll = setInterval(show, 200);
   });
-  const remove = button('Remove', 'btn-quiet', async e => {
-    const b = e.currentTarget;
-    if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'Remove 1.5 GB?'; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'Remove'; }, 4000); return; }
-    stopSpeaking();
-    const r = await api('/api/voice/remove', { method: 'POST' });
-    if (!r.ok) flashHint((await r.json().catch(() => ({}))).error || 'Could not remove it.');
-    refreshVoiceCard();
-  });
-  acts.append(pick, test, remove);
+  const remove = binButton('Delete 1.5 GB?', 'Delete the natural voice from the disk', async () => { stopSpeaking(); try { await ask('/api/voice/remove'); } finally { refreshVoiceCard(); } });
+  acts.append(pick, test, readyMark(), remove);
 }
 
 // ---------- Voice → Your own voice (2.120: Chatterbox, see core/lib/speech.js) ----------
@@ -1119,29 +1103,27 @@ async function refreshSpeech() {
   list.textContent = ''; acts.textContent = ''; $('speech-aloud-row').hidden = !s.installed || s.use === 'natural';
   if (!s.installed) $('speech-new').hidden = true;
   const sac = s.smartAppControl === 'on';
-  status.className = 'small' + (sac ? ' warn-text' : s.installed ? '' : ' quiet');
-  status.hidden = false;
-  if (!s.supported) { status.textContent = 'This needs Windows or Linux on an ordinary (x64) computer for now.'; return; }
-  if (sac) status.textContent = 'Smart App Control is on and blocks the speech program, because it is not signed. To use it, ' + SAC_OFF;
+  const say = (state, more) => footState(status, state, more, sac ? 'warn-text' : 'quiet');
+  if (!s.supported) { say('This needs Windows or Linux on an ordinary (x64) computer for now.'); return; }
+  if (sac) say('Smart App Control is on and blocks the speech program, because it is not signed. To use it, ' + SAC_OFF);
   else if (!s.installed) {
     // 2.185: a library of the system that is missing (Fedora 45: OpenSSL 3)
     const lacks = (s.lacks || []).join(' and ');
-    status.textContent = (s.toDownload ? 'Not downloaded.' : 'It cannot start.') + (lacks ? ` It ${s.toDownload ? 'also ' : ''}needs ${lacks}, a small package this computer does not have.${s.asks ? ' Oakbloom adds it from Fedora, and you are asked for your password.' : ''}` : '');
+    say(s.toDownload ? 'Not downloaded' : 'Almost ready', [s.toDownload ? fmtGB(s.toDownload) : '', lacks ? `${s.toDownload ? 'Also needs' : 'Needs'} ${lacks}, a small package this computer does not have.${s.asks ? ' Oakbloom adds it from Fedora, and you are asked for your password.' : ''}` : ''].filter(Boolean).join('. '));
   }
   else {
     const r = s.speed && s.speed.ratio;
-    status.textContent = '✓ Installed.' + (r ? ` On this computer 10 seconds of speech take about ${Math.max(1, Math.round(r * 10))} s to make (${s.speed.card ? 'graphics card' : 'processor'}).` : '');
+    say('Downloaded', r ? `10 seconds of speech take about ${Math.max(1, Math.round(r * 10))} s to make here (${s.speed.card ? 'graphics card' : 'processor'})` : '1.2 GB');
   }
   if (!s.installed) {
-    acts.append(button(s.toDownload ? `Download (${fmtGB(s.toDownload)})` : `Add ${(s.lacks || []).join(' and ')}`, 'btn-quiet', e => runJob('/api/speech/install', {}, 'Setting up your own voice', () => { refreshSpeech(); }, e.currentTarget)));
+    acts.append(button(s.toDownload ? 'Download' : 'Finish setup', 'btn-quiet', e => runJob('/api/speech/install', {}, 'Setting up your own voice', () => { refreshSpeech(); }, e.currentTarget)));
     return;
   }
   const change = async (what, body) => { const r = await api(`/api/speech/${what}`, { method: 'POST', body: JSON.stringify(body) }); if (!r.ok) flashHint((await r.json().catch(() => ({}))).error || 'That did not work.'); refreshSpeech(); };
   for (const v of s.voices.length ? [{ id: 'natural', name: 'Natural voice' }, ...s.voices] : []) {
     const own = v.id !== 'natural';
     const row = el('div', 'voice-row' + (v.id === s.use ? ' on' : ''));
-    const pick = el('input'); pick.type = 'radio'; pick.name = 'speech-voice'; pick.checked = v.id === s.use; pick.addEventListener('change', () => change('use', { id: v.id }));
-    const label = el('label', 'voice-name'); label.append(pick, el('span', '', v.name), el('span', 'quiet small', own ? 'Your recording' : 'Standard'));
+    const label = el('div', 'voice-name'); label.append(el('span', '', v.name), el('span', 'quiet small', own ? 'Your recording' : 'Standard'));
     const test = button('Test', 'btn-quiet small-btn voice-test', e => {
       const b = e.currentTarget;
       speak(likesSwedish() ? 'Hej! Så här låter jag när jag läser upp en text på svenska.' : 'Hi! This is how I sound when I read a text aloud.', b, { voice: v.id });
@@ -1151,20 +1133,13 @@ async function refreshSpeech() {
     });
     row.append(label);
     if (own) row.append(test);
-    if (own) row.append(button('Remove', 'btn-quiet small-btn', e => {
-      const b = e.currentTarget;
-      if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'Delete it?'; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'Remove'; }, 4000); return; }
-      stopSpeaking(); change('voice/remove', { id: v.id });
-    }));
+    row.append(v.id === s.use ? inUseMark() : button('Use', 'btn-quiet small-btn', () => change('use', { id: v.id })));
+    if (own) row.append(binButton('Delete it?', `Delete the voice ${v.name}`, () => { stopSpeaking(); return change('voice/remove', { id: v.id }); }));
     list.append(row);
   }
   $('speech-aloud').checked = s.aloud;
   if ($('speech-new').hidden) acts.append(button('Add a voice…', 'btn-quiet', () => { resetNewVoice(); $('speech-new').hidden = false; refreshSpeech(); $('sv-name').focus(); }));
-  acts.append(button('Remove Chatterbox', 'btn-quiet', e => {
-    const b = e.currentTarget;
-    if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'Remove 1.2 GB? Your voices stay'; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'Remove Chatterbox'; }, 4000); return; }
-    stopSpeaking(); change('remove', {});
-  }));
+  acts.append(readyMark(), binButton('Delete 1.2 GB? Your voices stay', 'Delete Chatterbox from the disk. Your voices stay.', () => { stopSpeaking(); return change('remove', {}); }));
 }
 $('speech-aloud').addEventListener('change', async () => { await api('/api/speech/aloud', { method: 'POST', body: JSON.stringify({ on: $('speech-aloud').checked }) }); refreshSpeech(); });
 
@@ -1233,22 +1208,17 @@ function refreshListenCard(s) {
   acts.textContent = '';
   if (l.installed) {
     const off = l.smartAppControl === 'on';
-    status.textContent = off ? 'Installed, but Smart App Control is on and blocks it, because it is not signed. To use the microphone and talk mode, ' + SAC_OFF : '✓ Installed (starts when you speak, about 400 MB).';
-    status.className = off ? 'small warn-text' : 'small';
-    const remove = button('Remove', 'btn-quiet', async e => {
-      const b = e.currentTarget;
-      if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'Remove 0.4 GB?'; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'Remove'; }, 4000); return; }
-      const r = await api('/api/listen/remove', { method: 'POST' });
-      if (!r.ok) flashHint((await r.json().catch(() => ({}))).error || 'Could not remove it.');
-      refreshSetup();
-    });
+    if (off) footState(status, 'Smart App Control is on and blocks it, because it is not signed. To use the microphone and talk mode, ' + SAC_OFF, '', 'warn-text');
+    else footState(status, 'Downloaded', 'Starts when you speak, about 400 MB');
+    const remove = binButton('Delete 0.4 GB?', 'Delete the listening models from the disk', async () => { try { await ask('/api/listen/remove'); } finally { refreshSetup(); } });
+    if (!off) acts.append(readyMark());
     acts.append(remove);
     return;
   }
-  status.textContent = 'Not set up: the microphone and talk mode need it.' + (l.smartAppControl === 'on' ? ` Smart App Control is on and blocks it, because it is not signed. To use them, ${SAC_OFF}` : '');
-  status.className = 'small quiet';
+  if (l.smartAppControl === 'on') footState(status, `Not downloaded: the microphone and talk mode need it. Smart App Control is on and blocks it, because it is not signed. To use them, ${SAC_OFF}`, '', 'warn-text');
+  else footState(status, 'Not downloaded', `${fmtGB(l.bytes || 0.4 * GB)}. The microphone and talk mode need it.`);
   if (s && (s.platform === 'win32' || s.platform === 'linux'))
-    acts.append(button(`Set up listening (${fmtGB(l.bytes || 0.4 * GB)})`, 'btn-quiet', e => runJob('/api/listen/install', {}, 'Setting up listening', () => flashHint('Listening is ready.'), e.currentTarget)));
+    acts.append(button('Download', 'btn-quiet', e => runJob('/api/listen/install', {}, 'Setting up listening', () => flashHint('Listening is ready.'), e.currentTarget)));
 }
 $('win-backdrop').addEventListener('click', async e => {   // 2.109: Mica, Acrylic or Solid, changed at once
   const kind = e.target.closest('button') && e.target.closest('button').dataset.backdrop;
@@ -1453,12 +1423,7 @@ async function refreshFolders(note) {
     const row = el('div', 'folder-row');
     const info = el('div', 'folder-info');
     info.append(el('div', 'folder-name', f.name), el('div', 'quiet small folder-path', f.exists ? f.path : `${f.path} (not found)`));
-    const del = el('button', 'btn-quiet small-btn', 'Remove'); del.type = 'button'; del.title = 'Stop letting the model read this folder (nothing in it is deleted)';
-    del.addEventListener('click', async () => {
-      if (!del.classList.contains('confirm')) { del.classList.add('confirm'); del.textContent = 'Remove?'; setTimeout(() => { del.classList.remove('confirm'); del.textContent = 'Remove'; }, 3000); return; }
-      del.disabled = true; del.textContent = 'Removing…';
-      await api(`/api/folders/${encodeURIComponent(f.name)}`, { method: 'DELETE' }); refreshFolders();
-    });
+    const del = binButton('Remove?', 'Stop letting the model read this folder (nothing in it is deleted)', async () => { await api(`/api/folders/${encodeURIComponent(f.name)}`, { method: 'DELETE' }); refreshFolders(); });
     row.append(lineIcon('folder', 'folder-ico', 18), info, del);
     box.append(row);
   }
@@ -1493,8 +1458,8 @@ async function refreshConnectors(note) {
     info.append(el('div', 'folder-name', c.name), el('div', 'quiet small folder-path', line));
     info.lastChild.title = line;
     if (c.unchecked) { const b = el('span', 'badge-unchecked', 'Unchecked'); b.title = `From the MCP Registry (${c.unchecked}); not checked by Oakbloom`; info.firstChild.append(b); }
-    const on = el('label', 'conn-on'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = c.enabled !== false; on.append(cb, el('span', null, 'On'));
-    on.title = 'Off: the model does not get this connector';
+    const cb = el('input', 'switch conn-on'); cb.type = 'checkbox'; cb.checked = c.enabled !== false; cb.setAttribute('aria-label', `Use ${c.name}`);
+    cb.title = 'Off: the model does not get this connector';
     cb.addEventListener('change', async () => { cb.disabled = true; await api('/api/connectors', { method: 'POST', body: JSON.stringify({ id: c.id, name: c.name, command: c.command, args: c.args, enabled: cb.checked }) }); refreshConnectors(); });
     const ask = el('select', 'conn-ask'); ask.setAttribute('aria-label', `When to ask before ${c.name} acts`);
     for (const [v, t] of Object.entries(ASK_TEXT)) { const o = el('option', null, t); o.value = v; ask.append(o); }
@@ -1542,13 +1507,9 @@ async function refreshConnectors(note) {
       $('conn-notes').value = c.notes || ''; $('conn-ask').value = c.ask || 'changes';
       connFormMode(c.name); $('conn-add-box').open = true; $('conn-add-box').scrollIntoView({ block: 'nearest' }); $('conn-cmd').focus();
     });
-    const del = el('button', 'btn-quiet small-btn', 'Remove'); del.type = 'button'; del.title = 'Remove this connector (the program itself stays installed)';
-    del.addEventListener('click', async () => {
-      if (!del.classList.contains('confirm')) { del.classList.add('confirm'); del.textContent = 'Remove?'; setTimeout(() => { del.classList.remove('confirm'); del.textContent = 'Remove'; }, 3000); return; }
-      del.disabled = true; del.textContent = 'Removing…';
-      await api(`/api/connectors/${encodeURIComponent(c.id)}`, { method: 'DELETE' }); refreshConnectors(); refreshTools(false);
-    });
-    row.append(lineIcon('puzzle', 'folder-ico', 18), info, on, ask, test, ...(c.tool ? [] : [edit]), stepsBtn, del, result, stepsBox);
+    const del = binButton('Remove?', 'Remove this connector (the program itself stays installed)', async () => { await api(`/api/connectors/${encodeURIComponent(c.id)}`, { method: 'DELETE' }); refreshConnectors(); refreshTools(false); });
+    const more = el('div', 'conn-more'); more.append(ask, test, ...(c.tool ? [] : [edit]), stepsBtn, del);   // 2.205: what it is and its switch on one line, the rest under it
+    row.append(lineIcon('puzzle', 'folder-ico', 18), info, cb, more, result, stepsBox);
     box.append(row);
   }
   if (note) box.append(el('p', 'small ' + (note.bad ? 'bad-text' : 'good-text'), note.text));
@@ -1581,26 +1542,22 @@ function drawOwn(tools) {
     else if (t.added) {
       if (t.gone && t.place) job('Connect again', `Use ${t.name} from where it is now`, `Connecting ${t.name}`);
       else if (t.update) job(`Update to ${t.newest}`, `Get version ${t.newest} of the add-on for ${t.name}`, `Updating ${t.name}`);
-      else if (!t.gone) act.append(el('span', 'good-text small tool-added', '✓ Connected'));
-      act.append(removeTool(t, 'Disconnect', `Disconnect ${t.name}. The program itself stays as it is.`, true));
+      else if (!t.gone) act.append(el('span', 'in-use ready', '\u2713 Connected'));
+      act.append(removeTool(t, 'Disconnect', `Disconnect ${t.name}. The program itself stays as it is.`));
     } else if (t.place) job('Connect', `Let the model work in ${t.name} when you ask for it`, `Connecting ${t.name}`);
     else if (!t.almost) act.append(el('span', 'quiet small', t.elsewhere ? 'Windows only' : 'Not found'));
     if (!here) row.classList.add('own-missing');
     row.append(lineIcon('puzzle', 'folder-ico', 18), info, act); box.append(row);
   }
 }
-// Asks once more on the button itself, then takes the tool away. icon: the small bin, as for models.
-function removeTool(t, word, title, icon) {
-  const rm = el('button', icon ? 'remove icon' : 'btn-quiet small-btn'); rm.type = 'button'; rm.title = title;
-  const idle = () => { rm.classList.remove('confirm'); if (icon) { rm.innerHTML = BIN; rm.setAttribute('aria-label', `${word} ${t.name}`); } else rm.textContent = word; }; idle();   // BIN is a fixed icon
-  rm.addEventListener('click', async () => {
-    if (!rm.classList.contains('confirm')) { rm.classList.add('confirm'); rm.textContent = icon ? `${word} ${t.name}?` : `${word}?`; setTimeout(() => { if (rm.isConnected && !rm.disabled) idle(); }, 4000); return; }
-    rm.disabled = true; rm.textContent = `${word.replace(/e$/, '')}ing…`; delete toolErr[t.id];
+// Takes a tool or a connected program away, after asking once more.
+function removeTool(t, word, title) {
+  return binButton(`${word} ${t.name}?`, title, async () => {
+    delete toolErr[t.id];
     try { const r = await getJson(`/api/tools/${encodeURIComponent(t.id)}`, { method: 'DELETE' }); if (r.warning) toolErr[t.id] = r.warning; }
     catch (e) { toolErr[t.id] = e.message; }
     refreshTools(false); refreshConnectors();
-  });
-  return rm;
+  }, `${word} ${t.name}`, `${word.replace(/e$/, '')}ing\u2026`);
 }
 async function refreshTools(check) {
   // The first draw is at once; the newest versions are looked up behind it (a few seconds at most).
@@ -1628,7 +1585,7 @@ async function refreshTools(check) {
         const up = el('button', 'btn-main small-btn', `Update to ${t.newest}`); up.type = 'button'; up.title = `Download ${t.name} ${t.newest} and use it from the next chat`;
         up.addEventListener('click', e => toolJob(t, `Updating ${t.name}`, e.currentTarget));
         act.append(up);
-      } else act.append(el('span', 'good-text small tool-added', t.helper ? 'Installed' : 'Added'));
+      } else act.append(readyMark());
       // A helper that an added tool runs with stays; its row says which tool uses it instead of a Remove that can't work.
       if (t.usedBy && t.usedBy.length) act.append(el('span', 'quiet small', `Used by ${t.usedBy.join(', ')}`));
       else act.append(removeTool(t, 'Remove', t.helper ? 'Remove the downloaded files' : 'Remove the connector and the files Oakbloom downloaded for it'));
@@ -1663,7 +1620,7 @@ async function searchRegistry() {
     if (!t.ok && !t.knownId) info.append(el('div', 'quiet small', t.why));
     if (regErr[t.name]) info.append(el('div', 'small bad-text tool-err', regErr[t.name]));
     const act = el('div', 'tool-act');
-    if (t.added) act.append(el('span', 'good-text small tool-added', 'Added'));
+    if (t.added) act.append(readyMark());
     else if (t.ok || t.knownId) {
       // 2.72: one Add for every registry tool; the ones Oakbloom knows (Playwright, FreeCAD) get its settings.
       const add = el('button', 'btn-quiet small-btn', t.knownId ? 'Add' : 'Add (unchecked)'); add.type = 'button'; add.title = t.knownId ? `Add ${t.title}, set up by Oakbloom` : `Add ${t.title} from ${t.registry}; not checked by Oakbloom`;

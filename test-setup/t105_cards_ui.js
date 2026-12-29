@@ -38,10 +38,10 @@ async function open(pc, scheme = 'dark') {
   const pg = await ctx.newPage(); pg.setDefaultTimeout(12000); pg.errs = []; pg.on('pageerror', e => pg.errs.push(e.message));
   if (process.env.LOOK !== 'gnome') await pg.route('**/gnome.css', r => r.fulfill({ contentType: 'text/css', body: '' }));   // the Windows look
   await pg.goto(pc.url); await pg.waitForTimeout(900);
-  await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab="models"]'); await pg.locator('.m-card').first().waitFor(); await pg.waitForTimeout(500);
+  await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab="models"]'); await pg.locator('#picks .m-card').first().waitFor(); await pg.waitForTimeout(500);
   return pg;
 }
-const card = (pg, name) => pg.locator('.m-card', { has: pg.locator('.m-name', { hasText: name }) });
+const card = (pg, name) => pg.locator('#picks .m-card', { has: pg.locator('.m-name', { hasText: name }) });
 const text = async l => (await l.innerText()).replace(/\s+/g, ' ');
 const shot = (pg, n) => pg.screenshot({ path: path.join(OUT, `${n}.png`) });
 const both = async (pc, n) => { for (const c of ['light', 'dark']) { const p = await open(pc, c); await shot(p, `${n}_${c}`); await p.context().close(); } };
@@ -127,8 +127,8 @@ async function fresh() {
   // A new computer: only the standard Qwen 4 has the green button; an uncensored first download is used at once.
   const pc = await computer({ ram: 63.9, card: 11.3, models: [], settings: {} });
   await both(pc, 'fresh'); const pg = await open(pc);
-  check(await pg.locator('.m-card .btn-main').count() === 1 && await card(pg, 'Qwen 4').locator('.btn-main', { hasText: 'Download' }).count() === 1, 'one green button: Qwen 4');
-  check(await pg.locator('.m-card.on').count() === 0, 'nothing is marked in use');
+  check(await pg.locator('#picks .m-card .btn-main').count() === 1 && await card(pg, 'Qwen 4').locator('.btn-main', { hasText: 'Download' }).count() === 1, 'one green button: Qwen 4');
+  check(await pg.locator('#picks .m-card.on').count() === 0, 'nothing is marked in use');
   await card(pg, 'Qwen 4').locator('[data-version="unc"]').click(); await card(pg, 'Qwen 4').locator('button', { hasText: 'Download' }).click(); await pg.click('#unc-yes');
   await card(pg, 'Qwen 4').locator('.in-use').waitFor({ timeout: 30000 });
   check(pc.settings().uncensored === true, 'the first model downloaded is used');
@@ -151,7 +151,7 @@ async function laptop() {
   // 2.107: a 6 GB card: Gemma 4 E4B is this computer's model, first in the list, used without choosing it.
   const E = setup.GEMMA_SMALL, pc = await computer({ ram: 31.7, card: 6, models: [], settings: {}, drafter: true });
   await both(pc, 'laptop_new'); let pg = await open(pc), e = card(pg, 'Gemma 4 E4B');
-  check(/Gemma 4 E4B/.test(await text(pg.locator('.m-card').first())) && await pg.locator('.m-card .btn-main').count() === 1 && await e.locator('.btn-main', { hasText: 'Download' }).count() === 1, '6 GB card: Gemma 4 E4B first, with the green button');
+  check(/Gemma 4 E4B/.test(await text(pg.locator('#picks .m-card').first())) && await pg.locator('#picks .m-card .btn-main').count() === 1 && await e.locator('.btn-main', { hasText: 'Download' }).count() === 1, '6 GB card: Gemma 4 E4B first, with the green button');
   check(await card(pg, 'Gemma 4 12B').count() === 0 && /8 GB/.test(await text(card(pg, 'Qwen 4').locator('.m-lack'))), '6 GB card: one Gemma, and Qwen 4 says what it needs');
   await e.locator('button', { hasText: 'Download' }).click(); await e.locator('.in-use').waitFor({ timeout: 30000 });
   check(!pc.settings().alt && /Gemma 4 E4B/.test(await text(pg.locator('#foot'))) && await pg.locator('#input').getAttribute('placeholder') === 'Ask Gemma…', 'in use at once, automatic (no choice stored)');
@@ -177,7 +177,7 @@ async function laptop8() {
   // An 8 GB laptop after the update to 2.107.2: the 12B in use stays in use, and can still be used or removed.
   const B = setup.GEMMA, E = setup.GEMMA_SMALL, pc = await computer({ ram: 31.7, card: 8, models: [S.id, B.id, E.id], settings: { alt: B.id } });
   await both(pc, 'laptop8'); const pg = await open(pc), ob = pg.locator('#other-model');
-  check(/Also on this computer: Gemma 4 12B Q4_0, slow on this graphics card/.test(await text(ob)) && await ob.locator('.in-use').count() === 1 && await pg.locator('.m-card.on').count() === 0, '8 GB: the 12B stays in use after the update');
+  check(/Also on this computer: Gemma 4 12B Q4_0, slow on this graphics card/.test(await text(ob)) && await ob.locator('.in-use').count() === 1 && await pg.locator('#picks .m-card.on').count() === 0, '8 GB: the 12B stays in use after the update');
   await card(pg, 'Gemma 4 E4B').locator('button', { hasText: /^Use$/ }).click(); await pg.waitForTimeout(900);
   check(pc.settings().alt === E.id && await card(pg, 'Gemma 4 E4B').locator('.in-use').count() === 1 && await ob.locator('button').count() === 2, 'Use on the E4B; the 12B then has Use and Remove');
   await both(pc, 'laptop8_e4b');
@@ -199,7 +199,7 @@ async function off() {
   const pc = await computer({ ram: 63.9, card: 11.3, models: [], settings: {}, engine: false });
   await both(pc, 'off'); const pg = await open(pc);
   check(/The engine is off/.test(await text(pg.locator('#model-note'))) && await pg.locator('#model-note button', { hasText: 'Start the engine' }).count() === 1, 'engine off: one line with Start the engine');
-  check(await pg.locator('.m-foot button').count() === 0 && await pg.locator('.m-card.on').count() === 0, 'engine off: nothing to press in the cards');
+  check(await pg.locator('#picks .m-foot button').count() === 0 && await pg.locator('#picks .m-card.on').count() === 0, 'engine off: nothing to press in the cards');
   await pg.context().close(); await pc.stop();
 }
 // The computers have their own Core, engine and data folder, so they run at the same time.
