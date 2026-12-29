@@ -7,7 +7,7 @@ assert.deepStrictEqual(S(undefined), []); assert.deepStrictEqual(S(false), []); 
 assert.deepStrictEqual(S('Play'), ['Play']); assert.deepStrictEqual(S('120, 40'), ['120, 40']); assert.deepStrictEqual(S([120, 40]), [[120, 40]]);
 assert.deepStrictEqual(S('Play; Easy ;OK;'), ['Play', 'Easy', 'OK']); assert.deepStrictEqual(S('Play\n10,20'), ['Play', '10,20']);
 assert.deepStrictEqual(S(['Play', [10, 20], '']), ['Play', [10, 20]]); assert.deepStrictEqual(S('["Play","Easy"]'), ['Play', 'Easy']);
-assert.deepStrictEqual(S('[X] Close'), ['[X] Close']); assert.strictEqual(S('a;'.repeat(50)).length, 12);
+assert.deepStrictEqual(S('7, 527, 344'), ['7', '527, 344']); assert.deepStrictEqual(S('1200, 40'), ['1200, 40']); assert.deepStrictEqual(S('Yes, go'), ['Yes, go']); assert.deepStrictEqual(S('[X] Close'), ['[X] Close']); assert.strictEqual(S('a;'.repeat(50)).length, 12);
 assert(/click "Play; Easy"/.test(p.label({ file: 'q.html', click: ['Play', 'Easy'] })));
 (async () => {
   if (!p.browserPath()) return console.log('T206 CLICKS PASSED (no browser here: only the list)');
@@ -29,6 +29,9 @@ assert(/click "Play; Easy"/.test(p.label({ file: 'q.html', click: ['Play', 'Easy
   assert(/errors: none, also when 2 of its buttons were pressed/.test(r.text) && /title "ok"/.test(r.text) && r.image.length > 100, r.text);
   r = await page('<title>none</title><p>text</p><form action="http://127.0.0.1:1/"><button>Send</button></form>'); assert(/JavaScript errors: none\.$/m.test(r.text), r.text);
   r = await page('<title>stuck</title><button onclick="for(;;);">Loop</button>'); assert(/pressing a button makes the page hang/.test(r.text), r.text);
+  fs.writeFileSync(f, '<title>same</title><button>A</button><p>x</p>'); const again = []; for (let i = 0; i < 3; i++) again.push((await look(i ? 'A' : undefined)).text);
+  assert(!/answer the user now/.test(again[0] + again[1]) && /look 3 at this page, unchanged and without an error/.test(again[2]), again[2]);
+  fs.writeFileSync(f, '<title>same</title><button>B</button><p>changed</p>'); assert(!/answer the user now/.test((await look()).text), 'a changed page counts anew');
   fs.rmSync(T, { recursive: true, force: true });
   console.log('T206 CLICKS PASSED (in a real browser)');
 })().catch(e => { console.error(e); process.exit(1); });

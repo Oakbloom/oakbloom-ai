@@ -70,7 +70,7 @@ function oneColour(png) {
 function clickSteps(click) {
   if (typeof click === 'string' && /^\s*\[\s*["[]/.test(click)) { try { click = JSON.parse(click); } catch { /* a text after all */ } }
   const pair = c => Array.isArray(c) && c.length === 2 && c.every(n => typeof n !== 'boolean' && String(n).trim() !== '' && Number.isFinite(Number(n)));
-  const all = !click ? [] : pair(click) ? [click] : Array.isArray(click) ? click : typeof click === 'string' ? click.split(/\s*[;\n]\s*/) : [click];
+  const all = !click ? [] : pair(click) ? [click] : Array.isArray(click) ? click : typeof click === 'string' ? click.split(/\s*[;\n]\s*/).flatMap(c => { const m = /^(.*[^\s,].*?)\s*,\s*(\d{1,4}\s*,\s*\d{1,4})$/.exec(c); return m && !/^\[/.test(c) ? [m[1], m[2]] : [c]; }) : [click];   // "7, 527, 344" (seen): the button 7, then that point
   return all.filter(c => c && (typeof c !== 'string' || c.trim())).slice(0, 12);
 }
 
@@ -250,6 +250,14 @@ const DEF = { type: 'function', function: { name: 'look_at_page',
 // fullPath: the file on Windows (a normal path or \\wsl.localhost\...). Returns a tool result with the
 // screenshot as result.image (PNG bytes); the agent shows it to the model and in the chat.
 // own: a page on the computer itself: { url, fence } (fullPath or url).
+// 2.206: the same page again and again, unchanged and without an error (seen: 7 looks at a quiz whose questions are drawn anew each time).
+const clean = new Map();
+function cleanLooks(file, bad) {
+  let print = ''; try { const st = fs.statSync(file); print = `${st.mtimeMs}|${st.size}`; } catch { return 0; }
+  const was = clean.get(file), n = bad ? 0 : was && was.print === print ? was.n + 1 : 1;
+  clean.delete(file); clean.set(file, { print, n }); if (clean.size > 50) clean.delete(clean.keys().next().value);
+  return n;
+}
 async function lookTool(args, fullPath, signal, own = null) {
   if (!(own && own.url) && !/\.(html?|svg)$/i.test(String(args.file || ''))) return { ok: false, text: 'Error: look_at_page opens .html and .svg files only.', summary: 'not a page or drawing' };
   const profileDir = path.join(os.tmpdir(), `oakbloom-look-${process.pid}-${Date.now()}`);
@@ -267,7 +275,9 @@ async function lookTool(args, fullPath, signal, own = null) {
   if (empty) lines.push('The page shows nothing: every point of the screenshot has the same colour.');
   if (own && r.errors.some(e => /file:\/\/|origin 'null'/.test(e) && /CORS|blocked/i.test(e))) lines.push('A page opened from its file cannot fetch other files. The user opens it the same way, so put the data into the page itself, or start a server in its folder (127.0.0.1, in the background) and look at its http://localhost address.');
   if (r.logs.length) lines.push(`Console messages:\n- ${r.logs.join('\n- ')}`);
-  lines.push(/\.svg$/i.test(String(args.file))
+  const times = fullPath ? cleanLooks(fullPath, r.errors.length || empty || r.missed) : 0;
+  lines.push(times >= 3 ? `The screenshot follows. That was look ${times} at this page, unchanged and without an error. If the screenshot shows nothing wrong, answer the user now.`
+    : /\.svg$/i.test(String(args.file))
     ? 'The screenshot follows. Fix only clear problems (overlapping or cut-off text) with edit_file and look at most once more. Keep the reasoning short: do not work out pixel positions at length, and do not write the drawing again in your answer.'
     : 'The screenshot follows. Check that everything is visible, nothing is cut off and the page or game works as intended; if not, fix that part with edit_file and look again.');
   return { ok: true, text: lines.join('\n'), summary: r.errors.length ? `${r.errors.length} error${r.errors.length === 1 ? '' : 's'}` : 'no errors', image: r.png, sources: [], ...(own ? { faults: [...r.errors, ...(empty ? ['The page shows nothing (one colour everywhere).'] : [])] } : {}),
