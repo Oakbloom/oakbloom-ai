@@ -121,6 +121,18 @@ for (const t of ['Month,Amount\nJan,1250.00\nMar,310.50\n', 'Month;Amount\nJan;1
   assert.equal(ask(`${body}Who keeps the lamp?`), 'Who keeps the lamp?'); assert.equal(ask(`${body}Give me five points.`), 'Give me five points.');
   assert.equal(ask(`Sum this up:\n\n${body}The end.`), 'Sum this up:'); assert.equal(ask(`Read this.\n\n${body}Who keeps the lamp?`), 'Read this.\n\nWho keeps the lamp?');
   assert.equal(ask(`${'word '.repeat(9000)}end. Who keeps it?`), 'Who keeps it?'); assert.equal(ask('x'.repeat(50000)), ''); assert(split(`${body}Who keeps the lamp?`).rest.endsWith('Who keeps the lamp?')); }
+// 2.209: one formula of a loan plan took the wrong row (seen: E16 =E15-D15 among 60; month 9 and all after it were wrong)
+{
+  const loan = slip => { const r = [['Month', 'Payment', 'Interest', 'Principal', 'Left'], [1, 5000, '=100000*0.004', '=B2-C2', '=100000-D2']]; for (let i = 3; i <= 14; i++) r.push([i - 1, 5000, `=E${i - 1}*0.004`, `=B${i}-C${i}`, `=E${i - 1}-D${i}`]); slip(r); return r; };
+  const note = rows => office.build({ path: 'a.xlsx', sheets: [{ rows }] });
+  let n = note(loan(r => { r[8][4] = '=E8-D8'; })); assert(/E9 was =E8-D8, and is now =E8-D9 like the rows around it/.test(n.note), n.note);
+  assert(n.buffer.equals(note(loan(() => {})).buffer), 'the file is the same as one without the slip');
+  assert(!/wrong row/.test(note(loan(() => {})).note));
+  n = note(loan(r => { r[8][4] = '=E8-D9-1000'; })); assert(!/wrong row/.test(n.note), 'an extra payment is meant: ' + n.note);
+  n = note(loan(r => { r[8][2] = '=E8*0.005'; })); assert(!/wrong row/.test(n.note), 'another rate is meant: ' + n.note);
+  n = note([['x', 'y'], ...[2, 3, 4, 5, 6, 7].map(i => [i, i === 5 ? '=A4*$A$2' : `=A${i}*$A$2`])]); assert(/B5 was =A4\*\$A\$2, and is now =A5\*\$A\$2/.test(n.note), n.note);
+  n = note([['x', 'y'], ...[2, 3, 4].map(i => [i, i === 3 ? '=A2*2' : `=A${i}*2`])]); assert(!/wrong row/.test(n.note), 'three rows are no pattern');
+}
 // 2.206: a formula that takes a cell of an empty row meant the row beside it (seen: 13001 left of a budget, for 9801)
 {
   const note = rows => office.build({ path: 'a.xlsx', sheets: [{ rows }] }).note;

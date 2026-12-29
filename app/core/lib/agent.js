@@ -306,6 +306,20 @@ const KEEP_IMAGE_TURNS = 3;    // only the newest few messages with images send 
 // They are the newest in the whole chat, not only in this answer, so a new message does not change earlier text.
 const MAX_SHOTS = 2;
 // look_at_page calls per answer: small models rarely improve after a few looks, bigger ones can use more.
+// 2.209: "Why is there no cone?" after a no to the cone: that is a question, not a yes (seen: the same card came up again at once).
+function asksWhyNot(rows) {
+  const mine = rows.map((r, i) => (r.role === 'user' && !(r.data && r.data.hidden) ? i : -1)).filter(i => i >= 0), at = mine.at(-1), before = mine.at(-2);
+  if (before === undefined || !/^\s*(?:(?:but|and|so|men|och)\s+)?(?:why|how come|what happened|where is|where's|varför|hur kommer det sig|vad hände|var är)\b[^?]*\?\s*$/iu.test(String(rows[at].content || ''))) return false;
+  return rows.slice(before, at).some(r => r.role === 'tool' && r.data && r.data.summary === 'not allowed by you');
+}
+// An earlier document of this answer with nearly the same text and the same kind, under another name.
+function sameDocument(tried, args) {
+  const ext = p => (/\.\w+$/.exec(String(p || '').toLowerCase()) || [''])[0], lines = t => new Set(String(t || '').split('\n').map(l => l.trim()).filter(l => l.length > 3)), now = lines(args.markdown);
+  if (now.size < 3) return null;
+  const t = tried.find(t => { if (t.name !== 'create_document' || !t.ok || t.notWritten || !t.args || !t.args.path || t.args.path === args.path || ext(t.args.path) !== ext(args.path)) return false;
+    const old = lines(t.args.markdown), both = [...now].filter(l => old.has(l)).length; return both / Math.max(now.size, old.size) >= 0.8; });
+  return t ? String(t.args.path).split(/[\\/]/).pop() : null;
+}
 // Has this chat already written, changed or read this file? Then replacing it is part of this chat's work.
 // The same change of the newest picture as one that was just made in this answer; not when the user wants several.
 function editedTwice(tried, args, said) {
@@ -1881,6 +1895,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         const mine = overScan(call.name, args, store.messages(chatId), connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir);
         if (mine) refused = { ok: false, notWritten: true, summary: `not saved over ${mine}`, text: `Not run: ${mine} is the user's scan, and this would replace it. Nothing was changed. Use another file name, for example ${mine.replace(/(\.\w+)$/, '-model$1')}.` };
       }
+      const whyNot = asksWhyNot(rowsNow()) ? { ok: true, notWritten: true, summary: 'the user said no to this', text: 'Not run, and the user was not asked again: they said no to this a moment ago, and now they only ask a question about it. Answer it in words: it is not there because they chose "Don\'t allow" when Oakbloom asked. They can say so if they want it after all.' } : null;
+      if (!refused && args !== null && connectors && connectors.has(call.name) && connectors.needsApproval(call.name) && whyNot) refused = whyNot;
       if (!refused && args !== null && connectors && connectors.has(call.name) && connectors.needsApproval(call.name)) {
         const who = connectors.connectorOf(call.name);
         emit({ type: 'approve', id: call.id, connector: who.name, tool: who.tool, label: tools.label(call.name, args), plain: plainLines(who.tool, args), args });
@@ -1908,6 +1924,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         const q = (tools.computer.unread && (t => t && { refuse: t, unread: true })(tools.computer.unread(call.name, args, store.messages(chatId)))) || await tools.computer.question(call.name, args);
         const what = q && !q.refuse ? computerNo(q) : null;
         if (q && q.refuse) refused = { ok: false, summary: 'not run', text: q.refuse, setup: q.setup, ...(q.unread ? { notWritten: true } : {}) };
+        else if (what && whyNot) refused = whyNot;
         else if (what && nos.has(what)) refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: 'The user already said no to this, so they were not asked again and it was not done. Do not try it once more: say that it was not done and ask what they want instead.' };
         else if (q) {
           emit({ type: 'approve', id: call.id, connector: 'this computer', computer: true, once: true, tool: call.name, label: q.title, title: q.title, file: q.file, detail: q.detail, diff: q.diff, warn: q.warn, why: reasonOf(args, last.content) || undefined, note: q.note, all: q.all || undefined, each: q.each || undefined, args: {} });
@@ -1998,6 +2015,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         if (n >= 3) result = { ...result, text: `${result.text}\n[Oakbloom: the same answer for the ${n}${n === 3 ? 'rd' : 'th'} time. Another try like it will end the same way. Do it in a really different way, or stop and tell the user plainly what cannot be done.]` };
       }
       if (!refused) done.push({ name: call.name, ok: connectors && connectors.has(call.name) ? !BP.failed(result) : result.ok !== false, text: result.text, notWritten: result.notWritten });
+      // 2.209: the same document under a second name: the user finds two files, and the answer names one (seen with a translated contract).
+      if (call.name === 'create_document' && args && result.ok && !refused) { const twin = sameDocument(tried, args); if (twin) result.text += `\nNote: ${twin}, made a moment ago in this answer, holds nearly the same text and is still there. Say in your answer that there are two files and which one to use.`; }
       tried.push({ name: call.name, args, ok: result.ok, text: result.text, setup: result.setup, notWritten: !!refused || result.notWritten, made: !!(result.file || (result.files && result.files.length)), bad: !!(result.faults && result.faults.length) || /^\d+ error/.test(String(result.summary || '')), onComputer });
       let sketchEnd;                                         // 2.130: where the sketches end in the result of a finished build
       if ((call.name === 'part_sketches' || traced) && result.scan) {
@@ -2090,4 +2109,4 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   emit({ type: 'done', stats: totals() });
 }
 
-module.exports = { editedTwice, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
+module.exports = { sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };

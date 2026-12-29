@@ -259,6 +259,11 @@ function cleanLooks(file, bad) {
   return n;
 }
 async function lookTool(args, fullPath, signal, own = null) {
+  // 2.209: a picture it made itself (a QR code, a chart) can be looked at too; no browser is needed for that.
+  if (!(own && own.url) && fullPath && /\.png$/i.test(String(args.file || ''))) {
+    let png = null; try { if (fs.statSync(fullPath).size < 8e6) png = fs.readFileSync(fullPath); } catch { return { ok: false, text: `Error: there is no file ${args.file}.`, summary: 'not found', sources: [] }; }
+    if (png && png.length > 24 && png.readUInt32BE(0) === 0x89504e47) return { ok: true, text: `The picture ${args.file} follows (${png.readUInt32BE(16)}×${png.readUInt32BE(20)}).`, summary: 'looked at the picture', image: png, sources: [] };
+  }
   if (!(own && own.url) && !/\.(html?|svg)$/i.test(String(args.file || ''))) return { ok: false, text: 'Error: look_at_page opens .html and .svg files only.', summary: 'not a page or drawing' };
   const profileDir = path.join(os.tmpdir(), `oakbloom-look-${process.pid}-${Date.now()}`);
   let r;

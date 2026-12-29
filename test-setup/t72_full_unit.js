@@ -13,7 +13,9 @@ lw.configure({ root: process.env.OAK_LIGHT_ROOT || '/tmp/t72/root/light', folder
   r = await run('run_python', { code: 'git clone https://github.com/x/y' });
   assert(r.needsFull && /shell command/.test(r.text), 'a shell line sent as Python is not run');
   r = await run('run_python', { code: '!pip install numpy' });
-  assert(r.needsFull, 'a notebook-style !pip');
+  assert(!r.ok && !r.needsFull && /await micropip\.install\("numpy"\)/.test(r.text), 'a notebook-style !pip hears how a package is had here (2.209)');
+  r = await run('run_python', { code: 'import subprocess, sys\nsubprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "qrcode"])' });
+  assert(!r.ok && !r.needsFull && /await micropip\.install\("qrcode"\)/.test(r.text), 'and a program that starts pip: ' + r.text.slice(-300));
   r = await run('run_python', { code: 'import subprocess\nsubprocess.run(["git", "status"])' });
   assert(r.needsFull && /needs the Full workspace/.test(r.text), 'subprocess');
   fs.writeFileSync(path.join(ws, 'cp.mjs'), 'import { execSync } from "node:child_process"; execSync("npm install");');

@@ -232,12 +232,13 @@ function filledIn(command) {
 // (Seen: a file to be deleted was looked at this way first, so the user got two questions for one deletion.)
 const QT = String.raw`(?:'[^'\r\n]*'|"[^"\x60\r\n]*")`, INNER = String.raw`((?:${QT}|[^'"\x60#{}])*)`;
 const IF = new RegExp(String.raw`^((?:${QT}|[^'"\x60#{}])*?[;\n]|)\s*if\s*\(\s*((?:-not|!)\s*\(\s*)?(Test-Path\s(?:${QT}|[^'"\x60#{}();|])*)\)\s*(\)?)\s*\{${INNER}\}(?:\s*else\s*\{${INNER}\})?`, 'i');
+const WORD = /^\s*(?:'[\p{L}\d ]+'|"[\p{L}\d ]+")\s*;?\s*$/u;                         // { "yes" }: a branch that is one quoted word only writes it out
 function walk(text, at) {                                    // the folder it ends in, or null: something in it does more than look
   const m = /[\u2018-\u201e]/.test(text) ? null : IF.exec(text);
   if (!m) { const cmds = split(text); return cmds && cmds.length && cmds.every(c => (at = looksOnce(c, at)) !== null) ? at : null; }
   if (!!m[2] !== !!m[4]) return null;
   if (m[1].trim() && (at = walk(m[1], at)) === null) return null;
-  if (![m[3], m[5], m[6] || ''].every(x => !x.trim() || walk(x, at) === at)) return null;
+  if (walk(m[3], at) !== at || ![m[5], m[6] || ''].every(x => !x.trim() || WORD.test(x) || walk(x, at) === at)) return null;
   const rest = text.slice(m[0].length); return rest.trim() ? walk(rest, at) : at;
 }
 // Does this command only look? cwd: the folder it runs in.

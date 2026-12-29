@@ -288,8 +288,26 @@ function aimed(rows, { mended, nowhere } = {}) {
     return out || row;
   });
 }
-function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere } = {}) {
-  rows = aimed(unshifted(rows, moved), { mended, nowhere });
+// 2.209: one formula in a long column that points a row off, while those over and under it all follow one pattern (seen: a loan's balance,
+// =E15-D15 among =E14-D14 and =E17-D17 under it: every month after it was wrong, and the answer said that it ended at exactly 0). It gets
+// the pattern when the two over and under it have it, one more beside them, and only the row of a cell sets it apart.
+function inStep(rows, { stepped } = {}) {
+  const f = v => String(v && v.formula || (typeof v === 'string' && /^=./.test(v) ? v : ''));
+  const shape = (t, ri, free) => t.replace(REFS, (m, quoted, sheet) => (quoted ? m : (sheet || '') + m.slice((sheet || '').length).replace(/(\$?)([A-Za-z]{1,3})(\$?)(\d+)/g, (_, a, c, b, n) => a + c.toUpperCase() + b + (b ? n : free ? '?' : `[${n - 1 - ri}]`)))).replace(/^=/, '').replace(/\s+/g, '');
+  const at = (r, c) => (rows[r] ? f(rows[r][c]) : ''), out = rows.slice();
+  rows.forEach((row, ri) => row.forEach((v, ci) => {
+    const t = f(v), up = at(ri - 1, ci), down = at(ri + 1, ci); if (!t || !up || !down) return;
+    const want = shape(up, ri - 1); if (shape(t, ri) === want || shape(down, ri + 1) !== want || shape(t, ri, true) !== shape(up, ri - 1, true)) return;
+    if (![ri - 2, ri + 2].some(r => at(r, ci) && shape(at(r, ci), r) === want)) return;
+    const now = up.replace(REFS, (m, quoted, sheet) => (quoted ? m : (sheet || '') + m.slice((sheet || '').length).replace(/(\$?[A-Za-z]{1,3})(\$?)(\d+)/g, (_, c, b, n) => c + b + (b ? n : +n + 1))));
+    if (stepped) stepped.push(`${colName(ci)}${ri + 1} was ${t.replace(/^=?/, '=')}, and is now ${now.replace(/^=?/, '=')} like the rows around it`);
+    if (out[ri] === row) out[ri] = [...row];
+    out[ri][ci] = typeof v === 'string' ? now : { ...v, formula: now }; if (typeof v !== 'string') delete out[ri][ci].value;
+  }));
+  return out;
+}
+function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere, stepped } = {}) {
+  rows = aimed(inStep(unshifted(rows, moved), { stepped }), { mended, nowhere });
   const top = rows.length && rows[0].every(v => typeof v === 'string') ? 1 : 0;   // years as headings are not part of a sum
   return rows.map((row, ri) => {
     if (ri < 2 || !isTotal(row)) return row;
@@ -565,7 +583,7 @@ function build(args, pics = new Map()) {
     const buffer = makeXlsx(sheets);
     const cells = sheets.reduce((n, s) => n + s.rows.length, 0);
     // Said to the model only when it happens; it knows if the row is meant to be something else (an average, say).
-    const wrong = [], made = [], empty = [], moved = [], mended = [], nowhere = []; for (const s of sheets) rowsOf(s, { wrong, made, empty, moved, mended, nowhere });
+    const wrong = [], made = [], empty = [], moved = [], mended = [], nowhere = [], stepped = []; for (const s of sheets) rowsOf(s, { wrong, made, empty, moved, mended, nowhere, stepped });
     const changed = made.length ? `Totals written as formulas: ${made.slice(0, 5).join(', ')}${made.length > 5 ? ' and more' : ''}.` : '';
     const check = wrong.length ? `Check the total${wrong.length > 1 ? 's' : ''}: ${wrong.slice(0, 5).map(w => `${w.cell} says ${w.n}, but the numbers above it add up to ${w.sum} (${w.formula})`).join('; ')}. If it is meant to be their sum, create the file again with the formula.` : '';
     const all = counted(sheets.slice(0, 50).map((s, i) => ({ ...s, name: s.name || `Sheet${i + 1}` }))).found;
@@ -577,7 +595,7 @@ function build(args, pics = new Map()) {
     const blankRows = []; for (const x of sheets) (x.rows || []).forEach((r, i) => { if (i > 2 && Array.isArray(r) && typeof r[0] === 'string' && r[0].length < 60 && (isTotal(r) || /\b(?:remaining|left over|left|balance|difference|result|kvar|återstår|saldo|resultat)\b/i.test(r[0])) && r.slice(1).every(v => v == null || v === '') && r.length > 1 && counts(x.rows[i - 1][1]) | counts(x.rows[i - 2][1])) blankRows.push(`${r[0]} (row ${i + 1})`); });
     const hollow = blankRows.length ? `No number stands beside ${blankRows.slice(0, 4).join(', ')}. Make the file again with a formula there.` : '';
     const right = moved.length ? `A total stood in the wrong column and was moved: ${moved.slice(0, 5).join('; ')}.` : '';
-    const aim = [mended.length ? `A formula pointed at an empty row and was mended: ${mended.slice(0, 5).join('; ')}.` : '', nowhere.length ? `A formula points at an empty row: ${nowhere.slice(0, 5).join('; ')}. Make the file again with the right cell.` : ''].filter(Boolean).join(' ');
+    const aim = [stepped.length ? `A formula took the wrong row and was mended: ${stepped.slice(0, 5).join('; ')}.` : '', mended.length ? `A formula pointed at an empty row and was mended: ${mended.slice(0, 5).join('; ')}.` : '', nowhere.length ? `A formula points at an empty row: ${nowhere.slice(0, 5).join('; ')}. Make the file again with the right cell.` : ''].filter(Boolean).join(' ');
     const lost = nowhere.length || all.some(x => x.error) ? whereThings(sheets).trim() : '';
     const note = [changed, right, aim, hollow, check, bare, values, lost, beside].filter(Boolean).join('\n');
     return { buffer, kind: 'excel', note, summary: `Excel workbook, ${sheets.length} sheet${sheets.length > 1 ? 's' : ''}, ${cells.toLocaleString('en-GB')} rows` };

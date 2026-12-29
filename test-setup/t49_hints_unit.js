@@ -17,6 +17,9 @@ const ws = L('lightws.js'), agent = L('agent.js'), toolsLib = L('tools.js'), off
   for (const [f, hint] of [['Oakbloom/Workspace/x.csv', true], ['/attached/sales.csv', 'attached/sales\\.csv'], ['x.csv', false]]) { await ws.execute('write_file', { path: 'r.cjs', content: `const fs = require('fs'); fs.readFileSync('${f}', 'utf8');` }); const r = await ws.execute('run_javascript', { file: 'r.cjs' }); assert.strictEqual(/The file's name there: x\.csv\]/.test(r.text) || (typeof hint === 'string' && new RegExp(`there: ${hint}\\]`).test(r.text) && hint), hint, r.text); }
   ws.state.folder = dir;
 
+  // 2.209: a picture it made can be looked at
+  { const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'); fs.writeFileSync(path.join(dir, 'qr.png'), png); fs.writeFileSync(path.join(dir, 'bad.png'), 'hello');
+    const r = await ws.execute('look_at_page', { file: 'qr.png' }); assert(r.ok && r.image.equals(png) && /1×1/.test(r.text), r.text); assert(!(await ws.execute('look_at_page', { file: 'bad.png' })).ok); assert(!(await ws.execute('look_at_page', { file: 'none.png' })).ok); }
   // The instructions no longer hold the long workspace and document rules, but still name every ability.
   const defs = [...toolsLib.makeTools({ web: true, memory: L('memory.js'), workspace: ws }).definitions(), agent.READ_RESULT, agent.APP_HELP];
   const names = defs.map(d => d.function.name);

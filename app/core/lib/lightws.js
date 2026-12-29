@@ -240,7 +240,11 @@ const DEAD_END = /subprocess|os\.system|emscripten does not support processes|do
 const SHELL_LINE = /^\s*!?\s*(git|npm|npx|pnpm|yarn|pip3?|apt(-get)?|sudo|cargo|make|gcc|bash|sh)\s+\S/;
 const needsFull = what => ({ ok: false, needsFull: true, text: `Error: ${what}\n${NEEDS_FULL}`, summary: 'needs the Full workspace', sources: [] });
 
-function result(r, started, t, partsOn) {
+// 2.209: a program that starts pip itself, or "pip install x" sent as code: the package can be had here (seen: a QR code in 160 s, with a card
+// for the Full workspace that it did not need).
+const PIP = /\bpip3?\b["'\s,]+install\b["'\s,]+((?:-[\w-]+["'\s,]+)*)([A-Za-z][\w.-]*)/;
+const pipHint = code => { const m = PIP.exec(String(code || '')); return m && !/-r\b/.test(m[1]) ? `\n[Oakbloom: there is no pip, but the package can be had: import micropip; await micropip.install("${m[2]}") inside the script, before it is imported.]` : ''; };
+function result(r, started, t, partsOn, program = '') {
   const secs = ((Date.now() - started) / 1000).toFixed(1);
   // Node's notes about its own experimental flags are not the program's output.
   const out = clip(r.out.replace(/^\[(Loading|Loaded)[^\]]*\]\n/gm, '').replace(/^\(node:\d+\) ExperimentalWarning:.*\n(\(Use `node --trace-warnings.*\n)?/gm, '')).trimEnd();
@@ -254,7 +258,7 @@ function result(r, started, t, partsOn) {
     : /pure Python 3 wheel/.test(out) ? '\n' + NEEDS_FULL
     : /^Could not download the packages this program imports/m.test(out) ? '' : /No module named|ModuleNotFoundError/.test(out) ? '\n[Oakbloom: there is no pip. Install a pure-Python package inside the script: import micropip; await micropip.install("name")]'
     : deeper(out) ? `\n[Oakbloom: the program is in the workspace already. The file's name there: ${deeper(out)}]`
-    : DEAD_END.test(out) ? '\n' + NEEDS_FULL : '';
+    : DEAD_END.test(out) ? pipHint(program) || '\n' + NEEDS_FULL : '';
   return {
     ok: r.code === 0, needsFull: hint.includes(NEEDS_FULL) || undefined, text: `Exit code: ${code} (${secs} s)\n` + (out ? `Output:\n${out}` : '(no output)') + ro + hint,
     summary: r.code === 0 ? `done in ${secs} s` : r.code === 124 ? `stopped after ${t} s` : r.code === 130 ? 'stopped' : `exit code ${r.code}`,
@@ -295,6 +299,7 @@ async function runPython({ file, code, timeout_seconds } = {}, signal) {
     target = relOf(full);
   } else if (code) input = String(code);
   else return { ok: false, text: 'Error: give "file" (a .py file in the workspace) or "code".', summary: 'nothing to run' };
+  if (input != null && /^\s*!?\s*pip3?\s+install\b/.test(input) && !/\n\s*!?\s*(?!pip)\S/.test(input.trim()) && pipHint(input)) return { ok: false, text: 'Error: that is a shell command, not Python.' + pipHint(input), summary: 'no pip here', sources: [] };
   if (input != null && SHELL_LINE.test(input)) return needsFull('that is a shell command, not Python.');
   fs.mkdirSync(cacheDir(), { recursive: true });
   // 2.203: a program that wants an Office package which is not here yet waits for it (the model otherwise fetched it by hand, each time).
@@ -308,7 +313,7 @@ async function runPython({ file, code, timeout_seconds } = {}, signal) {
   const parts = state.parts && fs.existsSync(state.parts) ? [`--allow-fs-read=${state.parts}`] : [];
   const r = await runNode([...sandbox(pyDir(), RUNNER), ...parts, `--allow-fs-write=${cacheDir()}`, `--allow-fs-read=${cacheDir()}`, RUNNER, pyDir(), folder(), cacheDir(), target, ...(parts.length ? [state.parts] : [])],
     { input, timeout: (t + 15) * 1000, signal });     // + time for Python to start and load packages
-  return { ...result(r, started, t, parts.length > 0), files: madeFiles(before) };
+  return { ...result(r, started, t, parts.length > 0, program), files: madeFiles(before) };
 }
 
 async function runJavascript({ file, timeout_seconds } = {}, signal) {

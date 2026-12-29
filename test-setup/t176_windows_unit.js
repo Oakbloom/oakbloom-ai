@@ -44,9 +44,9 @@ for (const c of [
   "$d = 'C:\\Users\\jo\\Documents'; Get-ChildItem \"$d\\a.txt\"; \"---\"; Get-FileHash \"$d\\b.txt\"",
   '(Get-FileHash "C:\\Users\\jo\\Documents\\a.txt").Hash',
   "$d = 'C:\\Users\\jo\\Documents'; if (Test-Path \"$d\\a.txt\") { (Get-FileHash \"$d\\a.txt\").Hash } else { \"no file\" }; 'Files:'; Get-ChildItem $d",
-  "if (-not (Test-Path 'C:\\x')) { 'not there' }", 'if (Test-Path a.txt) { Get-Content a.txt }\nif (Test-Path b.txt) { Get-Content b.txt }']) assert(onlyLooks(c, H), 'looks: ' + c);
+  "if (-not (Test-Path 'C:\\x')) { 'not there' }", 'if (Test-Path "C:\\t\\a.txt") { "yes" }', "$p = 'C:\\t\\a.txt'; if (Test-Path $p) { Get-Item $p } else { 'no' }", "Test-Path 'C:\\t'; if (-not (Test-Path 'C:\\t\\a.txt')) { 'gone' }", 'if (Test-Path a.txt) { Get-Content a.txt }\nif (Test-Path b.txt) { Get-Content b.txt }']) assert(onlyLooks(c, H), 'looks: ' + c);
 for (const c of [
-  "if (Test-Path 'C:\\x') { calc }", "if (Test-Path 'C:\\x') { 'it is there' } else { calc }", "if (Test-Path 'C:\\x') { 'a b' } calc", "if (Test-Path 'C:\\x') { 'a b' } elseif (calc) { 'c d' }",
+  "if (Test-Path 'C:\\x') { calc }", "if (Test-Path x) { & 'calc' }", "if (Test-Path x) { 'calc' | iex }", "if (Test-Path x) { . 'calc' }", "if (Test-Path x) { 'a'; calc }", "if (Test-Path 'C:\\x') { 'it is there' } else { calc }", "if (Test-Path 'C:\\x') { 'a b' } calc", "if (Test-Path 'C:\\x') { 'a b' } elseif (calc) { 'c d' }",
   "if (calc) { 'a b' }", "if (Test-Path (calc)) { 'a b' }", "if (Test-Path x; calc) { 'a b' }", "if (Test-Path x | calc) { 'a b' }", "if (Test-Path x) { if (Test-Path y) { calc } }", "calc; if (Test-Path x) { 'a b' }", "if (Test-Path x) { cd .ssh }; Get-Content config",
   "if (Test-Path x) { Get-Content .ssh\\id_rsa }", "if (Test-Path x) { \"$(calc)\" }", "if (Test-Path x) { 'a b' > y }", "if (Test-Path x) { \"a }\"; calc }", "if (Test-Path \u2018x\u2019) { 'a b' }", "if (Test-Path \\\\server\\x) { 'a b' }", "if (Test-Path x) { 'a b' } | calc",
   "$d = 'C:\\Users\\jo\\.ssh'; Get-Content \"$d\\config\"", "$d = 'C:\\Users\\jo'; Get-Content \"$d\\.ssh\\config\"", "$d = 'a'; Get-Content \"$dx\"", "$d = 'a'; Get-Content \"$d:x\"", "$d = 'a'; Get-Content \"$d$(calc)\"", "$d = 'a','b'; Get-Content \"$d\\x\"", "$d = 'a'; $d = '.ssh'; Get-Content \"$d\\config\"",
