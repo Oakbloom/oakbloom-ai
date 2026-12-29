@@ -21,15 +21,15 @@ const S = require('../app/core/lib/speech'), wait = ms => new Promise(r => setTi
       await pg.goto(`http://127.0.0.1:${port}/#k=${T}`); await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab=voice]'); await pg.waitForFunction(() => document.querySelector('#speech-actions button')); return pg;
     };
     const shot = async (pg, n) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await pg.locator('#speech-card').screenshot({ path: path.join(OUT, `${n}.png`) }); } }, status = pg => pg.locator('#speech-status').innerText();
-    for (const s of ['light', 'dark']) { const pg = await open(s); a.match(await status(pg), /^Not downloaded\. It also needs openssl3-libs, .*asked for your password\.$/); await shot(pg, `voice_lacks_${s}`); await pg.close(); }
+    for (const s of ['light', 'dark']) { const pg = await open(s); a.match(await status(pg), /^Not downloaded\n1\.\d GB\. Also needs openssl3-libs, .*asked for your password\.$/); await shot(pg, `voice_lacks_${s}`); await pg.close(); }
     let pg = await open('light');
     await pg.click('#speech-actions button'); await pg.getByText(/Type your password/).first().waitFor(); await pg.getByText(/the password window was closed/).first().waitFor();
     a.ok(!fs.existsSync(path.join(root, 'speech', 'engine')), 'nothing downloaded'); await shot(pg, 'voice_closed_light'); await pg.close();
     // set up once, and the library went away with a new Fedora
     const e = path.join(root, 'speech/engine', S.BUILD), m = path.join(root, 'speech/models'); fs.mkdirSync(e, { recursive: true }); fs.mkdirSync(m, { recursive: true });
     fs.writeFileSync(path.join(e, 'llama-tts'), '#!/bin/sh\necho none\n', { mode: 0o755 }); for (const f of Object.values(S.FILES)) { fs.writeFileSync(path.join(m, f.name), ''); fs.truncateSync(path.join(m, f.name), f.bytes); }
-    for (const s of ['light', 'dark']) { pg = await open(s); a.match(await status(pg), /^It cannot start\. It needs openssl3-libs/); await shot(pg, `voice_gone_${s}`); if (s === 'light') await pg.close(); }
-    fs.writeFileSync(at('yes'), ''); await pg.getByRole('button', { name: 'Add openssl3-libs' }).click(); await pg.waitForFunction(() => /^✓ Installed/.test(document.querySelector('#speech-status').textContent));
+    for (const s of ['light', 'dark']) { pg = await open(s); a.match(await status(pg), /^Almost ready\nNeeds openssl3-libs/); await shot(pg, `voice_gone_${s}`); if (s === 'light') await pg.close(); }
+    fs.writeFileSync(at('yes'), ''); await pg.getByRole('button', { name: 'Finish setup' }).click(); await pg.waitForFunction(() => /^Downloaded/.test(document.querySelector('#speech-status').textContent));
     console.log('t185 syslibs ui passed');
   } finally { if (b) await b.close(); core.kill('SIGKILL'); await wait(200); fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exit(1); });

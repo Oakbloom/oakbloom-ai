@@ -229,31 +229,31 @@
         <h3>Self-test</h3>
         <div class="card">
           <p class="quiet">Checks that the model loads, uses tools and reads a long text. Takes a minute or two.</p>
-          <div class="actions-row"><select id="test-model" aria-label="Model to test" hidden></select><button id="run-test" type="button" class="btn-main">Run self-test</button></div>
+          <div class="actions-row"><select id="test-model" aria-label="Model to test" hidden></select><button id="run-test" type="button" class="btn-quiet">Run self-test</button></div>
           <div id="tests" class="tests"></div>
         </div>
       </section>
       <section class="set" data-tab="pictures">
         <h3>Pictures</h3>
         <div class="card bare">
-          <p class="quiet">Download a model once, then ask for a picture in any chat, or for a change in one. All on this page is made on this computer.</p>
+          <p class="quiet">Download a model once, then ask for a picture in any chat, or for a change in one. The speed is the time for one picture. Everything on this page is made on this computer.</p>
           <div id="pic-notes"></div>
-          <div id="pic-models" class="picks"></div>
+          <div id="pic-models" class="m-cards"></div>
         </div>
       </section>
       <section class="set" data-tab="pictures" id="video-card" hidden>
         <h3>Video</h3>
         <div class="card bare">
-          <p class="quiet">Makes short video clips when you ask in a chat.</p>
-          <div id="video-models" class="picks"></div>
+          <p class="quiet">Makes short clips when you ask in a chat. The speed is the time for a clip of 5 seconds.</p>
+          <div id="video-models" class="m-cards"></div>
         </div>
       </section>
       <section class="set" data-tab="pictures">
         <h3>Music</h3>
         <div class="card bare">
-          <p class="quiet">Makes songs with singing, or music without, when you ask in a chat. Say that a song is made with AI when you share it.</p>
+          <p class="quiet">Makes songs with singing, or music without, when you ask in a chat. The speed is the time for a minute of music. Say that a song is made with AI when you share it.</p>
           <div id="music-notes"></div>
-          <div id="music-models" class="picks"></div>
+          <div id="music-models" class="m-cards"></div>
         </div>
       </section>
       <section class="set" data-tab="pictures" id="pic-engine-card" hidden>
@@ -267,18 +267,16 @@
         <h3>Natural voice</h3>
         <div class="card">
           <p class="quiet">Reads answers aloud in Swedish and English, and makes sound files and voice-overs when you ask in a chat (LFM3-Audio from Liquid AI, about 1.5 GB). Without it, the speaker button uses <span class="os-voices">Windows' own voices</span>.</p>
-          <p class="small" id="voice-status"></p>
-          <div class="actions-row" id="voice-actions"></div>
+          <div class="m-foot"><div class="quiet small m-state" id="voice-status"></div><div class="m-act" id="voice-actions"></div></div>
         </div>
       </section>
       <section class="set" data-tab="voice" id="speech-card">
         <h3>Your own voice</h3>
         <div class="card">
           <p class="quiet">Record about 10 seconds, and sound files, voice-overs and Read aloud can use your own voice (Chatterbox from Resemble AI, licence MIT). It slips on a word now and then. The recording stays on this computer.</p>
-          <p class="small" id="speech-status"></p>
           <div id="speech-voices" class="voice-list"></div>
-          <label class="mem-on" id="speech-aloud-row" hidden><input type="checkbox" id="speech-aloud"> Read answers aloud with it too (it takes longer to start)</label>
-          <div class="actions-row" id="speech-actions"></div>
+          <label class="st" id="speech-aloud-row" hidden><span>Read answers aloud with it too<small>It takes longer to start than the natural voice</small></span><input type="checkbox" class="switch" id="speech-aloud"></label>
+          <div class="m-foot"><div class="quiet small m-state" id="speech-status"></div><div class="m-act" id="speech-actions"></div></div>
           <div id="speech-new" class="voice-new" hidden>
             <label class="conn-field"><span>Name</span><input id="sv-name" class="pd-input" maxlength="40" placeholder="For example Anna"></label>
             <p class="small quiet" id="sv-how">Record in a quiet room and speak as you want the voice to sound. Read this aloud, or say something of your own:</p>
@@ -294,8 +292,7 @@
         <h3>Listening</h3>
         <div class="card">
           <p class="quiet">Turns your speech into text for the microphone and talk mode: KB-Whisper from the Swedish National Library for Swedish, Whisper for other languages, and Silero to leave out silence.</p>
-          <p class="small" id="listen-status"></p>
-          <div class="actions-row" id="listen-actions"></div>
+          <div class="m-foot"><div class="quiet small m-state" id="listen-status"></div><div class="m-act" id="listen-actions"></div></div>
         </div>
       </section>
       <section class="set" data-tab="memory">
