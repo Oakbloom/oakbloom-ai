@@ -293,7 +293,7 @@ function withFiles(content, files) {
   // A model rebuilt the user's workbook with create_document: right numbers, but the user's own formats and other sheets were gone.
   const kinds = [...new Set(files.filter(f => f.at).map(f => ({ x: 'openpyxl', d: 'python-docx', p: 'python-pptx' }[(/\.([xdp])(?:ls|oc|pt)[xm]$/i.exec(f.name) || [])[1]?.toLowerCase()])).filter(Boolean))];
   if (kinds.length) blocks.push(`(To change ${files.length > 1 ? 'such a file' : 'this file'}, change the saved one with run_python and ${kinds.join(', ')} and save it under a new name: its look stays. create_document only makes new, plain files.)`);
-  for (const f of files) { const n = require('./mixednumbers').note(f.name, f.text); if (n) blocks.push(n); }
+  for (const f of files) { const n = require('./mixednumbers').note(f.name, f.text); if (n) blocks.push(n.replace(/^\(/, '(Found by Oakbloom, the user has not said it: ')); }   // 2.209: "included in March, as you asked"
   const only = 'The user sent only the attached file' + (files.length > 1 ? 's' : '') + ', with no message. Work out what they most likely want ' +
     '(for example a review or a summary). Answer in English, unless the file itself is written in another language.';
   return blocks.join('\n\n') + (content ? `\n\n${content}` : `\n\n${only}`);

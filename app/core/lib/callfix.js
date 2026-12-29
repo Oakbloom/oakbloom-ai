@@ -99,11 +99,18 @@ function mismeasured(text, rows) {
   }
   return '';
 }
+// 2.209: "Remind me tomorrow at 9", and the answer only says that it cannot (after a script that nobody can use): a calendar file can.
+const REMIND = /\b(?:remind me|set (?:me )?(?:a |an )?(?:reminder|alarm)|påminn mig|sätt (?:en )?(?:påminnelse|ett alarm|alarm))\b/iu, CANNOT = /\b(?:can(?:no|['’])t|can not|unable to|not able to|don['’]t have (?:a|any|the) (?:way|tool|ability)|kan (?:tyvärr )?(?:inte|ej))\b[^.\n]{0,60}\b(?:remind|alarm|reminder|notif|påminn|larm)/iu;
+function noReminder(text, rows) {
+  const at = rows.map(r => r.role).lastIndexOf('user'); if (at < 0 || !REMIND.test(String(rows[at].content || '')) || !CANNOT.test(String(text || ''))) return '';
+  if (rows.slice(at + 1).some(r => r.role === 'tool' && /\.ics\b/i.test(JSON.stringify((r.data && r.data.args) || '')))) return '';
+  return 'Right, but a calendar can: write a file that ends in .ics with write_file, one event at the time the user named with an alarm (BEGIN:VALARM … TRIGGER:PT0S). Then say that you cannot remind them yourself, and that opening the file once puts it in their calendar, which does. If the time is not clear, ask instead.';
+}
 function leftUndone(text, rows) {
   if (onlyPromised(text)) return `You wrote: "${String(text).trim().split(/\n\s*\n/).pop().slice(0, 400)}" and then stopped, so it is not done. Do it now with your tools, or say plainly that you cannot.`;
   const claim = !rows.some(r => r.role === 'tool' && r.data && !r.data.notWritten) && CLAIMS.exec(String(text || ''));
   if (claim) return `You wrote "${claim[0]}", but no tool was used in this chat, so nothing of the kind was done. Do it now with your tools, or say plainly that it is not done and how the user can do it.`;
-  const wrong = undone(text, rows) || misnamed(text, rows) || mismeasured(text, rows); if (wrong) return wrong;
+  const wrong = noReminder(text, rows) || undone(text, rows) || misnamed(text, rows) || mismeasured(text, rows); if (wrong) return wrong;
   const lost = neverMade(text, rows);
   if (lost.length) return `You wrote that ${lost.join(' and ')} ${lost.length > 1 ? 'were' : 'was'} saved, but no step in this chat made ${lost.length > 1 ? 'files with those names' : 'a file with that name'}. Make ${lost.length > 1 ? 'them' : 'it'} now, or name the files that are really there.`;
   const at = rows.map(r => r.role).lastIndexOf('user'), made = rows.slice(at + 1).filter(r => r.role === 'tool' && r.data && !r.data.notWritten && /^(create_document|write_file|edit_file|run_)/.test(r.data.name || '')).pop();

@@ -364,7 +364,9 @@ function counted(list) {
 }
 // The same in words, for the model.
 function valuesNote(all, mend) {
-  const bad = all.filter(x => x.error), good = all.filter(x => !x.error), said = [...good.filter(x => x.total), ...good.filter(x => !x.total)].slice(0, 12);
+  const bad = all.filter(x => x.error), good = all.filter(x => !x.error), sums = good.filter(x => x.total).slice(0, 8), rest = good.filter(x => !x.total), room = 12 - sums.length;
+  // 2.209: of a long table the first and the last: a balance that does not end where it should is seen in its last row.
+  const said = [...sums, ...(rest.length <= room ? rest : [...rest.slice(0, Math.ceil(room / 2)), ...rest.slice(-Math.floor(room / 2))])];
   return [said.length ? `The formulas give ${said.map(x => `${x.cell} = ${+x.value.toFixed(4)}`).join(', ')}${good.length > said.length ? ' and so on' : ''}.` : '',
     bad.length ? `Excel will show an error: ${bad.slice(0, 5).map(x => `${x.cell}, ${x.error}`).join('; ')}. ${mend}` : ''].filter(Boolean).join(' ');
 }

@@ -207,6 +207,7 @@ const OK = {
   },
 };
 OK.dnf = OK.dnf5 = a => {
+  if (a.length === 1 && /^--(help|version)$/.test(a[0].t)) return true;
   if (a.some(w => w.t === '--assumeno')) { const w = words(a); return only1(/^(--assumeno|-q|-C|--quiet|--cacheonly|--refresh)$/, /^[\w+@:][\w.+@:-]*$/)(a) && /^(install|remove|autoremove|upgrade|update)$/.test(w[0] || '') && !w.some(t => /\.rpm$/.test(t)); }   // what would happen
   if (!a.every(w => !flag(w) || /^(-q|-C|--quiet|--cacheonly|--installed|--available|--upgrades|--all|--enabled|--disabled|--showduplicates|--refresh|--userinstalled|--unneeded|--extras|--autoremove|--duplicates|--installonly|--latest-limit=-?\d+|--enablerepo=[\w*-]+|--disablerepo=[\w*-]+|--repo=[\w*-]+)$/.test(w.t))) return false;
   const w = words(a);
@@ -271,10 +272,30 @@ function looksOnce([name, ...args], at) {
   if (!NAMES.has(name.t) && args.some(w => !flag(w) && w.t && fs.existsSync(path.resolve(at, w.t)) && !mayRead(w.t, at))) return null;
   return at;
 }
+// 2.209: "for s in cups bluetooth; do printf "%s %s\n" "$s" "$(systemctl is-active $s)"; done": the loop is written out, once for each plain
+// word, and that is judged. The name is a small one of the model's own (never PATH), and pieces in quotes stay whole.
+const PIECE = String.raw`(?:'[^']*'|"(?:[^"\x60\\]|\\[ntr])*"|[^'"\x60\\#])`, LOOP = new RegExp(String.raw`^(${PIECE}*?(?:[;\n]|&&)|)\s*for\s+([a-z][a-z_]{0,19})\s+in\s+([\w@.:+\/-]+(?:[ \t]+[\w@.:+\/-]+){0,60})\s*[;\n]\s*do\s(${PIECE}*?)[;\n]\s*done(?=\s*(?:$|[;\n|]))`);
+function writtenOut(text) {
+  let s = text;
+  for (let n = 0; n < 4; n++) {
+    const m = LOOP.exec(s); if (!m) return s;
+    const name = new RegExp(`\\$(?:${m[2]}(?!\\w)|\\{${m[2]}\\})`, 'g'), parts = m[4].match(/'[^']*'|[^']+/g) || [];
+    if (/\b(?:for|while|until|do|done|read|unset|export)\b/.test(m[4].replace(/'[^']*'|"[^"]*"/g, '')) || parts.some(p => p[0] === "'" && p.search(name) >= 0) || new RegExp(`\\b${m[2]}=`).test(m[4])) return s;
+    s = `${m[1]} ${m[3].trim().split(/\s+/).map(v => m[4].replace(name, () => v)).join('\n')}\n${s.slice(m[0].length).replace(/^\s*\|/, ' : |')}`.replace(/\n : \|/, ' |');
+  }
+  return s;
+}
+// "$(systemctl is-active cups)" between double quotes, for echo and printf alone: what it gives is only shown. The mark stands for it.
+const GIVEN = '\ue000';
+function withGiven(text, cwd) {
+  if (text.includes(GIVEN) || /\bcd\b/.test(text)) return text;
+  return text.replace(/'[^']*'|"[^"`]*"/g, q => (q[0] === "'" ? q : q.replace(/\$\(([^()'"`$\\]*)\)/g, (all, c) => (onlyLooks(c, cwd) ? GIVEN : all))));
+}
 // Does this command only look? cwd: the folder it runs in.
 function onlyLooks(command, cwd = os.homedir()) {
-  const cmds = split(String(command).replace(/\$\?/g, '0'));      // "$?" is a number, the exit code
+  const cmds = split(withGiven(writtenOut(String(command).replace(/\$\?/g, '0')), cwd));      // "$?" is a number, the exit code
   if (!cmds || !cmds.length) return false;
+  if (cmds.some(c => c.some(w => w.t.includes(GIVEN)) && !(/^(?:echo|printf)$/.test(c[0].t) && !c[0].quoted))) return false;
   let at = cwd;
   return cmds.every(c => (at = looksOnce(c, at)) !== null);
 }

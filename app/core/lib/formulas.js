@@ -1,11 +1,22 @@
 // Oakbloom Core - what the formulas in a new workbook come to (2.203). Excel counts them when the file is opened, but the model
 // that wrote "=B2*C2" had only its own head for the answer in the chat (seen: 21,047.50 for 21,037.50, over a file that was right).
-// Only plain arithmetic, SUM, AVERAGE, MIN, MAX, COUNT, PRODUCT, ROUND and ABS, on cells and ranges of any sheet in the file.
+// Only plain arithmetic, SUM, AVERAGE, MIN, MAX, COUNT, PRODUCT, ROUND, ABS and the loan functions (PMT and its kin), on cells and ranges of any sheet in the file.
 // Everything else is null: not known here, Excel knows.
 'use strict';
 const col = s => [...s.toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 const TOKEN = /\s*(?:(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?(\$?[A-Za-z]{1,3}\$?\d{1,7})(?::(\$?[A-Za-z]{1,3}\$?\d{1,7}))?(?![\p{L}\p{N}_(])|([A-Za-z]+)\s*\(|([-+*/^%(),;]))/uy;
 const CAP = 200000;
+// 2.209: loans and savings, as Excel counts them (seen: a loan plan with PMT, where nothing after it was known here: the debt was wrong in
+// every row, and the model wrote that it ended at 0). r: the rate of one period; type 1: paid at the start of the period.
+const grow = (r, n) => (r === 0 ? n : ((1 + r) ** n - 1) / r);
+const LOAN = {
+  PMT: (r, n, pv, fv = 0, type = 0) => -(pv * (1 + r) ** n + fv) / ((1 + r * type) * grow(r, n)),
+  FV: (r, n, pmt, pv = 0, type = 0) => -(pv * (1 + r) ** n + pmt * (1 + r * type) * grow(r, n)),
+  PV: (r, n, pmt, fv = 0, type = 0) => -(fv + pmt * (1 + r * type) * grow(r, n)) / (1 + r) ** n,
+  NPER: (r, pmt, pv, fv = 0, type = 0) => (r === 0 ? -(pv + fv) / pmt : Math.log((pmt * (1 + r * type) - fv * r) / (pmt * (1 + r * type) + pv * r)) / Math.log(1 + r)),
+  IPMT: (r, k, n, pv, fv = 0, type = 0) => { if (k < 1 || k > n) return NaN; const p = LOAN.PMT(r, n, pv, fv, type); return type && k === 1 ? 0 : LOAN.FV(r, k - 1, p, pv, type) * r / (type ? 1 + r : 1); },
+  PPMT: (r, k, n, pv, fv = 0, type = 0) => LOAN.PMT(r, n, pv, fv, type) - LOAN.IPMT(r, k, n, pv, fv, type),
+};
 
 // sheets: [{ name, rows }], numberOf(v): the number a typed cell holds, or null. Returns at(sheetIndex, row, column):
 // a number, null (unknown) or { error: "…" }.
@@ -41,6 +52,7 @@ function calculator(sheets, numberOf) {
       if (fn === 'AVERAGE') return all.length ? all.reduce((a, b) => a + b, 0) / all.length : fail('it divides by zero');
       if (fn === 'ABS' && args.length === 1) return Math.abs(args[0]);
       if (fn === 'ROUND' && args.length === 2) { const p = 10 ** args[1], x = Math.abs(args[0]) * p; return Math.sign(args[0]) * Math.floor(x + 0.5 + x * 1e-15) / p; }
+      if (LOAN[fn] && args.length >= LOAN[fn].length && args.length <= 5 + (fn === 'IPMT' || fn === 'PPMT')) return LOAN[fn](...args);
       return unknown();
     }
     function one() {
