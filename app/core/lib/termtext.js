@@ -2,6 +2,7 @@
 // text, tables stand in columns, links show their address, code keeps its colour and every character of it.
 //   const text = makeText({ write, columns: () => 80, color: true, green: 32 }); text.add('**Hi**'); text.end();
 'use strict';
+const { formula } = require('../ui/markdown');
 
 // How many places a text takes: Chinese, Japanese, Korean and emoji take two, accents of their own none.
 const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|[\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u, NONE = /\p{Mn}|[\u200d\ufe0f]/u;
@@ -13,7 +14,12 @@ const MAYBE = /^ *(?:[-*+_]{1,3}|`{1,2}|~{1,2}|#{1,6}|\d{1,3}[.)]?|>)? *$/;     
 // The signs inside a line. Gives [length of the sign, what to do], or null when more must come first.
 function sign(held, before, on, more) {
   const c = held[0];
-  if (c === '\\') { if (held.length < 2 && more) return null; return /^\\[\\`*_[\]#|]/.test(held) ? [2, 'text', held[1]] : [1, 'text', c]; }
+  if (!on.code && (c === '$' || /^\\[([]/.test(held))) {
+    const f = formula(held); if (f && !(more && f[0] === held.length)) return [f[0], 'text', f[1]];
+    if (more && held.length < 160 && (f || !/^\$\s|^\$[^$\n]*[^\s$\\]\$[\w$]/.test(held)) && !held.includes('\n')) return null;
+    if (c === '$') { const n = held.slice(1).search(/[\\`*[$]/); return n < 0 ? [held.length, 'text', held] : [n + 1, 'text', held.slice(0, n + 1)]; }
+  }
+  if (c === '\\') { if (held.length < 2 && more) return null; return /^\\[\\`*_[\]#|$~]/.test(held) ? [2, 'text', held[1]] : [1, 'text', c]; }
   if (c === '`' || on.code) {
     const run = /^`+/.exec(held); if (!run) { const n = held.indexOf('`'), t = n < 0 ? held : held.slice(0, n); return [t.length, 'text', t]; }
     if (run[0].length === held.length && more) return null;
@@ -33,7 +39,7 @@ function sign(held, before, on, more) {
     if (more && held.length < 600 && /^\[[^[\]\n]*(?:\](?:\([^\n]*)?)?$/.test(held)) return null;
     return [1, 'text', c];
   }
-  const n = held.slice(1).search(/[\\`*[]/); return n < 0 ? [held.length, 'text', held] : [n + 1, 'text', held.slice(0, n + 1)];
+  const n = held.slice(1).search(/[\\`*[$]/); return n < 0 ? [held.length, 'text', held] : [n + 1, 'text', held.slice(0, n + 1)];
 }
 
 function makeText({ write, columns = () => 80, color = true, green = 32, plain = false, wait = () => {} }) {

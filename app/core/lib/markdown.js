@@ -48,6 +48,11 @@ const splitRow = line => {
 // Markdown -> a list of blocks: { type: 'code', lines }, 'break' (a new page), { type: 'heading', level, text }, 'rule',
 // { type: 'table', rows: [{ cells, head, align }] }, { type: 'item', level, list, text } (items of one list hold the same
 // list object: { ordered, start }), { type: 'quote', text }, { type: 'para', text }.
+// Pictures alone on a line (2.204): ![what it shows](chart.png), also several, or as a list item.
+const PIC = /!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|((?:[^()\n"]|\([^()\n]*\))+?))(?:\s+"[^"\n]*")?\s*\)/g;
+const ONLY_PICS = new RegExp(`^\\s*(?:[-*+•]\\s+)?(?:${PIC.source}[\\s|]*)+$`);
+// The pictures of such a line: [{ alt, src }], or null when it is another line.
+const picsOn = line => (ONLY_PICS.test(line) ? [...line.matchAll(PIC)].map(m => ({ alt: m[1].trim(), src: (m[2] || m[3]).trim() })) : null);
 function blocks(md) {
   const lines = String(md).replace(/\r\n?/g, '\n').split('\n');
   const out = [];
@@ -71,6 +76,7 @@ function blocks(md) {
     const h = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
     if (h) { list = null; out.push({ type: 'heading', level: h[1].length, text: h[2] }); i++; continue; }
     if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { list = null; out.push({ type: 'rule' }); i++; continue; }
+    const pics = picsOn(line); if (pics) { list = null; out.push(...pics.map(p => ({ type: 'image', ...p }))); i++; continue; }
     // table: a row of cells followed by a |---| line
     if (line.includes('|') && i + 1 < lines.length && RULE.test(lines[i + 1])) {
       list = null;
@@ -112,16 +118,23 @@ function blocks(md) {
     list = null;
     const p = [line.trimStart()];
     i++;
-    while (i < lines.length && lines[i].trim() && !/^\s*(#{1,6}\s|```|~~~|>|([-*+•]|\d{1,3}[.)])\s+)/.test(lines[i]) &&
+    while (i < lines.length && lines[i].trim() && !/^\s*(#{1,6}\s|```|~~~|>|([-*+•]|\d{1,3}[.)])\s+)/.test(lines[i]) && !ONLY_PICS.test(lines[i]) &&
       !(lines[i].includes('|') && i + 1 < lines.length && RULE.test(lines[i + 1]))) {
       const prev = p[p.length - 1];
       p[p.length - 1] = prev.endsWith('  ') || prev.endsWith('\\') ? prev.replace(/(\s\s|\\)$/, '') + '<br>' : prev;
       p.push(lines[i++].trimStart());
     }
     p[p.length - 1] = p[p.length - 1].trimEnd();
+    // 2.204: lines that are meant to stand under each other: an address, a greeting and a name, "To: … / From: …". Text broken at a
+    // fixed width has longer lines and flows together, as Markdown says.
+    const words = p.map(x => x.replace(/<br>$|[*_`]/g, '').trim()), label = x => /^[\p{L}][^:.!?\n]{0,28}:\s+\S/u.test(x);
+    if (p.length > 1) { const short = words.slice(0, -1).every(x => x.length <= 45) && words[words.length - 1].length <= 60; for (let k = 0; k < p.length - 1; k++) if (!p[k].endsWith('<br>') && (short || (label(words[k]) && label(words[k + 1])))) p[k] = `${p[k].trimEnd()}<br>`; }
     out.push({ type: 'para', text: p.map(x => (x.endsWith('<br>') ? x : x.trimEnd())).join(' ').replace(/<br> /g, '<br>') });
   }
   return out;
 }
 
-module.exports = { spans, blocks, splitRow };
+// The picture files a text asks for.
+const pictures = md => [...new Set(blocks(md).filter(b => b.type === 'image').map(b => b.src))];
+
+module.exports = { spans, blocks, splitRow, pictures, picsOn };

@@ -5,7 +5,7 @@
 const zlib = require('node:zlib');
 const { makePptx } = require('./pptx');
 const { makePdf } = require('./pdf');
-const { spans, blocks } = require('./markdown');
+const { spans, blocks, pictures } = require('./markdown'), docpics = require('./docpics');
 
 // ---------- zip (stored entries deflated; CRC-32 own table, works on every Node) ----------
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -44,7 +44,8 @@ const esc = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾�
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
 // ---------- Word ----------
-const W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+const W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' +
+  ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
 const FONT = 'Calibri', MONO = 'Consolas';
 
 // Inline Markdown (markdown.js) -> Word's runs.
@@ -92,6 +93,16 @@ function table(rows, ctx) {
   return `<w:tbl><w:tblPr><w:tblStyle w:val="OakTable"/><w:tblW w:w="${width}" w:type="dxa"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>${grid}${body}</w:tbl>` + para('', { spacingAfter: 0 });
 }
 
+// 2.204: a picture in the text, as wide as the text at most and no higher than the page.
+function drawing(p, alt, ctx) {
+  const s = docpics.size(p, 453, 660), side = p.turn % 180, emu = n => Math.round(n * 12700), n = ctx.picture(p), name = `name="Picture ${ctx.shown}" descr="${esc(alt)}"`;
+  const w = emu(side ? s.h : s.w), h = emu(side ? s.w : s.h), more = Math.max(0, w - h) >> 1, wide = Math.max(0, h - w) >> 1;
+  const over = side ? `<wp:effectExtent l="${wide}" t="${more}" r="${wide}" b="${more}"/>` : '';     // Word keeps the size from before the turn, and the room it takes beside it
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${w}" cy="${h}"/>${over}<wp:docPr id="${ctx.shown}" ${name}/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+    `<pic:pic><pic:nvPicPr><pic:cNvPr id="${ctx.shown}" ${name}/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm${p.turn ? ` rot="${p.turn * 60000}"` : ''}><a:off x="0" y="0"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+}
+
 // Markdown -> the body of word/document.xml, plus the lists' numbering and the links.
 function docxBody(md, ctx) {
   const ids = new Map();
@@ -105,6 +116,7 @@ function docxBody(md, ctx) {
     }
     if (b.type === 'rule') return '<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="BFBFBF"/></w:pBdr></w:pPr></w:p>';
     if (b.type === 'table') return table(b.rows, ctx);
+    if (b.type === 'image') { const p = ctx.pics.get(b.src); return para(p ? drawing(p, b.alt, ctx) : inline(b.alt || b.src, ctx)); }
     if (b.type === 'item') {
       if (!ids.has(b.list)) ids.set(b.list, ctx.newList(b.list.ordered, b.list.start));
       return para(inline(b.text, ctx), { style: 'ListParagraph', num: { id: ids.get(b.list), level: b.level } });
@@ -145,12 +157,13 @@ function docxNumbering(lists) {
     '</w:numbering>';
 }
 
-function makeDocx(markdown, { title = '' } = {}) {
+function makeDocx(markdown, { title = '', pics = new Map() } = {}) {
   // Models often give a title and also start the text with a # title: one title is enough (2.32.6, Qwen4).
   if (/^\s*#\s+\S/.test(String(markdown))) title = '';
-  const links = [], lists = [];
+  const links = [], lists = [], media = [];
   const ctx = {
-    title,
+    title, pics, shown: 0,
+    picture(p) { ctx.shown++; if (!media.includes(p)) media.push(p); return `rPic${media.indexOf(p) + 1}`; },
     link(url) { const id = `rLink${links.length + 1}`; links.push({ id, url }); return id; },
     newList(ordered, start) { lists.push({ ordered, start }); return lists.length; },
   };
@@ -162,6 +175,7 @@ function makeDocx(markdown, { title = '' } = {}) {
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   return zip([
     ['[Content_Types].xml', XML + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+      (media.length ? '<Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/>' : '') +
       '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
       '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
       '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>'],
@@ -172,7 +186,9 @@ function makeDocx(markdown, { title = '' } = {}) {
     ['docProps/app.xml', XML + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Oakbloom AI</Application></Properties>'],
     ['word/_rels/document.xml.rels', XML + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
       '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>' +
-      links.map(l => `<Relationship Id="${l.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(l.url)}" TargetMode="External"/>`).join('') + '</Relationships>'],
+      links.map(l => `<Relationship Id="${l.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(l.url)}" TargetMode="External"/>`).join('') +
+      media.map((p, i) => `<Relationship Id="rPic${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/picture${i + 1}.${p.type}"/>`).join('') + '</Relationships>'],
+    ...media.map((p, i) => [`word/media/picture${i + 1}.${p.type}`, p.data]),
     ['word/document.xml', XML + `<w:document ${W_NS}><w:body>${body}${sect}</w:body></w:document>`],
     ['word/styles.xml', docxStyles()],
     ['word/numbering.xml', docxNumbering(lists)],
@@ -218,20 +234,50 @@ function cell(v, ref, head) {
 const TOTAL = /^\s*(?:grand\s+|sub)?(?:total(?:t|s|er|a)?|sum|summa|delsumma|totalsumma)\b/i;
 const numOf = v => (typeof v === 'number' ? v : v && typeof v === 'object' && !v.formula && typeof v.value === 'number' ? v.value
   : typeof v === 'string' && /^\s*-?\d{1,15}(\.\d+)?\s*$/.test(v) ? Number(v) : null);
+// A column that is not added up: a rate or a price for one, by its heading or because a formula multiplies it (seen: the hourly rate).
+const perOne = (rows, ci, total) => /\b(?:rate|price|per|each|unit|average|mean|percent|share|year|date|no|nr|pris|sats|snitt|andel|år|datum|styck|st)\b|(?:pris|lön|sats|rate)$|%|[/à@]/i.test(String(rows[0][ci] ?? ''))
+  || rows.some(r => r.some(x => { const t = String(x && x.formula || (typeof x === 'string' && x[0] === '=' ? x : '')), m = /\$?\b([A-Z]{1,2})\$?\d+\s*\*\s*\$?([A-Z]{1,2})\$?\d+\b/i.exec(t), me = colName(ci); if (!m || m[1] === m[2] || ![m[1], m[2]].includes(me)) return false;
+    // Two columns multiplied: the one beside a total is the number of things; with no total for either, that is the left one.
+    const other = [...(m[1] === me ? m[2] : m[1]).toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1; return counts(total[other]) || other < ci; }));
+const counts = v => numOf(v) != null || !!(v && v.formula) || (typeof v === 'string' && /^=./.test(v));
 const isTotal = row => { const label = (row || []).find(v => v != null && v !== ''); return typeof label === 'string' && TOTAL.test(label); };
 // `asTyped`: the user spoke of formulas, so what the model typed stays. `made` collects the cells that were changed.
 // `wrong` collects the typed totals that are not that sum (seen: Gemma 4 E4B wrote 9100 under 8200, 4000 and 900).
-function withTotals(rows, { wrong, made, asTyped } = {}) {
+// 2.204: one comma too many, and the sum of the hours stood under the rate, with nothing under the hours (seen 3 times in 25 files, and the
+// answer was silent). Both columns hold numbers, so the sum goes to the column it adds up.
+function unshifted(rows, moved) {
+  return rows.map((row, ri) => {
+    if (ri < 3 || !isTotal(row)) return row;
+    let out = null;
+    row.forEach((v, ci) => {
+      const m = /^=?\s*SUM\(\s*\$?([A-Z]{1,3})\$?\d+\s*:\s*\$?\1\$?\d+\s*\)$/i.exec(String(v && v.formula || (typeof v === 'string' && v[0] === '=' ? v : ''))), to = m ? [...m[1].toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1 : -1;
+      const nums = c => [1, 2].every(k => !isTotal(rows[ri - k]) && counts(rows[ri - k][c])), at = (out || row)[to];
+      if (to < 0 || to === ci || !(at == null || at === '') || !nums(ci) || !nums(to)) return;
+      out = out || [...row]; out[to] = v; out[ci] = null; if (moved) moved.push(`${colName(ci)}${ri + 1} added up column ${colName(to)}, so it now stands in ${colName(to)}${ri + 1}`);
+    });
+    return out || row;
+  });
+}
+function withTotals(rows, { wrong, made, asTyped, empty, moved } = {}) {
+  rows = unshifted(rows, moved);
   const top = rows.length && rows[0].every(v => typeof v === 'string') ? 1 : 0;   // years as headings are not part of a sum
   return rows.map((row, ri) => {
     if (ri < 2 || !isTotal(row)) return row;
     return row.map((v, ci) => {
-      const n = numOf(v); if (n == null) return v;
+      const n = numOf(v);
+      if (n == null) {                          // 2.204: a total row that leaves a column of numbers out (seen: hours added up, the pay not)
+        if (empty && (v == null || v === '') && ci && !perOne(rows, ci, row) && [1, 2].every(k => ri - k >= top && !isTotal(rows[ri - k]) && counts(rows[ri - k][ci])) && row.some((x, i) => i !== ci && counts(x))) empty.push(colName(ci) + (ri + 1));
+        return v;
+      }
       let from = ri; const above = [];
       while (from > top && !isTotal(rows[from - 1]) && numOf(rows[from - 1][ci]) != null) { from--; above.push(numOf(rows[from][ci])); }
-      const sum = above.reduce((a, b) => a + b, 0);
       if (above.length < 2) return v;
-      if (Math.abs(sum - n) > 0.005 + Math.abs(n) * 1e-9) { if (wrong) wrong.push({ cell: colName(ci) + (ri + 1), n, sum: +sum.toFixed(6), formula: `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})` }); return v; }
+      // 2.204: the rows right above it alone may be what it adds up (the costs of a budget, with the income over them).
+      const near = x => Math.abs(x - n) <= 0.005 + Math.abs(n) * 1e-9; let sum = above.reduce((a, b) => a + b, 0);
+      if (!near(sum)) { let part = above[0]; for (let k = 1; k < above.length; k++) { part += above[k]; if (near(part)) { sum = part; from = ri - k - 1; break; } } }
+      // None is right: the one that comes closest says more than the sum with the income in it (seen: 19000 for 18999).
+      if (!near(sum)) { let part = above[0], best = Math.abs(sum - n), at = from; for (let k = 1; k < above.length; k++) { part += above[k]; if (Math.abs(part - n) < best && Math.abs(part - n) <= Math.abs(n) * 0.15) { best = Math.abs(part - n); sum = part; at = ri - k - 1; } } from = at; }
+      if (!near(sum)) { if (wrong) wrong.push({ cell: colName(ci) + (ri + 1), n, sum: +sum.toFixed(6), formula: `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})` }); return v; }
       if (asTyped) return v;
       const formula = `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})`;
       if (made) made.push(`${colName(ci)}${ri + 1} ${formula}`);
@@ -343,9 +389,9 @@ function makeXlsx(sheets) {
 const DEF = { type: 'function', function: {
   name: 'create_document',
   description: 'Create a Word (.docx), PDF, Excel (.xlsx) or PowerPoint (.pptx) file; the same path replaces it. ' +
-    '.docx and .pdf: "markdown" holds the whole document (# headings, **bold**, lists, | tables |, > quotes, [links](https://…), \\pagebreak). ' +
+    '.docx and .pdf: "markdown" holds the whole document (# headings, **bold**, lists, | tables |, > quotes, [links](https://…), \\pagebreak, pictures ![…](chart.png)). ' +
     '.pptx: "markdown" holds the slides: "# Title" starts each slide (the first is the title slide), then 3-6 short bullets, a numbered list or a | table |; two ## headings make two columns; "Notes: …" last on a slide is speaker notes. Only what the slide shows: no "Slide 1:" or "Title:" labels. ' +
-    '.xlsx: "sheets", first row the header; numbers as numbers, dates "2026-12-31", percentages "12.5%", formulas "=SUM(B2:B9)".',
+    '.xlsx: "sheets" alone, first row the header; numbers as numbers, dates "2026-12-31", percentages "12.5%", formulas "=SUM(B2:B9)".',
   parameters: { type: 'object', properties: {
     path: { type: 'string', description: 'A clear name in the user\'s language, e.g. "budget-2027.xlsx"' },
     markdown: { type: 'string' },
@@ -354,8 +400,103 @@ const DEF = { type: 'function', function: {
       name: { type: 'string' }, rows: { type: 'array', items: { type: 'array', items: {} } } }, required: ['rows'] } },
   }, required: ['path'] } } };
 
+// 2.204: a workbook asked for with its table as text ("markdown", as for Word; seen with Gemma 4 12B, 4 of 4): each table is a sheet, named
+// by the heading above it. Rows with commas, semicolons or tabs between do too. null: no table there.
+function sheetsIn(text) {
+  if (typeof text !== 'string') return null;
+  const plain = c => { const t = spans(c).map(p => p.text).join('').trim(), n = /^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(t) ? t.replace(/,/g, '') : /^-?\d{1,3}(?:[ \u00a0]\d{3})*,\d{1,2}$/.test(t) ? t.replace(/[ \u00a0]/g, '').replace(',', '.') : t; return /^-?\d{1,15}(?:\.\d+)?$/.test(n) && !/^-?0\d/.test(n) ? Number(n) : t; };
+  const out = []; let name = '';
+  for (const b of blocks(text)) { if (b.type === 'heading') name = plain(b.text); else if (b.type === 'table') { out.push({ name: String(name || `Sheet${out.length + 1}`), rows: b.rows.map(r => r.cells.map(plain)) }); name = ''; } }
+  if (out.length) return out;
+  // Headings between the lines name the sheets ("## Sheet: Hours").
+  const all = text.replace(/^\s*```\w*\s*$/gm, '').split('\n').filter(l => l.trim()), H = /^\s*#{1,6}\s+(.+?)\s*#*\s*$/;
+  if (all.some(l => H.test(l))) {
+    const parts = []; for (const l of all) { const h = H.exec(l); if (h) parts.push({ name: h[1].replace(/^(?:sheet|blad)\s*\d*\s*[:–-]\s*/i, ''), lines: [] }); else { if (!parts.length) parts.push({ name: '', lines: [] }); parts[parts.length - 1].lines.push(l); } }
+    const got = parts.filter(p => p.lines.length).map(p => { const s = sheetsIn(p.lines.join('\n')); return s && { name: String(plain(p.name) || s[0].name), rows: s[0].rows }; });
+    return got.length && got.every(Boolean) ? got : null;
+  }
+  const lines = all;
+  for (const d of ['\t', ';', ',']) {
+    const rows = lines.map(l => { const r = [], re = new RegExp(`(?:^|${d})(?: *"((?:[^"]|"")*)" *(?=${d}|$)|([^${d}]*))`, 'g'); let m; while ((m = re.exec(l))) { r.push(m[1] !== undefined ? m[1].replace(/""/g, '"') : m[2]); if (re.lastIndex >= l.length) break; if (!m[0]) re.lastIndex++; } return r; });
+    if (lines.length > 1 && rows[0].length > 1 && rows.every(r => r.length === rows[0].length)) return [{ name: 'Sheet1', rows: rows.map(r => r.map(plain)) }];
+  }
+  return null;
+}
+
+// The sheets of a workbook as the model gave them, the same for the file and for the card that asks about it (2.204).
+// - A cell given as {"content": "Rent"} is that text (seen: every label of a budget was empty, and the file was called saved). One that
+//   cannot be read is an error, never an empty cell.
+// - A table in "markdown" counts when "sheets" is empty, or when "sheets" has bare rows with no headings and the table has them.
+const PLAIN = ['content', 'text', 'v', 'label', 'data', 'cell', 'val', 'number'];
+// - Rows of nothing, such as [{"name": null, "value": null}, …], are no rows (seen: the right table in "markdown", and 1,100 such rows beside it).
+const blank = v => v === null || v === undefined || v === '' || (typeof v === 'object' && Object.values(v).every(blank));
+// "=[B2]*C2" and "=[SUM(B2:B5)]" (seen): the cell or the sum itself, in square brackets that Excel does not know there.
+const bare = f => (typeof f === 'string' && f[0] === '=' ? f.replace(/(?<![\w\]'.])\[(\$?[A-Z]{1,3}\$?\d{1,7})\]/gi, '$1').replace(/^=\s*\[([^\[\]]+)\]$/, '=$1') : f);
+// A formula that no program can read: a quote, a bracket or a parenthesis that is never closed (seen: "=B2-B8']]}],title:"). Excel calls the
+// whole workbook damaged then, so it is not written.
+function unreadable(f) {
+  let depth = [], q = ''; for (const c of String(f)) { if (q) { if (c === q) q = ''; continue; } if (c === '"' || c === "'") q = c; else if ('([{'.includes(c)) depth.push(')]}'['([{'.indexOf(c)]); else if (')]}'.includes(c) && depth.pop() !== c) return true; }
+  return !!q || depth.length > 0 || /^=\s*$/.test(f);
+}
+function sheetsOf(args) {
+  const got = sheetsAsGiven(args); if (!got) return got;
+  return got.map(s => (s && Array.isArray(s.rows) ? { ...s, rows: s.rows.map((r, i) => (Array.isArray(r) ? r.map((v, c) => {
+    const f = v && typeof v === 'object' ? v.formula : typeof v === 'string' && /^=./.test(v) ? v : null; if (typeof f !== 'string' || !f) return v;
+    const b = bare(f[0] === '=' ? f : `=${f}`); if (unreadable(b)) throw new Error(`the formula in ${colName(c)}${i + 1} cannot be read: ${f.slice(0, 80)}. Nothing was written. Give the sheet again with that formula written the way Excel has it, such as =B2-B8`);
+    return typeof v === 'object' ? { ...v, formula: b } : b; }) : r)) } : s));
+}
+function sheetsAsGiven(args) {
+  let sheets = args.sheets;
+  if (typeof sheets === 'string' && sheets.trim()) { try { sheets = JSON.parse(sheets); } catch { throw new Error('"sheets" must be a list of {"name", "rows"}'); } }
+  const has = l => Array.isArray(l) && l.some(s => s && Array.isArray(s.rows) && s.rows.some(r => !blank(r))), words = r => Array.isArray(r) && r.length > 0 && r.every(v => typeof v === 'string' && !/^=|^\s*-?[\d.,]+\s*$/.test(v));
+  if (!has(sheets) && Array.isArray(args.rows) && args.rows.length) sheets = [{ name: 'Sheet1', rows: args.rows }];
+  const table = sheetsIn(args.markdown || args.content);
+  if (table && (!has(sheets) || (sheets.length === 1 && table.length === 1 && words(table[0].rows[0]) && !words(sheets[0].rows[0]) && table[0].rows.length > sheets[0].rows.length))) return table;
+  if (!has(sheets)) return Array.isArray(sheets) && sheets.length ? sheets.map(s => (s && Array.isArray(s.rows) && s.rows.length ? { ...s, rows: [[null]] } : s)) : null;
+  const cell = (v, r, c) => {
+    if (!v || typeof v !== 'object') return bare(v);
+    if (!Array.isArray(v)) {
+      if (v.formula) return { ...v, formula: bare(v.formula) }; if (v.value !== undefined) return v;
+      const k = PLAIN.find(x => v[x] !== undefined) || (Object.keys(v).length === 1 ? Object.keys(v)[0] : null);
+      if (k && (v[k] === null || typeof v[k] !== 'object')) return v[k];
+      if (!Object.keys(v).length) return null;
+    }
+    throw new Error(`the cell ${colName(c)}${r + 1} could not be read: ${JSON.stringify(v).slice(0, 120)}. A cell is a text, a number, {"value": …, "format": …} or {"formula": "=…"}`);
+  };
+  return sheets.map(s => {
+    if (!s || !Array.isArray(s.rows)) return s;
+    let rows = s.rows; const rec = r => r && typeof r === 'object' && !Array.isArray(r);
+    // rows as {"cells": […]}, or as records {"Name": "Eva", "Hours": 7.5}
+    if (rows.every(r => rec(r) && ['cells', 'values', 'row'].some(k => Array.isArray(r[k])))) rows = rows.map(r => r.cells || r.values || r.row);
+    else if (rows.every(r => rec(r) && Object.keys(r).length > 1 && r.formula === undefined && r.value === undefined)) { const keys = [...new Set(rows.flatMap(r => Object.keys(r)))]; rows = [keys, ...rows.map(r => keys.map(k => r[k] ?? null))]; }
+    rows = rows.map((r, i) => (Array.isArray(r) ? r.map((v, c) => cell(v, i, c)) : cell(r, i, 0)));
+    // The same table in "markdown" too, with formulas where this one is empty (seen: a budget with an empty total and an empty rest).
+    const twin = (table || []).find(t => (table.length === 1 && sheets.length === 1) || t.name === s.name), name = r => String((Array.isArray(r) && r[0]) ?? '').trim().toLowerCase();
+    if (twin && twin.rows.length === rows.length && rows.every((r, i) => name(r) === name(twin.rows[i]))) rows = rows.map((r, i) => Array.from({ length: Math.max(r.length, twin.rows[i].length) }, (_, c) => (r[c] == null || r[c] === '' ? cell(twin.rows[i][c] === '' ? null : twin.rows[i][c], i, c) : r[c]) ?? null));
+    return { ...s, rows };
+  });
+}
+
+// The picture files that the document asks for, read by the folder it is saved in: a Map for build. Throws what is wrong with one.
+async function picturesFor(args, readBytes) {
+  const found = new Map(), md = String(args && (args.markdown || args.content) || '');
+  if (!readBytes || !/\.(docx|pdf|pptx)$/i.test(String(args && args.path || '').trim())) return found;
+  let all = 0;
+  for (const src of pictures(md)) {
+    if (/^(https?|data):/i.test(src)) throw new Error(`a picture in a document is a file on this computer, not an address: ${src.slice(0, 80)}`);
+    let name = src.replace(/^file:\/\//, ''), b; try { name = decodeURIComponent(name); } catch { /* a name with a % of its own */ }
+    try { b = await readBytes(name); } catch (e) {                          // or named from the folder the document goes to
+      if (/^([\\/~]|[A-Za-z]:)/.test(name) || !/[\\/]/.test(args.path)) throw e;
+      try { b = await readBytes(String(args.path).trim().replace(/[^\\/]*$/, '') + name); } catch { throw e; }
+    }
+    if ((all += b.length) > 100 * 1024 * 1024) throw new Error('the pictures are over 100 MB together. Make smaller copies of them first');
+    found.set(src, docpics.read(b, src));
+  }
+  return found;
+}
+
 // Builds the file for create_document; returns { buffer, summary } or { error }.
-function build(args) {
+function build(args, pics = new Map()) {
   const p = String(args && args.path || '').trim();
   if (!/\.(docx|pdf|xlsx|pptx)$/i.test(p)) return { error: 'the path must end in .docx (Word), .pdf, .xlsx (Excel) or .pptx (PowerPoint). A web page, game, drawing (.svg), program or other text file is written with write_file (call use_workspace first if you do not have write_file)' };
   try {
@@ -363,37 +504,45 @@ function build(args) {
       const md = String(args.markdown || args.content || '').trim();
       if (!md && !args.title) return { error: 'give the document text in "markdown"' };
       if (md.length > 1_000_000) return { error: 'the document is too long (max 1 million characters)' };
-      const words = md.split(/\s+/).filter(Boolean).length, title = args.title ? String(args.title) : '';
+      const withPics = pics.size ? `, ${pics.size} picture${pics.size > 1 ? 's' : ''}` : '';
+      const words = md.replace(/!\[[^\]\n]*\]\([^\n]*\)/g, '').split(/\s+/).filter(Boolean).length, title = args.title ? String(args.title) : '';
       if (/\.pdf$/i.test(p)) {
-        const r = makePdf(md, { title });
-        return { buffer: r.buffer, kind: 'pdf', summary: `PDF, ${r.pages} page${r.pages > 1 ? 's' : ''}, about ${words.toLocaleString('en-GB')} words` };
+        const r = makePdf(md, { title, pics });
+        return { buffer: r.buffer, kind: 'pdf', summary: `PDF, ${r.pages} page${r.pages > 1 ? 's' : ''}${withPics}, about ${words.toLocaleString('en-GB')} words` };
       }
-      const buffer = makeDocx(md, { title });
-      return { buffer, kind: 'word', summary: `Word document, about ${words.toLocaleString('en-GB')} words` };
+      const buffer = makeDocx(md, { title, pics });
+      return { buffer, kind: 'word', summary: `Word document${withPics}, about ${words.toLocaleString('en-GB')} words` };
     }
     if (/\.pptx$/i.test(p)) {
       const md = String(args.markdown || args.content || (Array.isArray(args.slides) ? args.slides.map(s => typeof s === 'string' ? s : `# ${s.title || ''}\n${s.markdown || s.content || (s.bullets || []).map(b => `- ${b}`).join('\n')}`).join('\n\n') : '')).trim();
       if (!md) return { error: 'give the slides in "markdown": "# Title" starts each slide' };
       if (md.length > 400_000) return { error: 'the presentation is too long' };
-      const r = makePptx(md, { title: args.title ? String(args.title) : '', zip });
-      return { buffer: r.buffer, kind: 'powerpoint', summary: `PowerPoint presentation, ${r.slides} slide${r.slides > 1 ? 's' : ''}` };
+      const r = makePptx(md, { title: args.title ? String(args.title) : '', zip, pics });
+      return { buffer: r.buffer, kind: 'powerpoint', summary: `PowerPoint presentation, ${r.slides} slide${r.slides > 1 ? 's' : ''}${pics.size ? `, ${pics.size} picture${pics.size > 1 ? 's' : ''}` : ''}` };
     }
-    let sheets = args.sheets;
-    if (typeof sheets === 'string') { try { sheets = JSON.parse(sheets); } catch { return { error: '"sheets" must be a list of {"name", "rows"}' }; } }
-    if (!Array.isArray(sheets) && args.rows) sheets = [{ name: 'Sheet1', rows: args.rows }];
+    let sheets; try { sheets = sheetsOf(args); } catch (e) { return { error: e.message }; }
     if (!Array.isArray(sheets) || !sheets.length || !sheets.every(s => s && Array.isArray(s.rows))) return { error: 'give "sheets": a list of {"name": "…", "rows": [[…], …]}' };
+    if (!sheets.some(s => s.rows.some(r => (Array.isArray(r) ? r : [r]).some(v => v !== null && v !== undefined && v !== '' && !(typeof v === 'object' && !v.formula && (v.value === null || v.value === ''))))))
+      return { error: 'no cell in these sheets has anything in it, so nothing was written. Give the rows with their texts and numbers' };
     if (args.typedTotals) sheets = sheets.map(s => ({ ...s, asTyped: true }));
     const buffer = makeXlsx(sheets);
     const cells = sheets.reduce((n, s) => n + s.rows.length, 0);
     // Said to the model only when it happens; it knows if the row is meant to be something else (an average, say).
-    const wrong = [], made = []; for (const s of sheets) rowsOf(s, { wrong, made });
+    const wrong = [], made = [], empty = [], moved = []; for (const s of sheets) rowsOf(s, { wrong, made, empty, moved });
     const changed = made.length ? `Totals written as formulas: ${made.slice(0, 5).join(', ')}${made.length > 5 ? ' and more' : ''}.` : '';
     const check = wrong.length ? `Check the total${wrong.length > 1 ? 's' : ''}: ${wrong.slice(0, 5).map(w => `${w.cell} says ${w.n}, but the numbers above it add up to ${w.sum} (${w.formula})`).join('; ')}. If it is meant to be their sum, create the file again with the formula.` : '';
     const all = counted(sheets.slice(0, 50).map((s, i) => ({ ...s, name: s.name || `Sheet${i + 1}` }))).found;
     const values = valuesNote(all, 'Make the file again with that mended.');
-    const note = [changed, check, values].filter(Boolean).join('\n');
+    // 2.204: words given beside the sheets are not in the workbook ("I have noted this in the file as well" was not true)
+    const beside = args.sheets && typeof args.markdown === 'string' && args.markdown.split('\n').filter(l => !/^\s*(\||#|$)/.test(l)).join(' ').trim().length > 20
+      ? 'Only the sheets are in the workbook, not the text in "markdown". Put what matters of it in a row or a sheet of its own, or say it only in your answer.' : '';
+    const bare = empty.length ? `Nothing stands in ${empty.slice(0, 5).join(', ')}, in the total's row under a column of numbers. If that column can be added up, make the file again with its total too.` : '';
+    const blankRows = []; for (const x of sheets) (x.rows || []).forEach((r, i) => { if (i > 2 && Array.isArray(r) && typeof r[0] === 'string' && r[0].length < 60 && (isTotal(r) || /\b(?:remaining|left over|left|balance|difference|result|kvar|återstår|saldo|resultat)\b/i.test(r[0])) && r.slice(1).every(v => v == null || v === '') && r.length > 1 && counts(x.rows[i - 1][1]) | counts(x.rows[i - 2][1])) blankRows.push(`${r[0]} (row ${i + 1})`); });
+    const hollow = blankRows.length ? `No number stands beside ${blankRows.slice(0, 4).join(', ')}. Make the file again with a formula there.` : '';
+    const right = moved.length ? `A total stood in the wrong column and was moved: ${moved.slice(0, 5).join('; ')}.` : '';
+    const note = [changed, right, hollow, check, bare, values, beside].filter(Boolean).join('\n');
     return { buffer, kind: 'excel', note, summary: `Excel workbook, ${sheets.length} sheet${sheets.length > 1 ? 's' : ''}, ${cells.toLocaleString('en-GB')} rows` };
   } catch (e) { return { error: e.message }; }
 }
 
-module.exports = { makeDocx, makeXlsx, build, DEF, zip, crc32, valuesNote };
+module.exports = { makeDocx, makeXlsx, build, sheetsOf, picturesFor, DEF, zip, crc32, valuesNote };

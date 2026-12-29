@@ -41,7 +41,16 @@ const names = t => t.definitions().map(d => d.function.name);
   w.allow('create_document', doc, await w.question('create_document', doc)); assert(!(await t.execute('create_document', { ...doc, markdown: 'other' })).ok);
   x = await run('create_document', doc, 'yes'); assert(x.r.ok && x.r.file === slashes(path.join(WORK, 'plan.docx')) && x.r.text.startsWith('Saved '), x.r.text);
   x = await t.execute('read_file', { path: 'plan.docx' }); assert(x.ok && /# Plan/.test(x.text) && /Hello you/.test(x.text), x.text);
-  x = await run('create_document', { ...doc, markdown: 'Second' }, 'yes'); assert(x.q.title === 'Replace this file?' && x.r.ok); assert(/copy made first: .*plan\.docx/.test(fs.readFileSync(pc.LOG, 'utf8')), 'the earlier one is kept');
+  // the same once more: no question and nothing written; not when another program changed the file
+  { const again = path.join(WORK, 'plan.docx'), at = fs.statSync(again).mtimeMs; x = await run('create_document', doc); assert(!x.q && x.r.ok && /nothing was written/.test(x.r.text) && fs.statSync(again).mtimeMs === at, x.r.text);
+    const was = fs.readFileSync(again); fs.appendFileSync(again, 'x'); assert(await w.question('create_document', doc)); fs.writeFileSync(again, was); }
+  x = await run('create_document', { ...doc, markdown: 'Second' }, 'yes'); assert(x.q.title === 'Replace this file?' && x.r.ok); assert(/\[Copy of the earlier file: .*plan\.docx\]/.test(x.r.text), x.r.text); assert(/copy made first: .*plan\.docx/.test(fs.readFileSync(pc.LOG, 'utf8')), 'the earlier one is kept');
+  assert(/keeps a copy/.test(x.q.note), 'the card says that a copy is kept');
+  // 2.204: a file of the user's that this chat never looked into is not written over, and the user is not asked
+  { const tool = (name, args, more) => ({ role: 'tool', content: 'x', data: { ok: true, name, args, ...more } }), un = (rows, a = doc, n = 'create_document') => w.unread(n, a, rows), said = [{ role: 'user', content: 'change plan.docx', data: {} }];
+    assert(/have not read it in this chat/.test(un(said)) && /plan\.docx is there already/.test(un([...said, tool('search_files', { query: 'plan.docx' }), tool('create_document', doc, { ok: false, notWritten: true })])));
+    for (const r of [tool('read_file', { path: '~/plan.docx' }), tool('read_file', { path: 'plan.docx' }, { ok: false }), tool('run_command', { command: 'python3 -c "open(\'plan.docx\')"' }), tool('run_command', { command: 'python3 make.py' }, { files: ['sub/plan.docx'] }), tool('create_document', doc), { role: 'user', content: 'x', data: { files: [{ name: 'plan.docx' }] } }]) assert.strictEqual(un([...said, r]), '', JSON.stringify(r));
+    assert.strictEqual(un(said, { ...doc, path: 'new.docx' }), ''); assert.strictEqual(un(said, { path: 'plan.docx' }, 'read_file'), ''); assert(un(said, { path: 'plan.docx', content: 'x' }, 'write_file')); }
   { const q = await w.question('create_document', doc); fs.writeFileSync(path.join(WORK, 'plan.docx'), 'theirs'); w.allow('create_document', doc, q); assert(/changed by another/.test((await t.execute('create_document', doc)).text)); }
   x = await run('create_document', { path: 'sub/b.xlsx', sheets: [{ name: 'Jan', rows: [['What', 'Kr'], ['Rent', 100], ['Food', 50], ['Total', 150]] }] }, 'yes');
   assert(/## Jan\nWhat {2}\| {2}Kr/.test(x.q.detail) && x.r.ok, x.r.text); x = await t.execute('read_file', { path: 'sub/b.xlsx' }); assert(/Rent,100/.test(x.text), x.text);

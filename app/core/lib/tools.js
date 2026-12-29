@@ -299,19 +299,20 @@ function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } c
 const office = require('./office');
 const dirs = require('./projectdirs');
 async function createDocument(args, folder, signal) {
-  const b = office.build(args || {});
+  let pics; try { pics = await office.picturesFor(args, folder.readBytes); } catch (e) { return { ok: false, text: `Error: ${e.message}.`, summary: e.message, sources: [] }; }
+  const b = office.build(args || {}, pics);
   if (b.error) return { ok: false, text: `Error: ${b.error}.`, summary: b.error, sources: [] };
-  if (b.buffer.length > 30 * 1024 * 1024) return { ok: false, text: 'Error: the file would be larger than 30 MB.', summary: 'too large', sources: [] };
+  if (b.buffer.length > (pics.size ? 110 : 30) * 1024 * 1024) return { ok: false, text: `Error: the file would be larger than ${pics.size ? 110 : 30} MB.`, summary: 'too large', sources: [] };
   let rel;
   try { rel = await folder.writeBytes(String(args.path).trim(), b.buffer, signal, args); } catch (e) { return { ok: false, text: `Error: ${e.message}`, summary: e.message, sources: [] }; }
   const size = `${b.summary}, ${Math.max(1, Math.round(b.buffer.length / 1024))} KB`;
-  return dirs.marked({ ok: true, text: (folder.question ? `Saved ${rel} (${size}).` : `Created ${rel} (${size}). It is shown in the chat with an Open button, so the user can open it${{ word: ' in Word', excel: ' in Excel', powerpoint: ' in PowerPoint' }[b.kind] || ''}.`) + `${b.note ? '\n' + b.note : ''}`,
+  return dirs.marked({ ok: true, text: (folder.question ? `Saved ${rel} (${size}).` : `Created ${rel} (${size}). It is shown in the chat with an Open button, so the user can open it${{ word: ' in Word', excel: ' in Excel', powerpoint: ' in PowerPoint' }[b.kind] || ''}.`) + `${b.note ? '\n' + b.note : ''}${folder.copied ? folder.copied() : ''}`,
     summary: b.summary, file: rel, sources: [] });
 }
 
 // (run_python and the file-writing tools too: on a test PC the model spent 7 of 15 minutes measuring a scan again in Python
 // after find_features had already given every size.)
-const LEAN_DROP = new Set(['create_document', 'look_at_page', 'find_tool', 'make_picture', 'edit_picture', 'make_video', 'make_speech', 'run_python', 'run_javascript', 'run_command', 'write_file', 'edit_file', 'list_files', 'use_workspace']);
+const LEAN_DROP = new Set(['create_document', 'look_at_page', 'find_tool', 'make_picture', 'edit_picture', 'make_video', 'make_speech', 'make_music', 'run_python', 'run_javascript', 'run_command', 'write_file', 'edit_file', 'list_files', 'use_workspace']);
 // 2.49: with "workspace on demand" a chat that has not used the workspace gets this one small tool instead of the workspace's
 // seven tools and its rules. The model switches it on when the task needs files or running code; it then stays on in that chat.
 const WS_NAMES = new Set(['run_python', 'run_javascript', 'run_command', 'write_file', 'edit_file', 'read_file', 'list_files', 'look_at_page']);

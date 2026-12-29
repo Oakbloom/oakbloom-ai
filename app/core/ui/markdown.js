@@ -11,12 +11,52 @@ const Markdown = (() => {
     return null;
   }
 
+  // 2.204: small formulas that a model writes as LaTeX ($2,480 \times 0.175 = 434$, $\rightarrow$) as plain signs, in the window and
+  // the terminal. One with a command that is not here stays as it was written, and so does money: "$5 and $6".
+  const SIGNS = { times: '×', cdot: '·', div: '÷', pm: '±', approx: '≈', sim: '~', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', equiv: '≡', propto: '∝', infty: '∞', to: '→', rightarrow: '→', leftarrow: '←',
+    longrightarrow: '→', Rightarrow: '⇒', implies: '⇒', leftrightarrow: '↔', uparrow: '↑', downarrow: '↓', degree: '°', circ: '°', angle: '∠', sum: '∑', prod: '∏', int: '∫', partial: '∂', in: '∈', cup: '∪', cap: '∩', dots: '…', ldots: '…', cdots: '…', checkmark: '✓', bullet: '•',
+    alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', eta: 'η', theta: 'θ', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', varphi: 'φ', omega: 'ω', Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω', Phi: 'Φ',
+    quad: ' ', qquad: ' ', left: '', right: '', big: '', Big: '', displaystyle: '', log: 'log', ln: 'ln', sin: 'sin', cos: 'cos', tan: 'tan', min: 'min', max: 'max' };
+  const raised = t => (/^[\d+\-−n]+$/.test(t) ? [...t].map(c => '⁰¹²³⁴⁵⁶⁷⁸⁹'[c] || { '+': '⁺', n: 'ⁿ' }[c] || '⁻').join('') : t === '°' ? t : '^' + (t.length > 1 ? `(${t})` : t));
+  const lowered = t => (/^\d+$/.test(t) ? [...t].map(c => '₀₁₂₃₄₅₆₇₈₉'[c]).join('') : '_' + t);
+  const group = t => (/^\(.*\)$|^[\p{L}\d.,°%]*$/u.test(t) ? t : `(${t})`);
+  function tex(src) {
+    let t = src, before; const kept = [], keep = s => `\u0002${kept.push(s) - 1}\u0002`;
+    t = t.replace(/\\(?:text|mathrm|mathbf|mathit|textbf|operatorname)\s*\{([^{}]*)\}/g, (m, w) => keep(w)).replace(/\\([%$#&_{}])/g, (m, c) => keep(c)).replace(/\\[,;:! ]/g, ' ');
+    do {
+      before = t;
+      t = t.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (m, a, b) => `${group(a.trim())}/${group(b.trim())}`).replace(/\\sqrt\s*\{([^{}]*)\}/g, (m, a) => `√${group(a.trim())}`)
+        .replace(/\\boxed\s*\{([^{}]*)\}/g, '$1').replace(/\\([A-Za-z]+)(?![A-Za-z])/g, (m, w) => (Object.hasOwn(SIGNS, w) ? SIGNS[w] : m))
+        .replace(/\^\s*(?:\{([^{}\\]*)\}|([^\s{}\\]))/g, (m, a, b) => raised((a ?? b).trim())).replace(/_(?:\{([^{}\\]*)\}|([A-Za-z\d]))/g, (m, a, b) => keep(lowered((a ?? b).trim())));
+    } while (t !== before);
+    if (/[\\{}]/.test(t)) return null;
+    while (/\u0002/.test(t)) t = t.replace(/\u0002(\d+)\u0002/g, (m, i) => kept[+i]);
+    return t.replace(/ {2,}/g, ' ').trim();
+  }
+  const isTex = t => /\\[A-Za-z%$,]|\^[\d{A-Za-z]|(?:^|[^A-Za-z\d_])[A-Za-z]_[\dA-Za-z{]/.test(t) || /^(?:[A-Za-z]|[\d.,]+)$/.test(t);
+  // One formula at the start of the text: [its length, its plain words], or null.
+  const TEX = /^(?:\$\$([^$\n]{1,400})\$\$|\$((?=[^\s$])(?:\\\$|[^$\n]){1,300})(?<!\s)\$(?![\w$])|\\\(([^\n]{1,300}?)\\\)|\\\[([^\n]{1,400}?)\\\])/;
+  function formula(s) {
+    const m = TEX.exec(s); if (!m) return null;
+    const src = m[1] ?? m[2] ?? m[3] ?? m[4]; if (m[2] !== undefined && !isTex(src)) return null;
+    const t = tex(src); return t === null ? null : [m[0].length, t];
+  }
+
   function inline(text) {
     // text is escaped. Protect code spans first.
     const codes = [];
     let s = text.replace(/`([^`\n]+)`/g, (m, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
     const links = [];
     const keep = html => { links.push(html); return `\u0001${links.length - 1}\u0001`; };
+    if (/[$\\]/.test(s)) {
+      let done = '', at = 0;
+      for (let i = 0; i < s.length; i++) {
+        if (s[i] !== '$' && s[i] !== '\\') continue;
+        const f = formula(s.slice(i, i + 420)), one = f ? null : /^\\([$*_#|~[\]])/.exec(s.slice(i, i + 2));   // \$ and \* are the sign itself
+        if (f || one) { done += s.slice(at, i) + keep(f ? f[1] : one[1]); i += (f ? f[0] : 2) - 1; at = i + 1; }
+      }
+      s = done + s.slice(at);
+    }
     s = s.replace(/\[([^\]\n]+)\]\(\s*(https?:\/\/(?:[^\s()]|\([^\s()]*\))+)(?:\s+&quot;[^\n]*?&quot;)?\s*\)/g, (m, label, url) => {
       const href = safeUrl(url);
       return href ? keep(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`) : label;
@@ -30,7 +70,7 @@ const Markdown = (() => {
          .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>')
          .replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, '$1<em>$2</em>')
          .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
-    s = s.replace(/\u0001(\d+)\u0001/g, (m, i) => links[+i]);
+    while (/\u0001\d/.test(s)) s = s.replace(/\u0001(\d+)\u0001/g, (m, i) => links[+i]);   // a formula can stand in a link
     return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${codes[+i]}</code>`);
   }
 
@@ -86,6 +126,9 @@ const Markdown = (() => {
         continue;
       }
       if (/^\s*$/.test(line)) { i++; continue; }
+
+      const sum = /^\s*(\$\$|\\\[)\s*$/.exec(line), ends = sum && lines.indexOf(sum[1] === '$$' ? '$$' : '\\]', i + 1);   // a formula on lines of its own
+      if (sum && ends > i && ends - i < 12) { const t = tex(lines.slice(i + 1, ends).join(' ')); if (t !== null) { out.push(`<p>${t}</p>`); i = ends + 1; continue; } }
 
       const h = /^(#{1,6})\s+(.*)$/.exec(line);
       if (h) { const n = Math.min(h[1].length + 1, 6); out.push(`<h${n}>${inline(h[2].replace(/\s*#+\s*$/, ''))}</h${n}>`); i++; continue; }
@@ -157,5 +200,6 @@ const Markdown = (() => {
   // nested blocks receive text that is already escaped: unescape once and render again
   render.inner = s => render(s.replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
 
-  return { render, esc };
+  return { render, esc, formula };
 })();
+if (typeof module !== 'undefined') module.exports = Markdown;   // the terminal reads its formulas the same way

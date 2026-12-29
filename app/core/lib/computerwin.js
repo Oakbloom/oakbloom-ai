@@ -98,8 +98,9 @@ function run({ command, cwd, admin = false, onText, onAsk = () => {} }) {
 
 // ---------- what a change can break, said on the card ----------
 const RISKS = [
+  [/--no-?gpg-?checks?\b|--nosignature\b|--nodigest\b|\bgpgcheck=(?:0|false|no)\b|--allow-unauthenticated\b|--trusted-host\b|\bcurl\b[^|;&]*\s(?:-\w*k\w*|--insecure)(?=\s)|--no-check-certificate\b|-Skip(?:PublisherCheck|CertificateCheck)\b|--ignore-security-hash\b/i, 'This skips the check that a program or a download is genuine.'],
   [/\b(format-volume|clear-disk|initialize-disk|remove-partition|resize-partition|set-disk|diskpart|cipher(\.exe)?\s+\/w)\b|(^|[;|&\s])format(\.com)?\s+[a-z]:/i, 'This can erase a whole disk. Check the disk and its letter.'],
-  [/\b(remove-item|rm|del|erase|rd|ri|rmdir)\b(?!.*hk(lm|cu|cr):)|\bclear-content\b|\brobocopy\b.*\/(mir|purge)\b/i, 'This deletes files for good. They do not go to the Recycle Bin.'],
+  [/\b(remove-item|rm|del|erase|rd|ri|rmdir)\b(?!.*hk(lm|cu|cr):)|\bclear-content\b|\brobocopy\b.*\/(mir|purge)\b/i, 'This deletes files. Up to 200 of your own go to the Recycle Bin; more, hidden ones and those outside your home folder are gone for good.'],
   [/\b(iwr|irm|curl|wget|invoke-webrequest|invoke-restmethod|downloadstring|downloadfile|start-bitstransfer)\b[\s\S]*(\biex\b|invoke-expression|\bstart-process\b|\bsaps\b|\.exe\b|\.msi\b|&\s)|\b(iex|invoke-expression)\b/i, 'This runs a program or script straight from the internet, unchecked.'],
   [/\bwinget\s+(uninstall|remove|rm)\b|\bmsiexec\b.*\/(x|uninstall)|\b(remove-appxpackage|remove-appxprovisionedpackage|uninstall-package|disable-windowsoptionalfeature|remove-windowscapability)\b|\/remove-package|\/disable-feature/i, 'This removes programs or parts of Windows. Others may need them.'],
   [/\b(pnputil)\b.*\/(add|delete|remove|disable)|\b(disable|enable)-pnpdevice\b|\badd-windowsdriver\b|\b(add|remove)-printerdriver\b/i, 'This changes a driver. The device may stop until the next start.'],
@@ -149,4 +150,7 @@ const copyOver = (tmp, f) => `$ErrorActionPreference='Stop'; [void][IO.Directory
 const below = f => f.replace(/^\\\\/, 'net\\').replace(/^([A-Za-z]):/, '$1');
 const system = () => { try { const v = os.version(); if (/^Windows/.test(v)) return v; } catch { /* below */ } return 'Windows'; };   // "Windows 11 Home"
 
-module.exports = { run, WRAP, ELEVATED, ASK, warningsFor, hopeless, filesIn, keysIn, exportKey, writable, copyOver, below, system, UAC };
+// -LiteralPath takes * and ? as they stand, and no file on Windows can have them in its name: the command finds nothing, says nothing and
+// ends well (2.204, seen twice: "deleted", and 100 files still there; the user was asked a second time).
+const literalStar = c => { const m = /-LiteralPath(?:\s+|:)("[^"\n]*"|'[^'\n]*'|[^\s;|]+)/gi; for (const x of String(c).matchAll(m)) if (/[*?]/.test(x[1].replace(/\$\([^)]*\)/g, '').replace(/^(["']?)\\\\\?\\/, '$1'))) return x[1]; return ''; };
+module.exports = { literalStar, run, WRAP, ELEVATED, ASK, warningsFor, hopeless, filesIn, keysIn, exportKey, writable, copyOver, below, system, UAC };

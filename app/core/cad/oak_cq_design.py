@@ -230,8 +230,37 @@ class Design:
         hint = " (on XZ the sketch's y points down: y = 5 is at z = -5; a point as [x, y, z] is its place in the part)" if s['plane'] == 'XZ' else ''
         if self.strict and operation == 'cut' and self.bodies:
             self._partly(tools, tool, n * (distance if direction == 'negative' else -distance) if through_all and direction != 'symmetric' else None, hint)
+            self._edge(s, n, hint)
+            if not through_all:
+                self._blind(tool, n, abs(distance))
         self.apply(tool, operation, hint)
         self.features[name or sketch] = {'tools': [tool], 'op': operation}
+
+    def _edge(self, s, n, hint):
+        """2.204: a round hole that hangs over the side of the part is an open groove (seen: two holes drawn on the bottom edge)."""
+        rounds = [d for k, d in s['items'] if k == 'circle']
+        if not rounds or len(rounds) > 24 or len(rounds) != len(s['items']):
+            return
+        b, pl, over = self.shape().BoundingBox(), self.plane_of(s), []
+        lo, hi = (b.xmin, b.ymin, b.zmin), (b.xmax, b.ymax, b.zmax)
+        for d in rounds:
+            c = pl.toWorldCoords(tuple(d['center'])).toTuple()
+            for i, a in enumerate((n.x, n.y, n.z)):
+                r = d['r'] * max(0.0, 1 - a * a) ** 0.5
+                if r > 1e-6 and (c[i] - r < lo[i] - 1e-6 < c[i] + r or c[i] - r < hi[i] + 1e-6 < c[i] + r):
+                    over.append(f'{"xyz"[i]} {_n(c[i] - r)} to {_n(c[i] + r)}')
+        if over:
+            self.notes.append('this round cut hangs over the side of the part, so it is an open groove and not a hole: it is at ' + '; '.join(over[:4]) + f'. The part is {_where(self.shape())}{hint}')
+
+    def _blind(self, tool, n, distance):
+        """2.204: a cut that ends inside the part says how deep it is (seen: 20 mm "symmetric" from the bottom of a 20 mm
+        part goes 10 mm in, and the answer said "a hole right through")."""
+        gone = [v.toTuple() for b in self.bodies for v in b.intersect(tool).Vertices()]
+        if not gone:
+            return
+        at = [x * n.x + y * n.y + z * n.z for x, y, z in gone]
+        if any(sum(b.intersect(tool.translate(n * (s * distance))).Volume() for b in self.bodies) > 1e-3 for s in (1, -1)):
+            self.notes.append(f'this cut is {round(max(at) - min(at), 3):g} mm deep and does not go through the part (through_all: true does)')
 
     def _partly(self, tools, tool, behind, hint):
         """2.200: notes for a cut of which only some outlines meet the part, or that goes one way only and leaves the other side."""

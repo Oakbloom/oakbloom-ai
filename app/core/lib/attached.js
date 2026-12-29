@@ -54,6 +54,20 @@ function stamp(files, { chat, root, folder = '', full = false }) {
   return out;
 }
 
+// 2.204: the pictures of a message get a place too: until now the model only saw them, so "make this photo black and white" or "put these
+// in a PDF" could not be done. pics: [{ id, … }]; read(id) gives { buf, type } or its bytes; the rest as stamp.
+function stampPictures(pics, read, o) {
+  if (!DIR) return pics;
+  return pics.map(p => {
+    try {
+      const b = p.orig && p.at ? null : read(p.id); if (!b) return p;
+      const ext = path.extname(p.id).toLowerCase() || '.jpg', name = `picture${ext}`, text = `[picture ${p.id}]`;
+      keep(name, text, b); const f = stamp([{ name, text }], o)[0];
+      return f.at ? { ...p, orig: f.orig, at: f.at, folder: f.folder } : p;
+    } catch (e) { console.log(`[attached] ${e.message}`); return p; }
+  });
+}
+
 // A workspace whose first step in an answer puts the chat's attached files in place. files(): those of the chat's messages;
 // write(at, bytes): how a file is written there. where(path): where a file of the folder is on this computer (none: "This computer",
 // where the files are the user's own and only what was approved happens to them).
@@ -72,7 +86,7 @@ function into(ws, { files, write, where = null }) {
   };
   // Said when the workspace is switched on: a model that only saw the path in the message still typed the whole file into its program.
   const attached = () => { const at = files().map(f => f.at); return at.length ? ` The user's ${at.length > 1 ? 'files are' : 'file is'} there: ${at.join(', ')}. Open ${at.length > 1 ? 'them' : 'it'} from there, do not type the contents again. A value that is missing stays missing: say so, never fill in a guess.` : ''; };
-  return Object.create(ws, { attached: { value: attached }, execute: { value: async (name, args, signal, onProgress) => { await place(signal); const r = await ws.execute(name, args, signal, onProgress); return where && r && r.files && name.startsWith('run_') ? finished(r, files(), where) : r; } } });
+  return Object.create(ws, { attached: { value: attached }, ...(ws.readBytes ? { readBytes: { value: async p => { await place(); return ws.readBytes(p); } } } : {}), execute: { value: async (name, args, signal, onProgress) => { await place(signal); const r = await ws.execute(name, args, signal, onProgress); return where && r && r.files && name.startsWith('run_') ? finished(r, files(), where) : r; } } });
 }
 // The workbooks a program just saved: their formulas' results and the look of new cells (lib/sheetfix.js).
 function finished(result, files, where) {
@@ -88,7 +102,7 @@ function finished(result, files, where) {
 // The files with a place in these messages, each place once.
 function filesIn(messages) {
   const out = new Map();
-  for (const m of messages) for (const f of (m.role === 'user' && m.data && m.data.files) || []) if (f.at && f.orig) out.set(`${f.folder}/${f.at}`, f);
+  for (const m of messages) for (const f of m.role === 'user' && m.data ? [...(m.data.files || []), ...(m.data.images || [])] : []) if (f.at && f.orig) out.set(`${f.folder}/${f.at}`, f);
   return [...out.values()];
 }
 // Kept files no message names any more; only ones older than minAgeMs (a file is kept before its message is sent).
@@ -100,4 +114,4 @@ function sweep(refs, minAgeMs = 60 * 60 * 1000) {
   }
   return removed;
 }
-module.exports = { configure, keep, stamp, into, filesIn, sweep, bin, clean };
+module.exports = { configure, keep, stamp, stampPictures, into, filesIn, sweep, bin, clean };

@@ -43,7 +43,7 @@ function openSetup(tab) {
   $('win-card').hidden = !OAKWIN;   // 2.109: only Oakbloom's own window has a background to choose
   for (const b of $('win-backdrop').children) b.classList.toggle('on', b.dataset.backdrop === (state.settings.windowBackdrop || 'mica'));
   cardShows = {};
-  setupShown(true); const drawn = refreshSetup(); refreshMemory(); refreshVoiceCard(); refreshSpeech(); refreshUpdate(); refreshHome(); refreshFolders(); refreshPictures(); if (!setupInfo) Promise.resolve(drawn).then(() => refreshPictures(), () => {}); refreshConnectors(); refreshLinks(); refreshTools(false).then(() => refreshTools());
+  setupShown(true); const drawn = refreshSetup(); refreshMemory(); refreshVoiceCard(); refreshSpeech(); refreshUpdate(); refreshHome(); refreshFolders(); refreshPictures(); refreshMusic(); if (!setupInfo) Promise.resolve(drawn).then(() => refreshPictures(), () => {}); refreshConnectors(); refreshLinks(); refreshTools(false).then(() => refreshTools());
   return drawn;
 }
 // 2.127: Setup can be left while something downloads (a video model is 30 GB, and the chat was locked out until it was
@@ -1014,6 +1014,51 @@ function tooSmallFor(needs, hw) {
   return less.length ? `Needs ${needs.say} of memory and a graphics card with 12 GB. This computer has ${less.join(' and ')}.` : '';
 }
 const picTime = s => (s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`);
+
+// ---------- music (see core/lib/music.js) ----------
+async function refreshMusic() {
+  const box = $('music-models'), notes = $('music-notes');
+  let s; try { s = await getJson('/api/music'); } catch (e) { box.textContent = ''; notes.textContent = e.message; return; }
+  notes.textContent = ''; box.textContent = '';
+  const note = t => notes.append(el('p', 'small pic-note warn-text', t));
+  if (!s.supported) { note('Making music needs Windows or Linux on an ordinary (x64) computer for now.'); return; }
+  if (s.smartAppControl === 'on') note('Smart App Control is on and blocks the music program, because it is not signed. To make music, ' + SAC_OFF);
+  const hw = setupInfo && setupInfo.hardware, any = s.models.some(m => m.installed), choice = s.models.filter(m => m.installed).length > 1;
+  for (const m of s.models) {
+    const c = el('div', 'pick' + (m.id === 'ace' && !any ? ' rec' : '')), top = el('div', 'pick-top'), r = m.speed && m.speed.ratio;
+    top.append(el('span', 'pick-label', 'Make music'));
+    if (m.installed) top.append(el('span', 'badge ok', choice && m.inUse ? 'In use' : 'Installed')); else if (m.id === 'ace' && !any) top.append(el('span', 'badge', 'Start here'));
+    c.append(top, el('div', 'pick-name', `${m.name} · ${m.maker}`),
+      el('div', 'quiet small', !m.installed ? `${fmtGB(m.toDownload)} download · license ${m.license}` : r ? `On this computer a song of 2 minutes takes about ${picTime(r * 120)}${/^cpu/i.test(m.speed.card) ? ' (on the processor)' : ''}` : 'Ready: ask for a song in a chat'),
+      el('div', 'small', m.does));
+    if (m.terms) {
+      const t = el('div', 'quiet small', m.terms + ' '), a = el('a', '', 'Read the license');
+      a.href = m.licenseUrl; a.target = '_blank'; a.rel = 'noreferrer'; t.append(a); c.append(t);
+    }
+    const short = !m.installed && m.needs ? tooSmallFor(m.needs, hw) : '';
+    if (short) c.append(el('div', 'small warn-text', short));
+    const act = el('div', 'pick-act');
+    if (short) act.hidden = true;
+    else if (!m.installed) act.append(button('Download', m.id === 'ace' ? 'btn-main' : 'btn-quiet', e => runJob('/api/music/install', { id: m.id }, `Downloading ${m.name}`, () => refreshMusic(), e.currentTarget)));
+    else {
+      if (choice && !m.inUse) act.append(button('Use this one', 'btn-main', async e => {
+        const b = e.currentTarget; b.disabled = true; b.textContent = 'Switching…';
+        const r2 = await api('/api/music/use', { method: 'POST', body: JSON.stringify({ id: m.id }) });
+        if (!r2.ok) flashHint((await r2.json().catch(() => ({}))).error || 'Could not switch.');
+        refreshMusic();
+      }));
+      act.append(button('Remove', 'btn-quiet', async e => {
+        const b = e.currentTarget;
+        if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = `Click again to delete ${fmtGB(m.bytes)}`; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'Remove'; }, 4000); return; }
+        b.disabled = true; b.textContent = 'Removing…';
+        const r2 = await api('/api/music/remove', { method: 'POST', body: JSON.stringify({ id: m.id }) });
+        if (!r2.ok) flashHint((await r2.json().catch(() => ({}))).error || 'Could not remove it.');
+        refreshMusic();
+      }));
+    }
+    c.append(act); box.append(c);
+  }
+}
 
 // ---------- 7. natural voice ----------
 async function refreshVoiceCard() {

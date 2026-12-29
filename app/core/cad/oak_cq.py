@@ -177,9 +177,16 @@ class Session:
                 return self.as_built(self.apart(scan, oak_levels.build_sides(scan, step, stl, p.get('frame'), design=self.path(p['design']) if p.get('design') else None)))
             return self.as_built(self.apart(scan, oak_skin.build(scan, step, stl, p.get('frame'), p.get('cell'), design=self.path(p['design']) if p.get('design') else None)))
         if cmd == 'parameters.add':
+            ch = p.get('changes', p.get('parameters'))
+            if p.get('name') is None and isinstance(ch, dict) and ch:      # 2.204: several at once, in the shape of parameters.change
+                old, n = dict(self.params), len(self.steps)
+                try:
+                    return {'added': [self.run(cmd, {'name': k, 'expression': v}, record) for k, v in ch.items()]}
+                except CadError:
+                    self.params = old; del self.steps[n:]; raise
             name = p.get('name')
             if not isinstance(name, str) or not NAME.match(name) or name in self.params or name in MATH:
-                raise CadError(f'a new name of letters, digits and _ is needed (not {name!r})')
+                raise CadError(f'a new name of letters, digits and _ is needed (not {name!r}): {{name: "width", expression: "12 mm"}}')
             expr = strip_units(p.get('expression', p.get('value', '')))
             old = dict(self.params); self.params[name] = expr
             try:

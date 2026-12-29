@@ -74,6 +74,10 @@ const BOX = 'make a box in SolidCraft, 10x10x50mm with two holes that intesrsect
   c = await chat(await p.early(about(HELP))); assert(c.asked === 0 && /To install Solidcraft|To install SolidCraft/.test(c.last) && c.tool.data.install.turnOn);
   c = await chat({ ok: true, sources: [], summary: 's', text: 't', install: { name: 'FreeCAD', only: true, keys: [], command: 'x' } }); assert(/The button on the card installs it\.$/.test(c.last), c.last);
 
+  // ---- 2.204: after a no to CadQuery the model reads what is possible without it, only there and the same each time
+  const said = (answer, id) => agent.toModelMessages([{ role: 'user', content: 'a box' }, { role: 'assistant', content: '', data: { toolCalls: [{ id: 'c', name: 'suggest_tool' }] } }, { role: 'tool', content: 'card', data: { toolCallId: 'c', name: 'suggest_tool', suggest: { id } } }, { role: 'assistant', content: 'The card…' }, { role: 'user', content: answer }]).pop().content;
+  assert(/^Go on without it\. \[Oakbloom: no CAD program .* no STEP file/.test(said('Go on without it.', 'cadquery'))); assert.strictEqual(said('Go on without it.', 'other'), 'Go on without it.'); assert.strictEqual(said('Why?', 'cadquery'), 'Why?');
+
   // ---- the system's name
   const f = path.join(T, 'os'); fs.writeFileSync(f, 'NAME="Fedora Linux"\nVERSION="45 (Workstation Edition)"\nID=fedora\nVERSION_ID=45\n');
   if (platform.LINUX) { assert.strictEqual(platform.systemName(f), 'Fedora Linux 45'); assert.strictEqual(platform.systemName(f + 'x'), 'Linux'); }

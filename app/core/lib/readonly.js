@@ -39,6 +39,7 @@ function split(text) {
     if (c === '\\') { if (i + 1 >= s.length) return null; add(s[i + 1]); w.quoted = true; i += 2; continue; }
     if (c === '$' && /^\$HOME(?![A-Za-z0-9_])/.test(s.slice(i)) && w === null) { add(os.homedir()); i += 5; continue; }
     const sum = sumAt(s, i); if (sum) { add('0', true); i += sum; continue; }
+    if (w === null && /^\{\}(?=\s|$)/.test(s.slice(i))) { add('{}'); i += 2; continue; }      // the file found, for find; a plain word to bash
     if (/[$`(){}<!]/.test(c)) return null;
     if (c === '#' && w === null) { while (i < s.length && s[i] !== '\n') i++; continue; }
     if (c === '>' || ((c === '1' || c === '2') && s[i + 1] === '>' && w === null)) {
@@ -95,6 +96,29 @@ const reads = (skip = 0, opts = null) => (a, cwd) => {
     return !SECRET.test(t) && !/\/\.[^/]*[*?[]|\.\./.test(t) && ['/etc', '/usr', '/var/log', '/sys', '/boot'].some(d => under(fixed, d)) && path.posix.normalize(fixed) === fixed;
   });
 };
+// "find … -exec md5sum {} +": the checksums of the files found say nothing of what is in them.
+const sums = a => { const t = a.map(w => w.t), i = t.indexOf('-exec'), e = i < 0 ? -1 : t.findIndex((x, n) => n > i && (x === '+' || x === ';')); return e > 0 && !a[i + 1].glob && /^(md5sum|sha1sum|sha256sum|b2sum)$/.test(t[i + 1]) && t.slice(i + 2, e).join() === '{}' ? [...a.slice(0, i), ...a.slice(e + 1)] : a; };
+// 2.204: "file ~/photos/*" says what kind of files they are: every file that the pattern means now must be one that may be read.
+const kinds = (a, cwd) => a.filter(w => !flag(w)).every(w => {
+  if (!w.glob) return mayRead(w.t, cwd);
+  const dir = path.posix.dirname(w.t), base = path.posix.basename(w.t); if (/[*?[\]]/.test(dir) || /[[\]]/.test(base) || base[0] === '.' || w.t.endsWith('/')) return false;
+  const re = new RegExp(`^${base.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 's'), at = path.resolve(cwd, dir);
+  try { const l = fs.readdirSync(at).filter(n => n[0] !== '.' && re.test(n)); return l.length > 0 && l.length <= 1000 && l.every(n => mayRead(path.join(at, n), cwd)); } catch { return false; }
+});
+// Is a Python package there, and which version? Only well-known ones, only their version is printed, and nothing in the folder may stand in
+// for one (Python looks there first). Seen with Qwen 4: 3 to 4 questions before a chart or a PDF was made.
+const PACKAGES = new Set('PIL openpyxl docx pptx numpy pandas matplotlib reportlab pypdf PyPDF2 pdfplumber fitz pymupdf img2pdf fpdf cv2 scipy sklearn seaborn xlsxwriter xlrd odf lxml bs4 requests yaml trimesh cadquery sys'.split(' '));
+const shadowed = (mods, at) => { try { const there = fs.readdirSync(at); return mods.some(m => there.some(n => n === m || n.startsWith(`${m}.`))); } catch { return true; } };
+const python = (a, at) => {
+  const t = a.map(w => w.t); if (!a.length || a.some(w => w.glob)) return false;
+  if (t[0] === '-m' && t[1] === 'pip') return !shadowed(['pip'], at) && pip(a.slice(2));
+  if (t[0] !== '-c' || t.length !== 2) return false;
+  const m = /^\s*import ([\w, ]+?)\s*(?:;\s*(.*?)\s*;?\s*)?$/.exec(t[1]); if (!m) return false;
+  const mods = m[1].split(',').map(x => x.trim()); if (!mods.every(x => PACKAGES.has(x)) || shadowed(mods, at)) return false;
+  const item = `(?:(?:${mods.join('|')})\\.(?:__version__|VERSION|version)|'[^'\\\\]*'|"[^"\\\\]*")`;
+  return !m[2] || new RegExp(`^print\\(${item}(?:\\s*,\\s*${item})*\\)(?:\\s*;\\s*print\\(${item}(?:\\s*,\\s*${item})*\\))*$`).test(m[2]);
+};
+const pip = a => { const t = a.map(w => w.t); return (t[0] === 'list' && t.slice(1).every(x => /^(--user|--outdated|--not-required|--format=\w+|--disable-pip-version-check)$/.test(x))) || (t[0] === 'show' && t.length > 1 && t.slice(1).every(x => /^[A-Za-z0-9][\w.-]*$/.test(x))) || (t.length === 1 && t[0] === '--version'); };
 // -f, --file, --include-from and the like would read a file that is not among the plain words.
 const grep = (a, cwd) => {
   if (!only(/^(-[EFGPivwxycLlmoqsbHhnTZzaIUrRABCu0-9]+|-[EFGPivwxycLloqsbHhnTZzaIUrRu]*e.*|--(extended-regexp|fixed-strings|basic-regexp|perl-regexp|ignore-case|no-ignore-case|invert-match|word-regexp|line-regexp|count|colou?r|files-without-match|files-with-matches|max-count|only-matching|quiet|silent|no-messages|byte-offset|with-filename|no-filename|line-number|initial-tab|null|null-data|text|binary-files|recursive|dereference-recursive|directories|include|exclude|exclude-dir|context|after-context|before-context|regexp)(=.*)?)$/)(a)) return false;
@@ -114,12 +138,15 @@ const OK = {
   whoami: () => true, id: () => true, groups: () => true, basename: () => true, dirname: () => true, which: () => true, whereis: () => true, realpath: () => true, readlink: () => true,
   ls: () => true, stat: () => true, df: () => true, du: without(/^--f/), tree: only(/^(-[adfilpsughDFCnLrtUvxJXPIAS]+|--(noreport|dirsfirst|filesfirst|filelimit|du|prune|sort|matchdirs|ignore-case|inodes|device|timefmt)(=.*)?)$/), lsmod: none, lscpu: () => true, lsmem: () => true, lsblk: () => true, findmnt: () => true,
   lspci: only(/^(-[vknmtxbDP]+|-[vknmtxbDP]*[sd].*)$/), lsusb: () => true, modinfo: () => true, ps: a => !a.some(w => /e/.test(w.t) && !flag(w) && /^[a-z]+$/.test(w.t)), sensors: only(/^(-[fuAj]+|--(fahrenheit|no-adapter))$/), lshw: only(/^-(short|businfo|html|json|xml|numeric|quiet|sanitize|class|C|c|disable|enable|notime)$/), getenforce: none, sestatus: () => true, getent: first('hosts', 'passwd', 'group', 'services'),
-  file: both(only(/^(-[bihLkNnrp0]+|--(brief|mime|mime-type|mime-encoding|dereference|no-dereference|keep-going|raw))$/), reads()), wc: both(only(/^(-[clmwL]+|--(bytes|chars|lines|words|max-line-length|total=\w+))$/), reads()), cat: reads(), tac: reads(), nl: reads(), md5sum: reads(), sha256sum: reads(), head, tail: head, grep, egrep: grep, fgrep: grep, zcat: reads(),
+  python3: (a, at) => ofSystem('python3') && python(a, at), pip: a => ofSystem('pip') && pip(a), pip3: a => ofSystem('pip3') && pip(a),
+  file: both(only(/^(-[bihLkNnrp0]+|--(brief|mime|mime-type|mime-encoding|dereference|no-dereference|keep-going|raw))$/), kinds), wc: both(only(/^(-[clmwL]+|--(bytes|chars|lines|words|max-line-length|total=\w+))$/), reads()), cat: reads(), tac: reads(), nl: reads(), ...Object.fromEntries(['md5sum', 'sha1sum', 'sha256sum', 'b2sum'].map(n => [n, both(only(/^(-[bt]|--(binary|text|tag))$/), kinds)])), head, tail: head, grep, egrep: grep, fgrep: grep, zcat: reads(),
   cmp: both(only(/^(-[bls]+|--(print-bytes|verbose|silent|quiet))$/), reads()), diff: both(only(/^(-[ubwBiqsy]+|--(brief|unified|side-by-side|colou?r|report-identical-files))$/), reads()),
-  cut: a => words(a).every(t => t.length <= 1 || /^[\d,-]+$/.test(t)), tr: () => true, column: a => a.every(flag), sort: a => a.every(w => /^(-[bdfghinrsuVk0-9,.]+|\d+(,\d+)?)$/.test(w.t)), uniq: a => a.every(flag), rev: none,
+  // 2.204: also of a file ("cut -d, -f1 sales.csv | sort | uniq -c" was asked about); uniq's second file is one it writes
+  cut: (a, cwd) => reads()(a.filter(w => flag(w) || !(w.t.length <= 1 || /^[\d,-]+$/.test(w.t))), cwd), tr: () => true, column: (a, cwd) => reads()(a.filter(w => w.t.length !== 1), cwd),
+  sort: both(only(/^-[bdfghinrsuVzt:;,|.kM0-9]+$/), (a, cwd) => reads()(a.filter(w => w.t.length > 1 && !/^\d+(,\d+)?$/.test(w.t)), cwd)), uniq: both(only(/^-[cdDiuzfsw0-9]+$/), (a, cwd) => words(a).filter(t => !/^\d+$/.test(t)).length <= 1 && reads()(a.filter(w => !/^\d+$/.test(w.t)), cwd)), rev: reads(),
   sed: (a, cwd) => a.length >= 2 && a[0].t === '-n' && /^\d+(,(\d+|\$))?p$/.test(a[1].t) && reads()(a.slice(2), cwd),
   date: a => a.every((w, i) => w.t.startsWith('+') || /^(-u|--utc|-R|-I\w*|--iso-8601.*|-d.*|--date(=.*)?)$/.test(w.t) || (i > 0 && !flag(w) && /^(-d|--date)$/.test(a[i - 1].t))),
-  find: without(/^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls|files0-from)$/),
+  find: a => without(/^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls|files0-from)$/)(sums(a)),
   ss: only(/^(-[HOnraloempiSstudwx046zZTb]+|--(numeric|resolve|all|listening|options|extended|memory|processes|info|summary|tcp|udp|raw|unix|ipv4|ipv6|no-header|oneline))$/), vainfo: () => true, vulkaninfo: only(/^--summary$/), glxinfo: only(/^-B$/), clinfo: only(/^-l$/),
   'nvidia-smi': a => a.every(w => /^(-L|-q|--query-[a-z-]+=.*|--format=.*)$/.test(w.t)),
   journalctl: both(without(REMOTE), only(/^(-[beknprxuaq0-9]+|--(no-pager|user|system|dmesg|boot|since|until|unit|priority|lines|reverse|output|list-boots|grep|catalog|no-hostname|all|quiet|disk-usage|user-unit)(=.*)?|-o|-g|-S|-U|-t)$/)),
@@ -211,7 +238,7 @@ function looksOnce([name, ...args], at) {
 }
 // Does this command only look? cwd: the folder it runs in.
 function onlyLooks(command, cwd = os.homedir()) {
-  const cmds = split(command);
+  const cmds = split(String(command).replace(/\$\?/g, '0'));      // "$?" is a number, the exit code
   if (!cmds || !cmds.length) return false;
   let at = cwd;
   return cmds.every(c => (at = looksOnce(c, at)) !== null);

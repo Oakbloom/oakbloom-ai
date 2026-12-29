@@ -22,7 +22,8 @@ const engine = http.createServer((q, r) => {
   // days between two dates over the start of summer time
   if (process.platform === 'linux') {
     process.env.TZ = 'Europe/Stockholm'; const pc = require('../app/core/lib/computer').make({ dataDir: path.join(dir, 'pc') }).forChat('c', {});
-    for (const [c, want] of [['echo $(( ($(date -d 2027-06-01 +%s) - $(date -d 2026-12-28 +%s)) / 86400 ))', 155], ['a=$(date -d "2027-06-01" +%s); b=$(date -d "2026-12-28" "+%s"); echo $(( (a - b) / 86400 ))', 155]]) {
+    const d = new Date(), left = Math.round((Date.UTC(d.getFullYear() + 1, 5, 1) - Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);   // from today, at any time of the day
+    for (const [c, want] of [[`echo $(( ($(date -d ${d.getFullYear() + 1}-06-01 +%s) - $(date +%s)) / 86400 ))`, left], ['echo $(( ($(date -d 2027-06-01 +%s) - $(date -d 2026-12-28 +%s)) / 86400 ))', 155], ['a=$(date -d "2027-06-01" +%s); b=$(date -d "2026-12-28" "+%s"); echo $(( (a - b) / 86400 ))', 155]]) {
       const a = { command: c }, q = await pc.question('run_command', a); if (q) pc.allow('run_command', a, q); const r = await pc.execute('run_command', a); assert(r.output.trim() === String(want), `${c}: ${r.text}`); }
     delete process.env.TZ;
   }

@@ -1,0 +1,173 @@
+# Builds the program behind "make a song" (ACE-Step 1.5): acestep.cpp, MIT, at one pinned commit. Its makers publish no builds of their
+# own, so Oakbloom's come from here, where everyone can read how they were made.
+#   A branch that changes this file: builds both packs and puts them in a draft release, music-program-<commit>, which only the
+#   repository's own people see. The SHA-256 and size of each go into app/core/lib/music.js.
+#   While a release already holds the two packs that music.js names, nothing is built: a branch that gets this file by a merge must not
+#   replace them. For a new build of the same commit, delete the draft first.
+#   main: publishes that draft as a pre-release, if its packs have the SHA-256 that music.js names. Setup downloads from it.
+name: Music program
+
+on:
+  push:
+    paths: ['.github/workflows/music-program.yml']
+
+env:
+  COMMIT: dea01b490beb0a58dfd6d4b8d37bfb8392236176
+  NAME: acestep-dea01b4
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # a draft release is not shown to less
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look for the packs that music.js names
+        id: look
+        shell: bash
+        run: |
+          tag="music-program-${COMMIT:0:7}"
+          sums=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .assets[] | .digest | ltrimstr(\"sha256:\")")
+          named=0
+          for sum in $sums; do if grep -q "$sum" app/core/lib/music.js; then named=$((named + 1)); fi; done
+          if [ "$named" = 2 ]; then echo "$tag holds both packs: kept, nothing to build."; build=no; else echo "$named of 2 packs found: building."; build=yes; fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: look
+    if: needs.look.outputs.build == 'yes'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Get the source
+        run: |
+          git clone -q https://github.com/ServeurpersoCom/acestep.cpp src && cd src
+          git checkout -q "$COMMIT" && git submodule update -q --init
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libvulkan-dev glslc spirv-headers
+          cmake -S src -B src/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON \
+            -DGGML_CPU_ALL_VARIANTS=ON -DGGML_VULKAN=ON -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN'
+          cmake --build src/build -j "$(nproc)"
+      - name: Pack
+        run: |
+          mkdir pack
+          cp src/build/ace-lm src/build/ace-synth pack/
+          find src/build -name 'libggml*.so*' -exec cp -P {} pack/ \;
+          strip --strip-unneeded pack/ace-* pack/*.so*
+          cp src/LICENSE pack/LICENSE; cp src/ggml/LICENSE pack/LICENSE-ggml
+          (./pack/ace-lm 2>&1 || true) | grep Usage
+          tar -czf "$NAME-linux-x64.tar.gz" -C pack .
+          sha256sum "$NAME-linux-x64.tar.gz"; stat -c %s "$NAME-linux-x64.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-program-linux
+          path: acestep-*.tar.gz
+          retention-days: 5
+
+  windows:
+    needs: look
+    if: needs.look.outputs.build == 'yes'
+    runs-on: windows-2022
+    env:
+      VULKAN: 1.4.313.2
+    steps:
+      - name: Get the source
+        shell: bash
+        run: |
+          git clone -q https://github.com/ServeurpersoCom/acestep.cpp src && cd src
+          git checkout -q "$COMMIT" && git submodule update -q --init
+      - name: Get the Vulkan SDK
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o "$env:RUNNER_TEMP\sdk.exe" "https://sdk.lunarg.com/sdk/download/$env:VULKAN/windows/vulkansdk-windows-X64-$env:VULKAN.exe"
+          & "$env:RUNNER_TEMP\sdk.exe" --accept-licenses --default-answer --confirm-command install | Out-Null
+          "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN" >> $env:GITHUB_ENV
+          "C:\VulkanSDK\$env:VULKAN\bin" >> $env:GITHUB_PATH
+      # Without OpenMP, whose library is not on every computer. Microsoft's C++ libraries go beside the programs, as its licence allows.
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake -S src -B src/build -G "Visual Studio 17 2022" -A x64 -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_VULKAN=ON -DGGML_OPENMP=OFF
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build src/build --config Release -j $env:NUMBER_OF_PROCESSORS
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          mkdir pack | Out-Null
+          foreach ($n in 'ace-lm.exe', 'ace-synth.exe') { Copy-Item (Get-ChildItem src\build -Recurse -Filter $n | Select-Object -First 1).FullName pack }
+          Get-ChildItem src\build -Recurse -Filter 'ggml*.dll' | Copy-Item -Destination pack -Force
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory | Select-Object -Last 1
+          foreach ($n in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item (Join-Path $crt.FullName $n) pack }
+          Copy-Item src\LICENSE pack\LICENSE; Copy-Item src\ggml\LICENSE pack\LICENSE-ggml
+          Get-ChildItem pack | Format-Table Name, Length
+          $said = cmd /c "pack\ace-lm.exe 2>&1"
+          if (-not ($said -match 'Usage')) { $said; throw 'ace-lm.exe does not start.' }
+          Compress-Archive pack\* "$env:NAME-win-x64.zip"
+          (Get-FileHash "$env:NAME-win-x64.zip" -Algorithm SHA256).Hash.ToLower(); (Get-Item "$env:NAME-win-x64.zip").Length
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-program-windows
+          path: acestep-*.zip
+          retention-days: 5
+
+  draft:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packs
+          merge-multiple: true
+      - name: Put the packs in a draft release
+        run: |
+          tag="music-program-${COMMIT:0:7}"
+          old=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | \"\(.id) \(.draft)\"")
+          if echo "$old" | grep -q false; then echo "::error::$tag is already published. A new build needs a new name."; exit 1; fi
+          for id in $(echo "$old" | cut -d' ' -f1); do gh api -X DELETE "repos/$GH_REPO/releases/$id"; done
+          (cd packs && sha256sum * && stat -c '%n %s' *)
+          gh release create "$tag" packs/* --draft --prerelease --latest=false --title "Music program (acestep.cpp ${COMMIT:0:7})" \
+            --notes "The program Oakbloom makes songs with, built from https://github.com/ServeurpersoCom/acestep.cpp/tree/$COMMIT (MIT) by the workflow Music program. Setup downloads it by itself: there is nothing to install here."
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the draft that music.js names
+        run: |
+          tag="music-program-${COMMIT:0:7}"
+          read -r id draft <<< "$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | \"\(.id) \(.draft)\"" | head -n 1)"
+          if [ "$draft" = false ]; then echo "$tag is already published."; exit 0; fi
+          if [ -z "$id" ]; then echo "::error::There is no draft $tag."; exit 1; fi
+          mkdir out
+          gh api "repos/$GH_REPO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r asset name; do
+            gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$asset" > "out/$name"
+          done
+          [ "$(ls out | wc -l)" = 2 ] || { echo "::error::The draft does not hold two packs."; exit 1; }
+          for f in out/*; do
+            grep -q "$(sha256sum "$f" | cut -d' ' -f1)" app/core/lib/music.js || { echo "::error::$f is not the pack that app/core/lib/music.js names."; exit 1; }
+          done
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F prerelease=true -f target_commitish="$GITHUB_SHA" -f make_latest=false --jq .html_url

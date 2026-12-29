@@ -104,6 +104,7 @@ async function chat(computer, script, o = {}) {
   assert.deepStrictEqual(r.steps.map(s => s.data.name), ['write_file', 'look_at_page', 'write_file', 'look_at_page']); assert(r.sent[1].tools.includes('look_at_page'));
   assert(/does not start yet\. line 4/.test(r.steps[0].content) && /already been declared/.test(r.steps[1].content) && /shows nothing/.test(r.steps[1].content), r.steps[1].content); assert(/errors.*: none/i.test(r.steps[3].content) && !/shows nothing/.test(r.steps[3].content), r.steps[3].content); assert.strictEqual(r.last, 'Now it works.');
   // it never mends it: Oakbloom says so itself
+  fs.rmSync(path.join(process.env.HOME || os.homedir(), 'game', 'index.html'), { force: true });
   r = await chat(forChat('j'), [['write_file', { path: '~/game/index.html', content: bad, why: 'x' }], 'Complete!', 'Complete!']); assert(/^Complete!\n\n\*\*Oakbloom opened index\.html and found this:\*\*\n- .*already been declared/.test(r.last), r.last);
 
   // ---- the fence: a private file in the page, other programs' ports, the home network; the chat's own server is let in

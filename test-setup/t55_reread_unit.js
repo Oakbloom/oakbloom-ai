@@ -61,6 +61,36 @@ const serve = handler => new Promise(res => { const s = http.createServer(handle
   }
   assert.deepStrictEqual(order, ['request 1', 'settle', 'request 2'], 'retry after settle: ' + order.join(', '));
 
+  // 2b. 2.204: the same inside a step: the engine sends each piece of it, the loop is stopped long before the memory is full, and the step is
+  // asked for again with the tools still there. A long table that does not repeat is let through.
+  {
+    const line = i => `ws.cell(row=${i}, column=2).value = 'a line of a longer program, ${'number '.repeat(8)}'\\n`, reqs = [], ran = []; let sent = 0;
+    const s3 = await serve((req, res) => { if (/slots/.test(req.url)) { res.setHeader('Content-Type', 'application/json'); return res.end('[{"id":0,"is_processing":false}]'); }
+      let b = ''; req.on('data', d => { b += d; }); req.on('end', async () => {
+        reqs.push(JSON.parse(b)); const n = reqs.length; res.setHeader('Content-Type', 'text/event-stream'); let open = true; res.on('close', () => { open = false; });
+        const ev = (delta, finish_reason = null) => res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`), args = t => ev({ tool_calls: [{ index: 0, function: { arguments: t } }] });
+        if (n === 3) { ev({ content: 'It is done.' }, 'stop'); return res.end('data: [DONE]\n\n'); }
+        ev({ tool_calls: [{ index: 0, id: 'c' + n, type: 'function', function: { name: 'run_it', arguments: '{"code":"' } }] });
+        for (let i = 0; open && i < (n === 1 ? 4000 : 150); i++) { args(line(n === 1 ? i % 6 : i)); if (n === 1) sent++; if (i % 20 === 0) await new Promise(r => setTimeout(r, 1)); }
+        if (open) { args('"}'); ev({}, 'tool_calls'); res.end('data: [DONE]\n\n'); } }); });
+    const stored = [{ id: 1, role: 'user', content: 'Work out the hours.', data: {} }]; let id = 1;
+    const store = { messages: () => stored, addMessage: (c, role, content, data) => { stored.push({ id: ++id, role, content, data: data || {} }); return id; }, getChat: () => null };
+    const tools = { definitions: () => [{ type: 'function', function: { name: 'run_it', description: 'x', parameters: { type: 'object', properties: { code: { type: 'string' } } } } }], label: n => n, execute: async (n, a) => { ran.push(a.code.length); return { ok: true, text: 'fine', summary: 'ok' }; } };
+    await agent.run({ llama: makeClient(`http://127.0.0.1:${s3.address().port}`), store, tools, connectors: null, chatId: 'step', model: 'm', signal: new AbortController().signal, emit: () => {}, dataUrl: null }); s3.close(); s3.closeAllConnections();
+    assert(sent < 400, `stopped early (${sent} lines sent)`); assert.strictEqual(ran.length, 1, 'the good step ran, the repeating one did not'); assert(ran[0] > 12000);
+    assert(/run_it\) repeated the same text/.test(reqs[1].messages.pop().content) && reqs[1].tools.length, 'asked for the step again, with tools'); assert(!/repeated the same text/.test(JSON.stringify(reqs[2].messages))); assert(/It is done/.test(stored.pop().content));
+  }
+
+  // 2c. 2.204: the same refusal a third time, whatever numbers it was tried with, says so; two, or different ones, do not.
+  for (const [text, want] of [[() => 'Error: a cut cannot be added to this part here', [false, false, true, true]], [i => `Error: ${['no such edge', 'no plane', 'bad size', 'no sketch'][i]}`, [false, false, false, false]]]) {
+    const stored = [{ id: 1, role: 'user', content: 'Cut a slot in it.', data: {} }]; let id = 1, n = 0, ran = 0;
+    const store = { messages: () => stored, addMessage: (c, role, content, data) => { stored.push({ id: ++id, role, content, data: data || {} }); return id; }, getChat: () => null };
+    const tools = { definitions: () => [{ type: 'function', function: { name: 'cut_it', description: 'x', parameters: { type: 'object', properties: { depth: { type: 'number' } } } } }], label: x => x, execute: async () => ({ ok: false, text: text(ran++), summary: 'refused' }) };
+    const llama = { streamChat: async ({ onEvent }) => { n++; const base = { thinking: '', stats: {}, requestChars: 1, promptTokens: 1 }; if (n <= 4) return { ...base, content: '', toolCalls: [{ id: 'k' + n, name: 'cut_it', arguments: `{"depth":${n}}` }], finishReason: 'tool_calls' }; onEvent({ type: 'text', text: 'It cannot be cut.' }); return { ...base, content: 'It cannot be cut.', toolCalls: [], finishReason: 'stop' }; } };
+    await agent.run({ llama, store, tools, connectors: null, chatId: 'cut', model: 'm', signal: new AbortController().signal, emit: () => {}, dataUrl: null });
+    assert.deepStrictEqual(stored.filter(r => r.role === 'tool').map(r => /the same answer for the [34]/.test(r.content)), want);
+  }
+
   // 3. Characters per token are learned only from requests without pictures.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't55-'));
   ctx.configure(dir);

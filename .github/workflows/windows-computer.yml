@@ -27,6 +27,7 @@ jobs:
       - run: node test-setup/t182_programs_unit.js
         env:
           REAL: 1
+      - run: node test-setup/t204_wayback_unit.js
       - run: node test-setup/t176_computer_windows_test.js
         env:
           OAK_ADMIN_TEST: 1

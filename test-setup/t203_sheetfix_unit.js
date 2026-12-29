@@ -31,3 +31,13 @@ assert.strictEqual(T('a.csv', 'who,said\n' + 'Ada,It was a long day and I would 
 const wb = `## Sheet: One\n${day(60).trim()}\n\n## Sheet: Two\na,b\n1,2 [=A1]\n\n(Cells with formulas show the last calculated value followed by [=FORMULA].)`, w = T('b.xlsx', wb);
 assert(/^## Sheet: One\ndate[\s\S]* 48 more rows[\s\S]*2026-01-60,North,90\n\n## Sheet: Two\na,b\n1,2 \[=A1\]\n\n\(Cells with/.test(w), w); assert.strictEqual(T('b.xlsx', '[doc:0123456789ab] ' + wb), null);
 console.log('T203 SHEETS AND LONG TABLES PASSED');
+// 2.204: the same for a workbook that a command on this computer saved; one that was there already is left alone
+if (process.platform === 'linux') (async () => {
+  const fs = require('node:fs'), path = require('node:path'), T = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 't204-')), at = n => path.join(T, n);
+  fs.writeFileSync(at('new.bin'), book(made)); fs.writeFileSync(at('before.xlsx'), book(made)); fs.utimesSync(at('before.xlsx'), 1e9, 1e9);
+  const pc = L('computer').make({ dataDir: at('data') }).forChat('c', { said: 'add the pay' }), a = { command: `cd ${T} && cp new.bin pay.xlsx` };
+  pc.allow('run_command', a, await pc.question('run_command', a)); const r = await pc.execute('run_command', a);
+  assert(r.ok && /\[pay\.xlsx: The formulas give .*D2 = 6720/.test(r.text), r.text); assert(xml(fs.readFileSync(at('pay.xlsx'))).includes('<f>B2*168</f><v>6720</v>'));
+  assert(xml(fs.readFileSync(at('before.xlsx'))).includes('<f>B2*168</f><v></v>')); fs.rmSync(T, { recursive: true, force: true }); console.log('T204 WORKBOOKS OF A COMMAND PASSED');
+  process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });

@@ -45,6 +45,7 @@ const suggest = { DEFS: tb.suggestDefs(tb.CATALOG.filter(t => !t.helper)) };
 const pics = { definitions: () => pictures.DEFS };
 const vids = { definitions: () => [...pictures.DEFS, pictures.DEF_VIDEO] };
 const talks = { definitions: () => [...pictures.DEFS, pictures.DEF_VIDEO, L('speech.js').DEF] };
+const songs = { definitions: () => [L('music.js').DEF] };
 const base = { web: true, memory, files: lightws, past: { DEFS: past.DEFS }, suggest };
 const light = { ...base, files: null, workspace: lightws };
 const cad = { ...light, past: null, parts };
@@ -71,6 +72,8 @@ const KINDS = [
   ['Light workspace + picture and video', { ...light, pictures: vids }, {}, 0],
   // 2.120: and only where Chatterbox was downloaded.
   ['Light workspace + pictures, video, speech', { ...light, pictures: talks }, {}, 0],
+  // Only in a chat about making music, and only where ACE-Step was downloaded.
+  ['Light workspace + music', { ...light, pictures: songs }, {}, 0],
   // 2.174: a chat that works on the computer itself (Linux; no other chat pays for it).
   ['This computer', { web: true, memory, past: { DEFS: past.DEFS }, workspace: L('computer.js').make({ dataDir: require('os').tmpdir() }).forChat('x', { base: '/home/user/Documents/Oakbloom/Workspace' }) }, {}, 0],
   ['Research',                          light, { research: true }, 0],

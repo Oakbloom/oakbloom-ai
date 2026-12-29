@@ -71,6 +71,23 @@ put('menu', 'org.kde.krita.desktop', desk('Krita', '/usr/bin/flatpak run --branc
   assert.strictEqual(c.ran.length, 10); assert(/same error came back 5 times/.test(c.last), c.last);
   // an error that is mended in between does not count towards it
   c = await chat('go', (n, a, i) => (n === 'run_command' && i % 6 === 2 ? bad('SyntaxError: x') : {}), n => (n > 36 ? 'Done.' : n % 2 ? write('a.py', n) : cmd('python3 a.py'))); assert.strictEqual(c.last, 'Done.');
+  // 2.204: a look that is done a third time is held back, whatever reason it gives and however long it took; three such in all end the work
+  const look = (command, n) => ['run_command', { command, why: `reason ${n}` }], took = n => ({ text: `Exit code: 0 (0.${n} s)\nOutput:\na.txt` });
+  c = await chat('go', (n, a, i) => took(i), n => (n > 3 ? 'Here it is.' : look('ls -la', n))); assert.strictEqual(c.ran.length, 2); assert.strictEqual(c.last, 'Here it is.'); assert(c.stored.some(m => /^Not run again/.test(m.content)));
+  c = await chat('go', (n, a, i) => took(i), n => look(n % 2 ? 'ls -la' : 'find . -name x', n)); assert.strictEqual(c.ran.length, 4, String(c.ran.length)); assert(/the same step was asked for again and again/.test(c.last), c.last);
+  // not when something was changed in between, the answer differs, or the command may be waiting for something
+  c = await chat('go', (n, a, i) => took(1), n => (n > 9 ? 'Done.' : n % 2 ? look('ls -la', n) : write(`f${n}.txt`, n))); assert.strictEqual(c.ran.length, 9); assert.strictEqual(c.last, 'Done.');
+  c = await chat('go', (n, a, i) => ({ text: `Exit code: 0 (0.1 s)\nOutput:\n${i} files` }), n => (n > 5 ? 'Done.' : look('ls -la', n))); assert.strictEqual(c.ran.length, 5);
+  c = await chat('go', () => took(1), n => (n > 5 ? 'Done.' : look('sleep 5; ls -la', n))); assert.strictEqual(c.ran.length, 5);
+  // pieces of the step in a file's text and name are gone before Oakbloom's own tools get it (they were only looked for in a program's tools)
+  const page = '<!doctype html>\n<p>Hi</p>\n</html>\n';
+  c = await chat('go', () => ({}), n => (n > 2 ? 'Done.' : n === 1 ? ['write_file', { path: '~/x/snake.html",why:', content: page + '```,path: "~/x/snake.html",why: "The game"' }] : ['write_file', { path: 'b.html', content: page }]));
+  assert.strictEqual(c.ran[0][1].path, '~/x/snake.html'); assert.strictEqual(c.ran[0][1].content, page); assert.deepStrictEqual(c.ran[1][1], { path: 'b.html', content: page });
+  // a calendar file is mended on its way to the disk, and the model is told
+  c = await chat('go', () => ({}), n => (n > 1 ? 'Done.' : ['write_file', { path: 'a.ics', content: 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nDTSTAMP:1\nBEGIN:VALARM\nTRIGGER:-PT1D\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR\n' }]));
+  assert.match(c.ran[0][1].content, /TRIGGER:-P1D\n/); assert(c.stored.some(m => /Oakbloom put right in the calendar file: /.test(m.content)));
+  // a build that is run again, with another answer, is a change too
+  c = await chat('go', (n, a, i) => (/python/.test(a.command) ? { text: `built ${i}` } : took(1)), n => (n > 9 ? 'Done.' : n % 2 ? look('ls -la', n) : cmd('python3 build.py'))); assert.strictEqual(c.ran.length, 9); assert.strictEqual(c.last, 'Done.');
   // searching the web is as before
   const h = headway.make(); for (let i = 1; i <= 14; i++) h.round(i, [{ name: 'web_search', args: {}, ok: true, text: String(i) }]); assert.strictEqual(h.more(14, 14), 0);
   fs.rmSync(T, { recursive: true, force: true });

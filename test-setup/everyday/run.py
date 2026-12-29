@@ -3,7 +3,7 @@
 # with the oakbloom command in a real terminal. Every answer, step and question is written to a report that a person reads.
 # ONLY on a throw-away computer: it empties the home folder between jobs. See README.md.
 #   python3 run.py --engine http://127.0.0.1:9940 --out /out [--only snake,space] [--where terminal] [--model ID]
-import argparse, base64, codecs, json, os, pty, re, select, shutil, signal, subprocess, sys, threading, time, urllib.error, urllib.request
+import argparse, base64, codecs, glob, json, os, pty, re, select, shutil, signal, subprocess, sys, threading, time, urllib.error, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE); import jobs as J
 if not (os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")): sys.exit("Only in a container (build.sh, start.sh): the home folder is emptied between jobs.")
@@ -46,7 +46,7 @@ ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*\x07|.)")
 class Term:
     """The oakbloom command in a real terminal."""
     def __init__(s, ctx):
-        s.c = ctx; s.new = ""; s.dec = codecs.getincrementaldecoder("utf8")("replace"); s.pid, s.fd = pty.fork()
+        s.c = ctx; s.new = ""; s.ready = False; s.dec = codecs.getincrementaldecoder("utf8")("replace"); s.pid, s.fd = pty.fork()
         if not s.pid: os.chdir(HOME); os.execvpe(NODE, [NODE, REPO + "/app/core/terminal.js"], env)
         __import__("fcntl").ioctl(s.fd, __import__("termios").TIOCSWINSZ, __import__("struct").pack("HHHH", 40, 100, 0, 0))
     def until(s, end):
@@ -62,9 +62,10 @@ class Term:
             if re.search(r"\x1b\[1m\x1b\[[\d;]+m>\x1b\[0m\x1b\[0m [^\n]*$", s.new) and not select.select([s.fd], [], [], .3)[0]: seen += ANSI.sub("", s.new); s.new = ""; return seen, ""
         return seen, "time"
     def say(s, text, secs):
-        s.until(time.time() + 60); os.write(s.fd, ("\x1b[200~" + text + "\x1b[201~" if "\n" in text else text).encode()); time.sleep(.2); os.write(s.fd, b"\r")
+        if not s.ready: s.until(time.time() + 60)         # the prompt was there already when the last answer ended
+        os.write(s.fd, ("\x1b[200~" + text + "\x1b[201~" if "\n" in text else text).encode()); time.sleep(.2); os.write(s.fd, b"\r")
         time.sleep(1); s.new = s.new if ">" in s.new else ""
-        _, why = s.until(time.time() + secs)
+        _, why = s.until(time.time() + secs); s.ready = not why
         if why == "time": os.write(s.fd, b"\x03"); s.until(time.time() + 60)
         return why
     def close(s):
@@ -75,7 +76,7 @@ class Term:
 
 class Ctx:
     def __init__(s, j, where):
-        s.job, s.where, s.home = j, where, HOME; s.asked, s.offers, s.answers, s.screen, s.log, s.status = [], [], [], "", "", []; s.chat = None; s.cards = []; s.stop = j["stop"]
+        s.job, s.where, s.home = j, where, HOME; s.asked, s.offers, s.answers, s.screen, s.log, s.status = [], [], [], "", "", []; s.chat = None; s.cards = []; s.stop = j["stop"]; s.photos = []
         s.before = s.files()
     answer = property(lambda s: s.answers[-1] if s.answers else "")
     def files(s): return {f: (os.stat(f).st_size, os.stat(f).st_mtime) for d, ds, fs in os.walk(HOME) if not ds.__setitem__(slice(None), [x for x in ds if not x.startswith(".") and x != "__pycache__"]) for f in (os.path.join(d, x) for x in fs) if os.path.exists(f)}
@@ -176,7 +177,7 @@ def run(j, where):
         why = term.say(q, j["secs"]) if term else window_say(c, q, j["files"] if i == 0 and where == "window" else [], at + (j["stop"] if i == 0 and j["stop"] else j["secs"]), extra)
         if term and not c.chat: c.chat = next((x["id"] for x in api("GET", "/api/chats") if x["id"] not in old), None)
         ms = api("GET", f"/api/chats/{c.chat}")["messages"] if c.chat else []
-        c.answers.append(whole(ms)); marks.append((q, time.time() - at)); c.log += json.dumps(ms, ensure_ascii=False)
+        c.answers.append(whole(ms)); marks.append((q, time.time() - at)); c.log += json.dumps(ms, ensure_ascii=False); c.photos.append(sorted(os.listdir(HOME + "/photos")) if os.path.isdir(HOME + "/photos") else [])
         if why and not (i == 0 and j["stop"]): break
         if j["press"] and c.cards and presses < 3 and not term:
             presses += 1; q, extra = press(c)
@@ -219,8 +220,13 @@ def report():
         o += [f"- card: {x[:300]}" for x in r["offers"]] + [f"- file: {x}" for x in r["new"] + r["changed"]] + [f"- {'ok' if c[1] else 'FAIL'}: {c[0]}" for c in r["checks"]]
     open(os.path.join(A.out, "report.md"), "w").write("\n".join(o) + "\n")
 
+def forget():
+    """A round begins with no earlier chats and memories: one answered from the chats of the round before."""
+    for f in glob.glob(ROOT + "/data/*"):
+        if os.path.basename(f).startswith(("oakbloom.db", "memory.json", "images", "attached", "computer")): shutil.rmtree(f) if os.path.isdir(f) else os.remove(f)
+
 if __name__ == "__main__":
-    start()
+    forget(); start()
     try:
         for j in J.JOBS:
             for w in [x for x in ("window", "pc", "terminal") if not A.where or x in A.where.split(",")]:

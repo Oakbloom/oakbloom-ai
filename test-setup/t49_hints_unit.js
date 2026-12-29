@@ -11,6 +11,12 @@ const ws = L('lightws.js'), agent = L('agent.js'), toolsLib = L('tools.js'), off
   const txt = await ws.execute('write_file', { path: 'notes.txt', content: 'hi' });
   assert(txt.ok && !/shown in the chat/.test(txt.text), 'a text file gets no extra words');
 
+  // 2.204: a program that repeats the workspace's own path hears which name to use
+  ws.state.root = path.join(dir, 'root'); fs.mkdirSync(path.join(dir, 'root', 'packages'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'Oakbloom', 'Workspace'), { recursive: true }); ws.state.folder = path.join(dir, 'Oakbloom', 'Workspace'); fs.mkdirSync(path.join(ws.state.folder, 'attached')); fs.writeFileSync(path.join(ws.state.folder, 'attached', 'sales.csv'), 'a');
+  for (const [f, hint] of [['Oakbloom/Workspace/x.csv', true], ['/attached/sales.csv', 'attached/sales\\.csv'], ['x.csv', false]]) { await ws.execute('write_file', { path: 'r.cjs', content: `const fs = require('fs'); fs.readFileSync('${f}', 'utf8');` }); const r = await ws.execute('run_javascript', { file: 'r.cjs' }); assert.strictEqual(/The file's name there: x\.csv\]/.test(r.text) || (typeof hint === 'string' && new RegExp(`there: ${hint}\\]`).test(r.text) && hint), hint, r.text); }
+  ws.state.folder = dir;
+
   // The instructions no longer hold the long workspace and document rules, but still name every ability.
   const defs = [...toolsLib.makeTools({ web: true, memory: L('memory.js'), workspace: ws }).definitions(), agent.READ_RESULT, agent.APP_HELP];
   const names = defs.map(d => d.function.name);

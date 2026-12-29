@@ -4,7 +4,7 @@
 // other letters is refused with a way out, never written as question marks.
 'use strict';
 const zlib = require('node:zlib');
-const { spans, blocks } = require('./markdown');
+const { spans, blocks } = require('./markdown'), docpics = require('./docpics');
 
 const widths = s => s.split(' ').map(Number);          // of the characters 32-255, in thousandths of the letter size (Adobe's font metrics)
 const REGULAR = widths('278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 ' +
@@ -53,11 +53,11 @@ const num = n => String(Math.round(n * 100) / 100);
 const rgb = c => [0, 2, 4].map(i => num(parseInt(c.slice(i, i + 2), 16) / 255)).join(' ');
 const str = s => `(${s.replace(/[\\()]/g, '\\$&').replace(/[\x80-\xff]/g, c => `\\${c.charCodeAt(0).toString(8)}`)})`;
 
-function makePdf(markdown, { title = '' } = {}) {
+function makePdf(markdown, { title = '', pics = new Map() } = {}) {
   if (/^\s*#\s+\S/.test(String(markdown))) title = '';           // one title is enough (as in Word)
   const missing = new Set(), pages = [];
   let page, y;                                                   // y: how far down the page is written, from its top
-  const newPage = () => { page = { ops: [], links: [] }; pages.push(page); y = PAGE.m; };
+  const newPage = () => { page = { ops: [], links: [], pics: new Set() }; pages.push(page); y = PAGE.m; };
   const bottom = PAGE.h - PAGE.m;
   const need = h => { if (y + h > bottom && y > PAGE.m) newPage(); };
   newPage();
@@ -156,6 +156,15 @@ function makePdf(markdown, { title = '' } = {}) {
     y += 11;
   }
 
+  // 2.204: a picture, as wide as the text at most, and whole on one page. The numbers place it, and turn it the way the camera held it.
+  const used = [];
+  function picture(p) {
+    const { w, h } = docpics.size(p, WIDTH, bottom - PAGE.m); need(h);
+    if (!used.includes(p)) used.push(p);
+    const x = PAGE.m, low = PAGE.h - y - h, place = { 0: [w, 0, 0, h, x, low], 90: [0, -h, w, 0, x, low + h], 180: [-w, 0, 0, -h, x + w, low + h], 270: [0, h, -w, 0, x + w, low] }[p.turn];
+    page.ops.push(`q ${place.map(num).join(' ')} cm /P${used.indexOf(p)} Do Q`); page.pics.add(used.indexOf(p)); y += h + 10;
+  }
+
   if (title) para(title, { size: 24, color: DARK, after: 12, lead: 1.2 });
   let hadTitle = !!title; const at = new Map(), list = blocks(markdown);
   const HEAD = [[16, GREEN, 18, 6], [13, GREEN, 14, 5], [11.5, DARK, 11, 4], [11, '404040', 10, 3]];
@@ -169,6 +178,7 @@ function makePdf(markdown, { title = '' } = {}) {
     }
     else if (b.type === 'rule') { need(14); y += 4; rect(PAGE.m, y, WIDTH, 0.75, 'BFBFBF'); y += 10; }
     else if (b.type === 'table') table(b.rows);
+    else if (b.type === 'image') { const p = pics.get(b.src); if (p) picture(p); else para(b.alt || b.src); }
     else if (b.type === 'code') {
       const size = 9, high = size * 1.3;
       for (const l of b.lines) for (const w of cut(encode(l, missing), Math.floor((WIDTH - 14) / (size * 0.6)))) {
@@ -195,13 +205,13 @@ function makePdf(markdown, { title = '' } = {}) {
   add('<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /DisplayDocTitle true >> >>'); add('');
   add(`<< /Producer (Oakbloom AI) /CreationDate (D:${stamp}Z)${name ? ` /Title ${str(name)}` : ''} >>`);
   FONTS.forEach(f => add(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`));
-  const kids = [];
+  const shown = used.map(p => docpics.toPdf(p, add)), kids = [];
   pages.forEach((p, i) => {
     if (pages.length > 1) { const t = `${i + 1} / ${pages.length}`; p.ops.push(`BT /F0 9 Tf ${rgb('808080')} rg ${num((PAGE.w - measure(t, 0, 9)) / 2)} ${num(PAGE.m / 2)} Td ${str(t)} Tj ET`); }
     const data = zlib.deflateSync(Buffer.from(p.ops.join('\n'), 'latin1'));
     add([`<< /Length ${data.length} /Filter /FlateDecode >>`, data]);
     const text = objects.length, links = p.links.map(l => { add(`<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${l.box}] /A << /S /URI /URI ${str(encodeURI(decode(l.url)))} >> >>`); return `${objects.length} 0 R`; });
-    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.w} ${PAGE.h}] /Contents ${text} 0 R /Resources << /Font << ${FONTS.map((f, k) => `/F${k} ${k + 4} 0 R`).join(' ')} >> >>${links.length ? ` /Annots [${links.join(' ')}]` : ''} >>`);
+    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.w} ${PAGE.h}] /Contents ${text} 0 R /Resources << /Font << ${FONTS.map((f, k) => `/F${k} ${k + 4} 0 R`).join(' ')} >>${p.pics.size ? ` /XObject << ${[...p.pics].map(k => `/P${k} ${shown[k]} 0 R`).join(' ')} >>` : ''} >>${links.length ? ` /Annots [${links.join(' ')}]` : ''} >>`);
     kids.push(`${objects.length} 0 R`);
   });
   objects[1] = `<< /Type /Pages /Count ${kids.length} /Kids [${kids.join(' ')}] >>`;

@@ -15,6 +15,13 @@ has('[a](https://example.com/x "The title")', 'href="https://example.com/x"', '>
 has('https://example.com/a?b=1&c=2, and', 'href="https://example.com/a?b=1&amp;c=2"', '</a>, and');
 assert.ok(!html('[a](javascript:alert(1))').includes('<a'), 'only web addresses');
 assert.ok(!/<(img|script)/.test(html('[a](https://x.se/"><img src=x>) <script>1</script>')), 'nothing gets out');
+// 2.204: small formulas as plain signs, the same in the terminal; money, folders and names stay as they are
+{ const { makeText } = require('../app/core/lib/termtext');
+  const term = t => { let o = ''; const m = makeText({ write: s => { o += s; }, columns: () => 90, color: false }); for (const c of t) m.add(c); m.end(); return o; };
+  for (const [t, want] of [['$2,480 \\times 0.175 = 434$ kr', '2,480 × 0.175 = 434 kr'], ['Setup $\\rightarrow$ Model', 'Setup → Model'], ['$\\frac{a+b}{2}$, $E = mc^2$, \\(x_1 \\leq 5\\%\\)', '(a+b)/2, E = mc², x₁ ≤ 5%'], ['$20^\\circ\\text{C}$', '20°C'],
+    ['$$\\frac{434}{2} = 217$$', '434/2 = 217'], ['It costs $5 and $6, or $1,000-$2,000.'], ['$HOME and $PATH, $MY_VAR/$OTHER'], ['$\\weird{x}$ stays'], ['C:\\Users\\x and C:\\new'], ['costs $5']]) {
+    assert.equal(html(t), `<p>${want || t}</p>`); assert.equal(term(t), want || t); }
+  assert.equal(term('`$\\times$`'), '$\\times$'); has('`$\\times$`', '<code>$\\times$</code>'); has('$$\n\\frac{1}{2}\n$$\nend', '<p>1/2</p>', '<p>end</p>'); has('[$x$ a](https://a.se/)', '>x a</a>'); }
 // bold and names
 has('**bold *and slanted* text**', '<strong>bold <em>and slanted</em> text</strong>');
 has('**a** and **b**', '<strong>a</strong> and <strong>b</strong>');

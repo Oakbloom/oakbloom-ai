@@ -7,7 +7,7 @@ const LINUX = process.platform === 'linux';   // 2.75: Linux names its own thing
 const path = require('path');
 const BP = require('./bestpart');
 const headway = require('./headway');
-const offertext = require('./offertext');
+const offertext = require('./offertext'), callfix = require('./callfix'), ics = require('./ics');
 // 2.58: per chat, the programs whose steps the user has said yes to (Oakbloom's own save/build may then go ahead).
 const ALLOWED_IN = new Map();
 // 2.58 app first (test round 259: equal or better on plate/gear/race, 2-4x faster, 40 % of the tokens); off: OAK_OFF=appfirst (tests).
@@ -15,6 +15,7 @@ const appFirst = () => !String(process.env.OAK_OFF || '').split(',').map(x => x.
 
 const MAX_ROUNDS = 14;   // room for write → run → fix → run cycles
 const END_ROUNDS = 3;    // 2.190: after Oakbloom opened an unseen page at the limit: change it, build it, and one to spare
+const STEP_ERROR = 'The model wrote a step that could not be read, three times. Ask again, perhaps with a smaller job at a time, or pick another model in Setup → Model.';
 const ROOM_ERROR = 'The model ran out of room to think (its memory for this chat is full). Ask it to carry on, start a new chat with what it found so far, or pick a model that can read more.';
 const CONNECTOR_ROUNDS = 40;   // 2.38: work in another program (CAD, ScanRuler) takes many small steps
 const RESEARCH_ROUNDS = 30;   // research: many searches and pages
@@ -30,6 +31,19 @@ function looping(text) {
     let ok = true;
     for (let i = t.length - need; i < t.length - p; i++) if (t[i] !== t[i + p]) { ok = false; break; }
     if (ok && /\S/.test(t.slice(-p))) return true;
+  }
+  return false;
+}
+// 2.204: a longer piece over and over, and a step's own text (seen: 25,000 tokens inside one step, until the memory was full, about 8
+// minutes on a fast card). A step may hold a table of zeros or a line of dashes, so it takes 6,000 characters and three rounds of the same.
+function loopingLong(t) {
+  if (t.length < 6000) return false;
+  const end = t.length, mark = t.slice(-60);
+  for (let at = t.lastIndexOf(mark, end - 61), n = 0; at >= 0 && n < 40; at = t.lastIndexOf(mark, at - 1), n++) {
+    const p = end - 60 - at, need = Math.max(6000, p * 3); if (need > end) return false;
+    let i = end - need; while (i < end - p && t[i] === t[i + p]) i++;
+    if (i === end - p) return true;
+    if (!at) break;
   }
   return false;
 }
@@ -74,7 +88,7 @@ const ABOUT_BROWSER = 'The Browser button at the top right ' + (LINUX ? '' : 'of
 // 2.120: and for the voices under Setup → Voice.
 const ABOUT_SPEECH = 'When asked in a chat ("make a sound file of this", "put a voice over the video"), Oakbloom makes sound files of a text and puts a voice over a video, with the natural voice, or with the user\'s own voice from a recording of 10 seconds (Setup → Voice → Your own voice, Chatterbox, an extra download of 1.2 GB). ';
 // 2.115: the same for the models under Setup → Pictures & video.
-const ABOUT_PICTURES = 'Setup → Pictures & video has models that make pictures, change pictures and make short videos (LTX-2.5: 5, 15 or 30 seconds with sound, 30 GB, needs 64 GB of memory; Wan 2.2: 5 seconds, silent and slower, 24 GB, needs 32 GB of memory; both need a graphics card with 12 GB; Setup chooses between them); once downloaded, the user just asks for one in a chat. ';
+const ABOUT_PICTURES = 'Setup → Pictures & video has models that make pictures, change pictures and make short videos (LTX-2.5: 5, 15 or 30 seconds with sound, 30 GB, needs 64 GB of memory; Wan 2.2: 5 seconds, silent and slower, 24 GB, needs 32 GB of memory; both need a graphics card with 12 GB; Setup chooses between them); once downloaded, the user just asks for one in a chat. The same tab has ACE-Step (6 GB) and MiniMax Music 3 (9 GB, needs a graphics card with 12 GB), which make songs, with or without singing. ';
 // 2.174: and for working on the computer itself.
 const ABOUT_COMPUTER = LINUX || process.platform === 'win32' ? 'To install programs or drivers, change settings or find faults on the computer itself, the user turns on Tools → This computer in a chat (you then run commands there, and they allow each change), or types oakbloom in a terminal. ' : '';
 // 2.203: asked "where do I change the workspace folder?" and "how do I add a connector?", it did not know, or asked which kind.
@@ -110,7 +124,7 @@ const ABOUT_TERMINAL =
 // 2.194: only a chat that can open the file is told (one made up a logo of its own).
 const LOGO = path.join(__dirname, '..', LINUX ? 'ai.oakbloom.Oakbloom.svg' : 'oakbloom.ico');
 const APP_HELP = { type: 'function', function: { name: 'oakbloom_help', description: 'How Oakbloom AI (this app) works: settings, buttons, models, connectors, voice, memory, files. Call it before you answer about the app.', parameters: { type: 'object', properties: {} } } };
-function systemPrompt(tools, now = new Date(), files = null, memories = null, research = false, model = '', project = null, talk = false, summary = null, instructions = '', connectorNotes = null, computerRules = null, said = '', terminal = false) {
+function systemPrompt(tools, now = new Date(), files = null, memories = null, research = false, model = '', project = null, talk = false, summary = null, instructions = '', connectorNotes = null, computerRules = null, said = '', terminal = false, savedIn = '') {
   const who = modelIdentity(model);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const date = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -222,7 +236,7 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
   }
   // 2.49 workspace on demand: without this line the model pasted pages and games into the chat instead of switching it on.
   if (names.has('use_workspace')) lines.push(
-    'To make a program, game, web page, chart or data file, or to run code, first call use_workspace and then write the file there: do not paste a whole program or page into the chat. Charts of numbers are drawn by a Python script, not by hand.');
+    'To make a program, game, web page, chart, calendar (.ics) or data file, or to run code, first call use_workspace and then write the file there: do not paste a whole program or page into the chat. Charts of numbers are drawn by a Python script, not by hand.');
   if (names.has('list_folder')) lines.push(
     'The user has connected some of their own folders (listed in the list_folder tool). You can look at them with list_folder, search_folders and read_local_file when the user asks about ' +
       'their files, notes, documents or projects there. They are read only: you cannot change, move or delete anything in them. To make a changed version, write a new file in the workspace ' +
@@ -231,8 +245,8 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
     'Use search_chats and read_chat when the user refers to an earlier conversation ("as we discussed", "the thing you made last time") or asks what they said before, not for ordinary questions. ' +
       'Name the chat you used (its title), and never claim something was said there unless you read it.');
   if (names.has('create_document')) lines.push(
-    'When the user asks for a document, report, letter or CV as a file or for Word, for a spreadsheet, budget or list for Excel, or for slides, make it with create_document. ' +
-      (computerRules ? 'Do not paste it into your answer: say where it is and what is in it, in a sentence or two.' : 'It is shown in the chat with an Open button: do not paste it into your answer, say in a sentence or two what is in it.'));
+    'When the user asks for a document, letter or CV as a file or for Word, a budget or list for Excel, slides, or pictures in a PDF, make it with create_document. ' +
+      (computerRules ? 'Do not paste it into your answer: say where it is and what is in it, in a sentence or two.' : 'It is shown in the chat with an Open button: do not paste it, say in a sentence or two what is in it.') + (savedIn ? ` The files you make are saved in ${savedIn}.` : ''));
   // 2.37: connectors (programs such as a CAD program, connected through MCP). Written for any model, not one in particular.
   // 2.48: programs that are connected but not in use in this chat cost one line, not their whole tool list.
   const asleep = (connectorNotes || []).filter(c => c.dormant);
@@ -278,6 +292,7 @@ function withFiles(content, files) {
   // A model rebuilt the user's workbook with create_document: right numbers, but the user's own formats and other sheets were gone.
   const kinds = [...new Set(files.filter(f => f.at).map(f => ({ x: 'openpyxl', d: 'python-docx', p: 'python-pptx' }[(/\.([xdp])(?:ls|oc|pt)[xm]$/i.exec(f.name) || [])[1]?.toLowerCase()])).filter(Boolean))];
   if (kinds.length) blocks.push(`(To change ${files.length > 1 ? 'such a file' : 'this file'}, change the saved one with run_python and ${kinds.join(', ')} and save it under a new name: its look stays. create_document only makes new, plain files.)`);
+  for (const f of files) { const n = require('./mixednumbers').note(f.name, f.text); if (n) blocks.push(n); }
   const only = 'The user sent only the attached file' + (files.length > 1 ? 's' : '') + ', with no message. Work out what they most likely want ' +
     '(for example a review or a summary). Answer in English, unless the file itself is written in another language.';
   return blocks.join('\n\n') + (content ? `\n\n${content}` : `\n\n${only}`);
@@ -294,8 +309,8 @@ const MAX_SHOTS = 2;
 function touchedHere(rows, p) {
   const norm = x => String(x || '').trim().replace(/\\/g, '/').replace(/^~\/Workspace\/?/i, '').replace(/^\/?workspace\/?/i, '').replace(/^\.\//, '').toLowerCase();
   const want = norm(p);
-  return rows.some(r => r.role === 'tool' && r.data && r.data.ok && !r.data.notWritten && ((['write_file', 'edit_file', 'read_file', 'create_document'].includes(r.data.name) && norm(r.data.args && r.data.args.path) === want)
-    || (Array.isArray(r.data.files) && r.data.files.some(f => typeof f === 'string' && norm(f) === want))));   // 2.203: made by a script of this chat
+  return rows.some(r => r.role === 'tool' && r.data && r.data.ok && !r.data.notWritten && ['write_file', 'edit_file', 'read_file', 'create_document'].includes(r.data.name) && norm(r.data.args && r.data.args.path) === want)
+    || rows.some(r => r.role === 'tool' && r.data && !r.data.notWritten && [r.data.file, ...(Array.isArray(r.data.files) ? r.data.files : [])].some(f => f && norm(typeof f === 'string' ? f : f.path || f.name) === want));   // 2.203: made by a script of this chat
 }
 
 function maxLooks(model) {
@@ -604,7 +619,7 @@ function continuesText(rows) {
 
 // A page screenshot the model looks at. Pictures it made (2.34) are for the user, and are not sent back to it.
 // 2.47: nor are pictures marked as for the user (a measuring tool's coloured overview: its numbers are in the text).
-const isShot = r => r.role === 'tool' && !!r.data && !!r.data.images && r.data.images.length > 0 && !r.data.forUser && !/^(make|edit)_picture$|^make_(video|speech)$/.test(r.data.name || '');
+const isShot = r => r.role === 'tool' && !!r.data && !!r.data.images && r.data.images.length > 0 && !r.data.forUser && !/^(make|edit)_picture$|^make_(video|speech|music)$/.test(r.data.name || '');
 
 // shortened: the ids of tool results already shortened for this chat (kept by the caller between rounds), so a result is
 // shortened once and then stays as it is: text that changes in the middle of a chat makes the engine read on from there again.
@@ -636,7 +651,8 @@ function toModelMessages(rows, dataUrl, { toolImages = true, budget = CONTEXT_CH
     const d = r.data || {};
     if (r.role === 'user') {
       const imgs = d.images || [];
-      const text = withFiles(r.content, d.files);
+      const there = imgs.filter(i => i.at).map(i => i.at), saved = there.length ? `\n\n[Saved as ${there.join(', ')}]` : '';     // 2.204: for the steps that work with them (lib/attached.js)
+      const text = withFiles(r.content, d.files) + offertext.noCad(rows, rows.indexOf(r)) + (String(r.content || '').trim() ? saved : '');
       // 2.47: every message keeps the time it was sent (and the language rule) for good. Until 2.46 only the newest message
       // carried it, so each new message changed the one before it and the engine read that whole exchange again.
       const tag = stamp && r.at && !(d.hidden) ? sentTag(r.at) : '';
@@ -655,7 +671,7 @@ function toModelMessages(rows, dataUrl, { toolImages = true, budget = CONTEXT_CH
     else if (r.role === 'assistant') {
       const m = { role: 'assistant', content: r.content || '' };
       if (d.toolCalls && d.toolCalls.length) {
-        m.tool_calls = d.toolCalls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' } }));
+        m.tool_calls = d.toolCalls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: callfix.readable(c.arguments) } }));
       }
       if (m.content || m.tool_calls) out.push(m);
     } else if (r.role === 'tool') {
@@ -894,10 +910,12 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   let noStep = 0;                           // 2.56: 1: the model said the STEP is made but never exported it
   let openedFor = false;                    // 2.135: an address in the question was opened for the model
   let noSave = 0;                           // 1: asked to remember something, the model answered without saving it
+  let promised = '', unread500 = 0;         // unread500: how many times in a row the engine could not read the model's step
+  let noDeed = 0;                           // 1: the answer ended with what it was about to do (2.204), and it is asked to do it
   let noFile = 0;                           // 1: the model claimed a file it never made, and is asked to make it
   let usedConnector = false;              // 2.38: once a connector's tool is used, the answer may take more rounds
   const asked = () => { const r = rowsNow().filter(m => m.role === 'user' && !(m.data && m.data.hidden)).pop(); return r ? String(r.content || '') : ''; };   // the user's own words, newest
-  let rounds = 0, last = null, stuck = 0;
+  let rounds = 0, last = null, stuck = 0, stepLoops = 0, stepLooped = '';
   // 2.58: a scan job goes on while the model gets closer to the scan and is asked to finish when it no longer does
   // (no clock). Oakbloom itself keeps the best part so far as a STEP, and builds the pieces from part_sketches when the
   // model made no part. None of this is sent to the model.
@@ -1329,13 +1347,15 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     } catch {}
   }
   const nos = new Map();                   // 2.174: what the user said no to in this answer (This computer)
+  const refusals = new Map();              // 2.204: tool and its error → how often in this answer
   const seen = new Map();                  // 2.39.2: tool call + arguments → its result, to notice repeated steps
   // 2.203: how many new steps have changed something so far. A step is only "the same again" when nothing changed since (seen: a part saved
   // again under the same name after it was mended was held back as already done). A change made twice counts once, so a loop is still noticed.
   let changes = 0;
   const changing = name => /^(write_file|edit_file|create_document|run_\w+)$/.test(name) || !!(connectors && connectors.has(name) && !(connectors.looksOnly && connectors.looksOnly(name)));
   // 2.47: Oakbloom's own part tools too (seen on a test PC: the same feature search 7 times in a row, each with its picture).
-  const guarded = name => (connectors && connectors.has(name)) || PART_TOOLS.test(name);
+  // 2.204: and a command that only looks, unless it may be waiting for something.
+  const guarded = (name, a) => (connectors && connectors.has(name)) || PART_TOOLS.test(name) || (name === 'run_command' && !!a && !/\b(sleep|wait|date|ps|pgrep|tail|curl|get-date|get-process|start-sleep)\b/i.test(String(a.command)) && headway.onlyLooks(String(a.command || '')));
   const alike = new Map();                 // 2.39.2: the same kind of step with only the numbers changed → how often
   const total = { wrote: 0, read: 0, readSeconds: 0, writeSeconds: 0 };
   const totals = () => ({
@@ -1369,7 +1389,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     const bare = !!stuck || noTools;
     // The clock is read once per answer: a system prompt that changes between rounds (the minute ticking
     // over) makes the engine read the whole chat again every round.
-    let sys = systemPrompt(bare ? [] : allDefs, answerStarted, null, memories, research, model, project, talk, summary, instructions, connectorNotes, tools.computer ? tools.computer.rules() : null, tools.computer ? store.messages(chatId).filter(r => r.role === 'user').map(r => String(r.content || '')).join('\n') : '', !!(tools.computer && tools.computer.terminal));
+    let sys = systemPrompt(bare ? [] : allDefs, answerStarted, null, memories, research, model, project, talk, summary, instructions, connectorNotes, tools.computer ? tools.computer.rules() : null, tools.computer ? store.messages(chatId).filter(r => r.role === 'user').map(r => String(r.content || '')).join('\n') : '', !!(tools.computer && tools.computer.terminal), tools.savedIn);
     // 2.45: a chat about a 3D part stays on that part. Seen on the test PC: after "carry on", Qwen found another part's
     // notes and files from an earlier chat and worked on that part instead.
     const parts = [...new Set(store.messages(chatId).filter(r => r.role === 'user' && r.data && Array.isArray(r.data.files))
@@ -1436,8 +1456,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     }
     const messages = [{ role: 'system', content: sys }, ...history];
     if (finalRound && !stuck) messages.push({ role: 'user', content: offeredProgram ? `Do not call any more tools. Tell the user in one or two short sentences that ${offeredProgram.name} ${offeredProgram.installed ? 'can be used in "This computer"' : 'is not installed'} and that the button on the card ${offeredProgram.installed ? 'goes on there' : 'installs it and goes on with the job'}.`
-      : `[Automatic message from Oakbloom, not from the user] ${atLimit() && !stopNow ? 'The step limit of this answer is reached. ' : inCircles ? 'The same error came back again and again, so the work was stopped here. Say honestly what does not work. ' : ''}Please answer now with what you have found so far. Do not call any more tools.` });
+      : `[Automatic message from Oakbloom, not from the user] ${atLimit() && !stopNow ? 'The step limit of this answer is reached. ' : inCircles ? (head.repeats ? 'The same step was asked for again and again, so the work was stopped here. ' : 'The same error came back again and again, so the work was stopped here. Say honestly what does not work. ') : ''}Please answer now with what you have found so far. Do not call any more tools.` });
 
+    const again = !stuck && stepLooped; stepLooped = '';
+    if (again) messages.push({ role: 'user', content: `[Automatic message from Oakbloom] Your last step (${again}) repeated the same text over and over and was stopped before it was run. Write it again, much shorter: let a program make what repeats.` });
     if (stuck) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] Your last attempt got stuck repeating the same text and was stopped. ' +
       'Do not think at length now: write your final answer directly, from what you have found so far.' });
     if (hurry) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] You thought for a long time without doing anything, so that was stopped. ' +
@@ -1447,6 +1469,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       'then do the next step of your plan with one tool call, or give your answer if the work is done.' });
     if (noFile === 1) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] You were about to say that the file is made, but you have not called create_document, so there is no file. ' +
       'Call create_document now, with the complete content.' });
+    if (noDeed === 1) messages.push({ role: 'user', content: `[Automatic message from Oakbloom] ${promised}` });
+    if (unread500) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] Your last step could not be read, so nothing was done. Write it again as a proper tool call, with less in it at a time.' });
     if (noSave === 1) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] Nothing is saved until you call remember. Call it now with what the user asked you to remember.' });
     if (noStep === 1) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] You were about to say that the STEP file is made, but no STEP export ran in this answer (or it failed), so there is no STEP file. ' +
       'Export it now with the CAD program (export_step, to a path in the Parts folder), then give your answer.' });
@@ -1457,7 +1481,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     const onStop = () => round.abort();
     signal.addEventListener('abort', onStop, { once: true });
     if (signal.aborted) onStop();   // 2.127: Stop pressed before this line was never heard, and the whole answer came anyway
-    let looped = false, sinceCheck = 0, overthought = false;
+    let looped = false, sinceCheck = 0, overthought = false, stepText = '', stepSeen = 0, stepName = '';
     const hurryNow = hurry; hurry = false;
     // 2.188: the install the user just said yes to on its card is run as it was shown there; the model starts with its result.
     const first = rounds === 1 && early ? { name: 'find_tool', args: { query: early.query || (early.install || early.suggest).name } } : rounds === 1 && !finalRound && scanFirst ? { name: 'part_sketches', args: { path: connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir ? path.join(connectorNotes[0].partsDir, scanFirst.file) : scanFirst.file } } : rounds === 1 && !finalRound && tools.computer && tools.computer.first || (endLook ? { name: 'look_at_page', args: { file: tools.computer.unseen } } : null);
@@ -1467,16 +1491,21 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         // After a loop: no thinking, and a penalty on repeating itself (Qwen's own advice against endless repetition).
         // Talk mode: no thinking before a spoken answer, so the voice starts sooner.
         // Otherwise the chat's Thinking choice (thinking = the request fields for it, or undefined for the model's default).
-        extra: stuck ? { ...thinkOff(model), presence_penalty: 1.5 } : talk || justTight || (hurryNow && hurried > 1) ? thinkOff(model) : noFile === 1 || noStep === 1 || noSave === 1 ? { ...(thinking || {}), tool_choice: 'required' } : thinking,
+        extra: stuck ? { ...thinkOff(model), presence_penalty: 1.5 } : again ? { ...thinkOff(model), presence_penalty: 0.5 } : talk || justTight || (hurryNow && hurried > 1) ? thinkOff(model) : noFile === 1 || noStep === 1 || noSave === 1 ? { ...(thinking || {}), tool_choice: 'required' } : thinking,
         onEvent: ev => {
           if (looped || overthought) return;
+          if (ev.type === 'step') {
+            if (ev.name !== stepName) { stepName = ev.name; stepText = ''; stepSeen = 0; }
+            stepText += ev.text; if (stepText.length > stepSeen + 1500) { stepSeen = stepText.length; if (loopingLong(stepText.slice(-24000))) { looped = true; round.abort(); } }
+            return;
+          }
           if (ev.type === 'text') partial.content += ev.text;
           if (ev.type === 'thinking') partial.thinking += ev.text;
           emit(ev);
           if (ev.type === 'thinking' && mayHurry && hurried < 3 && !partial.content && partial.thinking.length > THINK_MAX) { overthought = true; round.abort(); return; }
           if ((ev.type === 'text' || ev.type === 'thinking') && (sinceCheck += ev.text.length) > 150) {
             sinceCheck = 0;
-            if (looping(ev.type === 'text' ? partial.content : partial.thinking)) { looped = true; round.abort(); }
+            const soFar = ev.type === 'text' ? partial.content : partial.thinking; if (looping(soFar) || loopingLong(soFar.slice(-24000))) { looped = true; round.abort(); }
           }
         },
       });
@@ -1491,10 +1520,19 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       }
       // 2.39: the context is full in the middle of a job: llama.cpp reports a tool call that was cut off as unreadable
       // JSON, or refuses the next step because this answer's own tool results no longer fit. Shorten and go on.
-      if (!signal.aborted && !finalRound && (/Failed to parse tool call/i.test(String(e && e.message)) ||
+      if (!signal.aborted && !finalRound && (/Failed to parse tool call|nested more than \d+ levels/i.test(String(e && e.message)) ||
           (ctx.isOverflow(e) && history.some(m => m.role === 'tool')))) {
         signal.removeEventListener('abort', onStop);
         emit({ type: 'discard' });
+        // 2.204: with room left it is the step itself that could not be read (seen with 7,000 of 65,536 tokens used).
+        const room = ctx.info(model), full = ctx.isOverflow(e) || JSON.stringify(messages).length / room.cpt > room.nCtx * 0.5;
+        if (!full) {
+          console.log(`[tools] ${model}: the engine could not read its step (${String(e && e.message).slice(0, 200)})`);
+          if (++unread500 > 2) throw await failWith(STEP_ERROR);
+          if (e.unread && llama.settle) await llama.settle(model);
+          rounds--; emit({ type: 'status', text: 'The model wrote a step that could not be read; asking it to write it again…' });
+          continue;
+        }
         tight++; if (++tightRun > 2) throw await failWith(ROOM_ERROR);
         justTight = true; rounds--;
         emit({ type: 'status', text: 'The model ran out of room; asking it to do the next step more briefly…' });
@@ -1513,6 +1551,14 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         // Drop the broken output and ask once for the final answer straight away; a second loop ends the answer.
         signal.removeEventListener('abort', onStop);
         emit({ type: 'discard' });
+        // Inside a step: nothing was done yet, so it may write the step again, twice at most.
+        if (stepText && !stuck && !finalRound && stepLoops < 2) {
+          stepLoops++; stepLooped = stepName || 'a tool'; rounds--;
+          console.log(`[tools] ${model}: repeated itself inside ${stepLooped} for ${stepText.length} characters; stopped`);
+          emit({ type: 'status', text: 'The model repeated itself inside a step; asking it to write it again, shorter…' });
+          if (llama.settle) await llama.settle(model);
+          continue;
+        }
         if (stuck >= 2) throw await failWith('The model got stuck repeating itself and was stopped. Try again, start a new chat, or try another model.');
         stuck++; rounds--;
         emit({ type: 'status', text: 'The model got stuck repeating itself; asking it to finish…' });
@@ -1548,6 +1594,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     // 2.55: a request with pictures says nothing about characters per token (a picture is hundreds of tokens and no
     // characters), and learning from it shrank the history budget for the next rounds, so old results were shortened sooner.
     if (!first && !messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === 'image_url'))) ctx.learnUsage(model, last.requestChars, last.promptTokens);
+    unread500 = 0;
     const calls = last.toolCalls.filter(c => c.name);
     // 2.127: a small model sometimes copies the time note under the user's message to the end of its answer.
     const own = String(last.content || '').replace(SENT_COPY, '');
@@ -1585,6 +1632,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     for (const c of calls) {
       const real = resolveName(c.name, toolNames) || (hiddenNames.length ? resolveName(c.name, [...toolNames, ...hiddenNames]) : null);
       if (real && real !== c.name) { console.log(`[tools] ${model}: "${c.name}" taken as ${real}`); c.name = real; }
+      const def = fullByName.get(c.name) || allDefs.find(d => d.function.name === c.name); if (def) try {                     // 2.204: pieces of the step itself in its text (lib/callfix.js)
+        const r = callfix.mend(JSON.parse(c.arguments || '{}'), [...new Set([...Object.keys((def.function.parameters || {}).properties || {}), ...Object.keys(JSON.parse(c.arguments || '{}') || {}).filter(k => /^\w+$/.test(k)), 'why'])]);
+        if (r.cut) { console.log(`[tools] ${model}: ${r.cut} characters of the step itself taken out of ${c.name}`); c.arguments = JSON.stringify(r.args); }
+      } catch { /* said below */ }
       // 2.188: a page of this computer is opened in the hidden browser, whichever tool the model asked (the others refuse local
       // addresses; seen: it then went looking for a tunnel to the internet).
       if (tools.computer && /^(look_at_page|browser_open|read_web_page)$/.test(c.name)) {
@@ -1621,6 +1672,11 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       emit({ type: 'status', text: 'The STEP file is not exported yet; asking the model to export it…' });
       continue;
     }
+    if (!calls.length && !finalRound && !noDeed && !talk && !research && toolNames.some(n => MAKES_FILES.test(n) || n === 'use_workspace') && (promised = callfix.leftUndone(last.content, rowsNow()))) {
+      noDeed = 1; emit({ type: 'discard' });
+      emit({ type: 'status', text: 'The model stopped before it did the work; asking it to go on…' });
+      continue;
+    }
     if (!calls.length && !finalRound && !noSave && toolNames.includes('remember') && missedRemember(rowsNow())) {
       noSave = 1; emit({ type: 'discard' });
       emit({ type: 'status', text: 'Nothing was saved yet; asking the model to save it…' });
@@ -1650,6 +1706,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       calls.push(...last.toolCalls); emit({ type: 'discard' });
     }
     if (noSave) noSave = 2;
+    if (noDeed) noDeed = 2;
     if (noStep) noStep = 2;
     if (noFile) noFile = 2;
     const isLast = !calls.length || finalRound;
@@ -1666,7 +1723,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       const note = `\n\n*Oakbloom: this answer has used its ${maxRounds + extra + more} steps${stale ? ' and the last ones brought it no further' : ''}, so the job may not be finished. Write "go on" to continue.*`; last.content = (last.content || '') + note; emit({ type: 'text', text: note });
     }
     if (isLast && inCircles && finalRound && !stuck && !offeredProgram) {
-      const note = `\n\n*Oakbloom: the same error came back ${headway.SAME} times, so this answer was stopped. Say what to do differently, or write "go on" to let it try further.*`; last.content = (last.content || '') + note; emit({ type: 'text', text: note });
+      const note = `\n\n*Oakbloom: ${head.repeats ? 'the same step was asked for again and again' : `the same error came back ${headway.SAME} times`}, so this answer was stopped. Say what to do differently, or write "go on" to let it try further.*`; last.content = (last.content || '') + note; emit({ type: 'text', text: note });
     }
     if (isLast) {
       const note = await finishPart().catch(e => { console.log(`[best] ${e.message}`); return ''; });
@@ -1708,7 +1765,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       const shellCall = !known(call.name) && SHELL_NAMES.test(call.name) && (toolNames.includes('run_python') || toolNames.includes('use_workspace'));
       const stepName = shellCall ? 'Running a command' : known(call.name) ? tools.label(call.name, args || {}) : `No tool called ${String(call.name).slice(0, 60)}`;
       emit({ type: 'step', id: call.id, name: call.name, args: args || {}, status: 'running', label: stepName });
-      let result, wanted = null;
+      let result, wanted = null, calendar = '';
+      if (args && /\.ics$/i.test(String(args.path || '').trim()) && typeof args.content === 'string') { const c = ics.mend(args.content); if (c.said.length) { args = { ...args, content: c.text }; calendar = `\nOakbloom put right in the calendar file: ${c.said.join('; ')}.`; } }
       // 2.33: a Word, Excel or PowerPoint file whose name is taken by another chat gets the next free name, so the
       // model need not write it all again (and small models do not say it is done when it was not written).
       if (args && (call.name === 'create_document' || call.name === 'write_file') && typeof args.path === 'string' && tools.fileExists && !touchedHere(store.messages(chatId), args.path) && (await tools.fileExists(args.path)) === true) {
@@ -1716,7 +1774,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         for (let n = 2; n < 100; n++) { const p = `${m[1]}-${n}${m[2] || ''}`; if ((await tools.fileExists(p)) !== true) { wanted = args.path; args = { ...args, path: p }; break; } }
       }
       // 2.39.2: the same step with the same result a third time is not run again (models re-measure in loops).
-      const key = args === null ? null : call.name + ' ' + JSON.stringify(args);
+      // 2.204: neither why it is done nor how long it took makes it another step (seen: the same "ls" eight times).
+      const key = args === null ? null : call.name + ' ' + JSON.stringify({ ...args, why: undefined });
       const prev = key && seen.get(key);
       // 2.37: a connector's action waits for the user's yes in the chat (unless they allowed it for this chat or in Setup).
       let refused = null;
@@ -1785,7 +1844,9 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           refused = { ok: false, summary: 'arguments do not fit', text: `Error: ${call.name} was not run, because its arguments do not fit: ${c.bad.join('; ')}.\n\nThe arguments of ${call.name}:\n${(schemaText(fullByName.get(call.name).function.parameters) || '  (none)').slice(0, 3000)}` };
         }
       }
-      if (!refused && prev && prev.same && prev.at === changes && guarded(call.name)) refused = { ok: true, notWritten: true, summary: 'already done',
+      if (!refused && args && call.name === 'create_document') { const t = ics.instead(String((store.messages(chatId).filter(m => m.role === 'user').pop() || {}).content || ''), args.path); if (t) refused = { ok: false, notWritten: true, summary: 'a calendar file was asked for', text: t }; }
+      const again = !refused && !!prev && prev.same && prev.at === changes && guarded(call.name, args); if (again) head.again();
+      if (again) refused = { ok: true, notWritten: true, summary: 'already done',
         text: `Not run again: you have already done exactly this step twice in this answer, with the same result:\n${prev.text.slice(0, 600)}${prev.text.length > 600 ? "\n[…]" : ""}\nUse that result and go on to the next step of your plan (for a scan: start building the part).` };
       if (!refused && args !== null && connectors && connectors.has(call.name)) {
         const mine = overScan(call.name, args, store.messages(chatId), connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir);
@@ -1815,9 +1876,9 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       }
       // 2.174: on the computer itself, everything that is not known to only look waits for the user's yes, every time.
       if (!refused && args !== null && tools.computer) {
-        const q = await tools.computer.question(call.name, args);
+        const q = (tools.computer.unread && (t => t && { refuse: t, unread: true })(tools.computer.unread(call.name, args, store.messages(chatId)))) || await tools.computer.question(call.name, args);
         const what = q && !q.refuse ? computerNo(q) : null;
-        if (q && q.refuse) refused = { ok: false, summary: 'not run', text: q.refuse, setup: q.setup };
+        if (q && q.refuse) refused = { ok: false, summary: 'not run', text: q.refuse, setup: q.setup, ...(q.unread ? { notWritten: true } : {}) };
         else if (what && nos.has(what)) refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: 'The user already said no to this, so they were not asked again and it was not done. Do not try it once more: say that it was not done and ask what they want instead.' };
         else if (q) {
           emit({ type: 'approve', id: call.id, connector: 'this computer', computer: true, once: true, tool: call.name, label: q.title, title: q.title, file: q.file, detail: q.detail, diff: q.diff, warn: q.warn, why: reasonOf(args, last.content) || undefined, note: q.note, all: q.all || undefined, each: q.each || undefined, args: {} });
@@ -1835,7 +1896,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (connectors && connectors.has(call.name)) usedConnector = true;
       if (refused || args === null || (call.name === 'look_at_page' && looks >= maxLooks(model))) onlyLooked = false;
       if (refused) result = refused;
-      else if (args === null) result = { ok: false, text: `Error: the arguments for ${call.name} were not valid JSON. Call the tool again with valid JSON.`, summary: 'invalid arguments' };
+      else if (args === null) result = { ok: false, text: `Error: the arguments for ${call.name} were not valid JSON${callfix.brokenAt(call.arguments)}. Call the tool again with valid JSON.`, summary: 'invalid arguments' };
       else if (call.name === 'look_at_page' && looks >= maxLooks(model)) result = { ok: false, summary: 'limit reached',
         text: `You have already looked ${maxLooks(model)} times in this answer. Do not look again: finish now and tell the user what works and what may still need fixing.` };
       else if (call.name === 'write_file' && tools.fileExists && !touchedHere(store.messages(chatId), args.path) && (await tools.fileExists(args.path)) === true) {
@@ -1864,13 +1925,14 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (key && !refused && call.name !== 'read_result') {
         // 2.112: a picture of the browser has the same words each time: what it shows counts too. 2.197: every picture (seen: a
         // render saved again under the same name was held back as "the same result", and the model called it done unseen).
-        const raw = String(result.text || '') + (result.image ? require('node:crypto').createHash('sha1').update(result.image).digest('hex') : ''), same = !!prev && prev.at === changes && prev.text === raw;
+        if (calendar && result.ok !== false) result = { ...result, text: String(result.text || '') + calendar };
+        const raw = String(result.text || '').replace(/^(Exit code: \S+) \(\d[\d.]* ?s\)/, '$1') + (result.image ? require('node:crypto').createHash('sha1').update(result.image).digest('hex') : ''), same = !!prev && prev.at === changes && prev.text === raw;
         // 2.45: a long result that is exactly the same as before is not sent again in full (seen: a CAD tool's command list
         // read again and again until the chat was full, on a laptop gear run).
         if (same && String(result.text).length > 1500) result.text = String(result.text).slice(0, 500) + '\n[… the rest is exactly the same as the earlier result of this same step in this answer, so it is left out to save room.]';
         if (same) result.text += '\n(You already did exactly this step earlier in this answer and got the same result. Do not repeat it: go on to the next step of your plan.)';
         if (same && result.image) result = { ...result, image: undefined };   // 2.47: the same picture is not sent a second time
-        if (!prev && result.ok !== false && changing(call.name)) changes++;
+        if ((!prev || (!same && call.name === 'run_command')) && result.ok !== false && changing(call.name) && !(call.name === 'run_command' && headway.onlyLooks(String((args || {}).command || '')))) changes++;
         seen.set(key, { text: raw, same, at: changes });   // the tool's own answer, so a third identical step is noticed too
         // 2.39.2: models also re-measure the same spot with slightly different numbers. From the 6th such step a note
         // asks them to move on; nothing is refused, since building can need many similar steps.
@@ -1893,13 +1955,19 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (result.picture && saveImage) { try { shots = [saveImage(result.picture)]; } catch (e) { result = { ...result, ok: false, summary: 'could not be saved', text: `Error: the picture could not be saved: ${e.message}` }; } }
       if (result.video && saveClip) { try { shots = [saveClip(result.video)]; } catch (e) { result = { ...result, ok: false, summary: 'could not be saved', text: `Error: the video could not be saved: ${e.message}` }; } }
       // 2.120: a sound file, or a voice over the chat's newest video.
-      if (result.sound && saveSound) { try { shots = [await saveSound(result.sound, result.over)]; } catch (e) { result = { ...result, ok: false, summary: 'could not be saved', text: `Error: the speech could not be saved: ${e.message}` }; } }
+      if (result.sound && saveSound) { try { shots = [await saveSound(result.sound, result.over)]; } catch (e) { result = { ...result, ok: false, summary: 'could not be saved', text: `Error: the sound could not be saved: ${e.message}` }; } }
       // 2.162: what was made is also saved in the user's Oakbloom folder; the model gets the path, for "where is it?".
       if (shots && keepMade && (result.picture || result.video || result.sound)) {
         const a = args || {};
-        try { savedAs = await keepMade(shots[0].id, a.prompt || a.instruction || a.text); result.text += ` Saved as ${savedAs}`; } catch (e) { console.log(`[made] not saved in the user's folder: ${e.message}`); }
+        try { savedAs = await keepMade(shots[0].id, a.prompt || a.instruction || a.text || String(a.title || '').replace(/[,.;:]+/g, ' ')); result.text += ` Saved as ${savedAs}`; } catch (e) { console.log(`[made] not saved in the user's folder: ${e.message}`); }
       }
       if (typeof result.text === 'string' && result.text.length > FULL_CHARS) result.text = result.text.slice(0, FULL_CHARS) + `\n[the result went on for ${(result.text.length - FULL_CHARS).toLocaleString('en-US')} more characters, which were not kept]`;
+      // 2.204: a cut that a part cannot get was asked for again and again, for 20 minutes, before the user heard of it. Not for web pages:
+      // five sites that do not answer say the same and are five different things.
+      if (!refused && !result.notWritten && !/^(web_|read_web|search_|find_|remember|forget)/.test(call.name) && typeof result.text === 'string' && (connectors && connectors.has(call.name) ? BP.failed(result) : result.ok === false)) {
+        const k = headway.errorOf({ name: call.name, text: result.text }), n = (refusals.get(k) || 0) + 1; refusals.set(k, n);
+        if (n >= 3) result = { ...result, text: `${result.text}\n[Oakbloom: the same answer for the ${n}${n === 3 ? 'rd' : 'th'} time. Another try like it will end the same way. Do it in a really different way, or stop and tell the user plainly what cannot be done.]` };
+      }
       if (!refused) done.push({ name: call.name, ok: connectors && connectors.has(call.name) ? !BP.failed(result) : result.ok !== false, text: result.text, notWritten: result.notWritten });
       tried.push({ name: call.name, args, ok: result.ok, text: result.text, setup: result.setup, notWritten: !!refused || result.notWritten, made: !!(result.file || (result.files && result.files.length)), bad: !!(result.faults && result.faults.length) || /^\d+ error/.test(String(result.summary || '')), onComputer });
       let sketchEnd;                                         // 2.130: where the sketches end in the result of a finished build

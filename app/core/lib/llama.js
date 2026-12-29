@@ -59,6 +59,14 @@ function makeClient(baseUrl) {
     return r.json();
   }
 
+  // How many tokens the engine has written in the request it works on, or null when it does not say.
+  async function written(model) {
+    try {
+      const r = await fetch(`${base}/slots${model ? `?model=${encodeURIComponent(model)}` : ''}`, { signal: AbortSignal.timeout(3000) }), j = r.ok ? await r.json() : null, s = Array.isArray(j) && j.find(x => x && x.is_processing);
+      const t = s && (Array.isArray(s.next_token) ? s.next_token[0] : s.next_token); return t && Number.isFinite(t.n_decoded) ? t.n_decoded : null;
+    } catch { return null; }
+  }
+
   // One streamed model call. Calls onEvent({type:'text'|'thinking'|'speed', ...}) while it runs and
   // resolves to { content, thinking, toolCalls, finishReason, stats }.
   async function streamChat({ model, messages, tools, signal, onEvent, extra }) {
@@ -72,11 +80,21 @@ function makeClient(baseUrl) {
     let first = null, reading = false;
     const stall = new AbortController();
     let stallTimer = null, stalled = false;
-    let limit = 0; const arm = ms => { limit = ms; clearTimeout(stallTimer); stallTimer = setTimeout(() => { stalled = true; stall.abort(); }, ms); };
+    let limit = 0, unread = 0, over = false;
+    const arm = ms => { limit = ms; clearTimeout(stallTimer); const t = stallTimer = setTimeout(async () => {
+      // 2.204: nothing comes, but is the engine writing? It holds back a tool call that it cannot make sense of (seen: 3,776 tokens written
+      // evenly while the user read that the graphics driver may be stuck). Then once more as long, and after that it is a step that could not be read.
+      const n = await written(model); let writes = false;
+      if (n !== null && t === stallTimer && !over) { await new Promise(r => setTimeout(r, Math.min(1500, ms / 3))); const m = await written(model); writes = m !== null && m > n; }
+      if (t !== stallTimer || over) return;                  // something came in the meantime
+      if (writes && ++unread < 2) return arm(ms);
+      stalled = true; stall.abort();
+    }, ms); };
     arm(STALL_FIRST_MS);
     const both = signal ? AbortSignal.any([signal, stall.signal]) : stall.signal;
     const stalledError = () => {
       const secs = Math.round(limit / 1000);
+      if (unread > 1) return Object.assign(new Error(`Failed to parse tool call: the engine wrote for ${2 * secs} seconds and nothing of it could be read`), { unread: true });
       // 2.100: with the memory full, Windows moves the model to the disk and the engine crawls; that is not the graphics
       // driver (seen on an 8 GB / 32 GB laptop with QuickSurface open: 96 % memory, 494 tokens read in 71 s).
       const mem = memoryFull();
@@ -90,9 +108,9 @@ function makeClient(baseUrl) {
       r = await fetch(`${base}/v1/chat/completions`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: both,
       });
-    } catch (e) { clearTimeout(stallTimer); throw stalled ? stalledError() : e; }
+    } catch (e) { over = true; clearTimeout(stallTimer); throw stalled ? stalledError() : e; }
     if (!r.ok || !r.body) {
-      clearTimeout(stallTimer);
+      over = true; clearTimeout(stallTimer);
       const text = await r.text().catch(() => '');
       // The engine's own words instead of its JSON (2.24.1), with its numbers kept for the Core.
       let j = null; try { j = JSON.parse(text).error || null; } catch {}
@@ -118,7 +136,7 @@ function makeClient(baseUrl) {
         const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
         if (!line.startsWith('data:')) continue;   // also skips the engine's keep-alive pings, which come even when it is stuck
         // Only real data counts as a sign of life. Once the engine reports reading progress or writes, the short limit applies.
-        arm(first !== null ? STALL_MS : reading ? readingLimit(readSpeed) : STALL_FIRST_MS);
+        unread = 0; arm(first !== null ? STALL_MS : reading ? readingLimit(readSpeed) : STALL_FIRST_MS);
         const data = line.slice(5).trim();
         if (data === '[DONE]') { done = true; continue; }
         if (!data) continue;
@@ -142,7 +160,7 @@ function makeClient(baseUrl) {
             const c = calls[i] || (calls[i] = { id: '', name: '', arguments: '' });
             if (tc.id) c.id = tc.id;
             if (tc.function && tc.function.name) c.name += tc.function.name;
-            if (tc.function && tc.function.arguments) c.arguments += tc.function.arguments;
+            if (tc.function && tc.function.arguments) { c.arguments += tc.function.arguments; onEvent({ type: 'step', name: c.name, text: tc.function.arguments }); }
           }
           counted = true;
         }
@@ -158,7 +176,7 @@ function makeClient(baseUrl) {
       }
     }
     } catch (e) { throw stalled ? stalledError() : e; }
-    finally { clearTimeout(stallTimer); }
+    finally { over = true; clearTimeout(stallTimer); }
 
     // 2.38: the engine died in the middle (e.g. the graphics driver reset): the stream just ends. Not a finished answer.
     if (!done && !finishReason && !(signal && signal.aborted)) {
