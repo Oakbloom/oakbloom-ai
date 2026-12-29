@@ -500,8 +500,16 @@ function align(M, Sc, ixS) {
 
 // 2.143, for the 3D viewer (lib/partview.js): the model laid onto the scan as compare() does it, and how far off it then
 // lies (the middle distance).
+// A part written in squared axes, back in the frame it was built in (D transposed; about the middle of its box when
+// the file says so).
+function unturn(M, turn) {
+  const Rt = [0, 1, 2].map(i => [0, 1, 2].map(j => turn[j][i]));
+  if (!turn.mid) return moveMesh(M, Rt, [0, 0, 0]);
+  const b = boxOf(M), c = [0, 1, 2].map(k => (b.min[k] + b.max[k]) / 2);
+  return moveMesh(M, Rt, [0, 1, 2].map(i => c[i] - (Rt[i][0] * c[0] + Rt[i][1] * c[1] + Rt[i][2] * c[2])));
+}
 function place(M, Sc, turn) {
-  const M0 = turn ? moveMesh(M, [0, 1, 2].map(i => [0, 1, 2].map(j => turn[j][i])), [0, 0, 0]) : M, al = align(M0, Sc, makeIndex(Sc));
+  const M0 = turn ? unturn(M, turn) : M, al = align(M0, Sc, makeIndex(Sc));
   return { tri: al.moved ? moveMesh(M0, al.R, al.t) : M0, off: al.s };
 }
 
@@ -636,9 +644,13 @@ function stlTurn(file) {
   try {
     if (path.extname(file).toLowerCase() !== '.stl') return null;
     const fd = fs.openSync(file, 'r'), b = Buffer.alloc(80); fs.readSync(fd, b, 0, 80, 0); fs.closeSync(fd);
-    if (b.toString('latin1', 0, 8) !== 'OAKTURN1') return null;
+    const tag = b.toString('latin1', 0, 8);
+    if (tag !== 'OAKTURN1' && tag !== 'OAKTURN2') return null;
     const d = []; for (let k = 0; k < 9; k++) d.push(b.readDoubleLE(8 + 8 * k));
-    return d.every(Number.isFinite) ? [d.slice(0, 3), d.slice(3, 6), d.slice(6, 9)] : null;
+    if (!d.every(Number.isFinite)) return null;
+    const D = [d.slice(0, 3), d.slice(3, 6), d.slice(6, 9)];
+    D.mid = tag === 'OAKTURN2';                              // 2.204: the turn is about the middle of the part's box, not the file's origin
+    return D;
   } catch { return null; }
 }
 // 2.161: a mesh without the closed shells that lie INSIDE its biggest shell (hollows sealed inside the part: a file
@@ -696,7 +708,7 @@ function outerOnly(T) {
 function compare(modelFile, scanFile, opts = {}) {
   const Sc = outerOnly(readMesh(scanFile)), turn = stlTurn(modelFile);
   // (the part back in the frame it was built in: D transposed)
-  const M0 = turn ? moveMesh(readMesh(modelFile), [0, 1, 2].map(i => [0, 1, 2].map(j => turn[j][i])), [0, 0, 0]) : readMesh(modelFile);
+  const M0 = turn ? unturn(readMesh(modelFile), turn) : readMesh(modelFile);
   const ixS = makeIndex(Sc);
   // 2.44: line the model up with the scan first (a model built at the origin is still compared fairly).
   const al = align(M0, Sc, ixS);
@@ -856,4 +868,4 @@ function tools(resolve) {
   };
 }
 
-module.exports = { tools, sketchesOf, meshVolume, readMesh, outerOnly, render, compare, view, boxOf, png, ownAxes, partAxes, turnOf, toFrame, tilt, scanNoise, fromCad, stlTurn, place, pointTri, bands };
+module.exports = { tools, sketchesOf, meshVolume, readMesh, outerOnly, render, compare, view, boxOf, png, ownAxes, partAxes, turnOf, toFrame, tilt, scanNoise, fromCad, stlTurn, unturn, place, pointTri, bands };

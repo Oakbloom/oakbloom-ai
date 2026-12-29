@@ -652,9 +652,87 @@ def _sides(g, sizes):
             out.append({'command': 'sketch.finish', 'params': {}})
             out.append({'command': 'solid.revolve', 'params': {'axis': {'origin': r6(y['o']), 'dir': r6(y['a'])}, 'operation': 'cut', 'targets': [whole], 'name': f'TurnedSeat{k}'}})
             continue
+        if q.get('dome') or q.get('foot'):                   # 2.204: a round boss whose flank is part of a ball, or with a rounded foot
+            y = q.get('dome') or q['foot']
+            a3 = np.array(y['a'], float)
+            u3 = np.cross(a3, [1.0, 0.0, 0.0] if abs(a3[0]) < 0.9 else [0.0, 1.0, 0.0])
+            for c_ in (_dome if q.get('dome') else _foot)(y, k, r6(y['c']), r6(a3), r6(u3 / np.linalg.norm(u3))):
+                if c_['command'] == 'solid.revolve':
+                    c_['params']['targets'] = [whole]
+                out.append(c_)
+            continue
+        if q.get('cyl'):                                     # 2.204: a round hole that is wider at an end
+            y = q['cyl']
+            out.append({'command': 'solid.hole', 'params': {'position': r6(y['p']), 'direction': r6(y['a']), 'diameter': round(2 * float(y['r']), 3), 'from_position': True,
+                                                            'depth': round(float(y['len']), 3), 'targets': [whole], 'name': f'WideEnd{k}'}})
+            continue
+        if q.get('lo') is not None:                          # 2.204: the room under a lip: a plain box
+            if q.get('fillets') and 'the roundings in a room under a lip' not in left:
+                left.append('the roundings in a room under a lip')
+            lo_, hi_, t_ = [float(v) for v in q['lo']], [float(v) for v in q['hi']], math.radians(float(q.get('turn') or 0.0))
+            out.append({'command': 'sketch.create', 'params': {'plane': {'origin': [0.0, 0.0, lo_[2]], 'x_dir': r6([math.cos(t_), math.sin(t_), 0.0]), 'y_dir': r6([-math.sin(t_), math.cos(t_), 0.0])},
+                                                               'name': f'LipRoom{k}Sketch', 'offset': 0}})
+            out.append({'command': 'sketch.line', 'params': {'points': [[lo_[0], lo_[1]], [hi_[0], lo_[1]], [hi_[0], hi_[1]], [lo_[0], hi_[1]]], 'closed': True}})
+            out.append({'command': 'sketch.finish', 'params': {}})
+            out.append({'command': 'solid.extrude', 'params': {'distance': round(hi_[2] - lo_[2], 4), 'operation': 'cut', 'targets': [whole], 'name': f'LipRoom{k}'}})
+            continue
         out += _slope_cut(q['slope'], k, left, whole)
     par = sorted((c for c in out if c['command'] == 'parameters.add'), key=order_)
     return par + [c for c in out if c['command'] != 'parameters.add'], left
+
+
+def _dome(y, k, c3, a3, u3):
+    """2.204: a round boss cut to a ball, as two turned outlines through its axis: the ring the ball has outside the
+    boss is added, what the boss has outside the ball is cut."""
+    R, t0, t1 = float(y['r']), float(y['t0']), float(y['t1'])
+    ra, rb, tm = math.sqrt(max(R * R - t0 * t0, 0.0)), math.sqrt(max(R * R - t1 * t1, 0.0)), 0.5 * (t0 + t1)
+    r4 = lambda v: [round(float(q), 4) for q in v]
+    arc = {'command': 'sketch.arc.three_point', 'params': {'start': r4([t1, rb]), 'through': r4([tm, math.sqrt(R * R - tm * tm)]), 'end': r4([t0, ra])}}
+    out = []
+    for nm, pts, op in ((f'BallBoss{k}Ring', [[t0, ra], [t1, ra], [t1, rb]], 'join'), (f'BallBoss{k}', [[t0, ra], [t0, rb + 0.5], [t1, rb + 0.5], [t1, rb]], 'cut')):
+        out.append({'command': 'sketch.create', 'params': {'plane': {'origin': c3, 'x_dir': a3, 'y_dir': u3}, 'name': nm + 'Sketch', 'offset': 0}})
+        out.append({'command': 'sketch.line', 'params': {'points': [r4(q) for q in pts]}})
+        out.append(arc)
+        out.append({'command': 'sketch.finish', 'params': {}})
+        out.append({'command': 'solid.revolve', 'params': {'axis': {'origin': c3, 'dir': a3}, 'operation': op, 'name': nm}})
+    a_, u_ = np.asarray(a3, float), np.asarray(u3, float)
+    for m, hl in enumerate(y.get('holes') or [], 1):         # holes that open in the face under the rounding stay open
+        nm = f'RoundFoot{k}Hole{m}'
+        out.append({'command': 'sketch.create', 'params': {'plane': {'origin': [round(float(q), 6) for q in np.asarray(hl[:3], float)], 'x_dir': u3, 'y_dir': [round(float(q), 6) for q in np.cross(a_, u_)]}, 'name': nm + 'Sketch', 'offset': 0}})
+        out.append({'command': 'sketch.circle.center', 'params': {'center': [0, 0], 'diameter': round(2 * float(hl[3]), 4)}})
+        out.append({'command': 'sketch.finish', 'params': {}})
+        out.append({'command': 'solid.extrude', 'params': {'distance': round(max(R, top if ext else R) + 0.2, 4), 'operation': 'cut', 'name': nm}})
+    return out
+
+
+def _foot(y, k, c3, a3, u3):
+    """2.204: the rounded foot of a round boss, as two turned outlines through its axis (as oak_levels.foot_cut): the
+    corner between boss and face is cleared, then filled up to the rounding."""
+    rb, R = float(y['rb']), float(y['r'])
+    was, off, top = float(y.get('was', rb)), float(y.get('off', 0.0)), float(y.get('top', R))
+    ext = abs(was - rb) + off > 0.02 and top > R + 0.05
+    inner, outer = min(float(y.get('was0', was)) - off, rb) - 0.2, max(was + off, rb) + 0.05
+    r4 = lambda v: [round(float(q), 4) for q in v]
+    h = R * math.sqrt(0.5)
+    arc = {'command': 'sketch.arc.three_point', 'params': {'start': r4([0.0, rb + R]), 'through': r4([R - h, rb + R - h]), 'end': r4([R, rb])}}
+    clear = [[0.0, inner], [0.0, rb + R], [R, rb + R]] + ([[R, outer], [top, outer], [top, inner]] if ext else [[R, inner]])
+    fill = [[R, rb]] + ([[top, rb], [top, inner]] if ext else [[R, inner]]) + ([[-0.2, inner], [-0.2, rb - 0.05], [0.0, rb - 0.05], [0.0, rb + R]] if y.get('holes') else [[-0.2, inner], [-0.2, rb + R], [0.0, rb + R]])
+    out = []
+    for nm, pts, op in ((f'RoundFoot{k}Air', clear, 'cut'), (f'RoundFoot{k}', fill, 'join')):
+        out.append({'command': 'sketch.create', 'params': {'plane': {'origin': c3, 'x_dir': a3, 'y_dir': u3}, 'name': nm + 'Sketch', 'offset': 0}})
+        out.append({'command': 'sketch.line', 'params': dict(points=[r4(q) for q in pts], **({'closed': True} if op == 'cut' else {}))})
+        if op == 'join':
+            out.append(arc)
+        out.append({'command': 'sketch.finish', 'params': {}})
+        out.append({'command': 'solid.revolve', 'params': {'axis': {'origin': c3, 'dir': a3}, 'operation': op, 'name': nm}})
+    a_, u_ = np.asarray(a3, float), np.asarray(u3, float)
+    for m, hl in enumerate(y.get('holes') or [], 1):         # holes that open in the face under the rounding stay open
+        nm = f'RoundFoot{k}Hole{m}'
+        out.append({'command': 'sketch.create', 'params': {'plane': {'origin': [round(float(q), 6) for q in np.asarray(hl[:3], float)], 'x_dir': u3, 'y_dir': [round(float(q), 6) for q in np.cross(a_, u_)]}, 'name': nm + 'Sketch', 'offset': 0}})
+        out.append({'command': 'sketch.circle.center', 'params': {'center': [0, 0], 'diameter': round(2 * float(hl[3]), 4)}})
+        out.append({'command': 'sketch.finish', 'params': {}})
+        out.append({'command': 'solid.extrude', 'params': {'distance': round(max(R, top if ext else R) + 0.2, 4), 'operation': 'cut', 'name': nm}})
+    return out
 
 
 def _levels(g, sizes, pfx='', plain=False):
@@ -1312,6 +1390,14 @@ def _levels(g, sizes, pfx='', plain=False):
         if c.get('slope'):                                   # 2.145: a sloping flat face cut to its plane
             cmds.extend(_slope_cut(c['slope'], k, left, None, lambda q: np.array([ct * q[0] - st * q[1], st * q[0] + ct * q[1], q[2] - g['BASE']]), lambda q: np.array([ct * q[0] - st * q[1], st * q[0] + ct * q[1], q[2]])))
             continue
+        if c.get('dome') or c.get('foot'):                   # 2.204: a round boss whose flank is part of a ball, or with a rounded foot
+            y = c.get('dome') or c['foot']
+            tidy_ = lambda v: [0.0 if abs(q) < 1e-9 else round(float(q), 9) for q in v]
+            c3 = [round(float(v), 6) for v in list(P(y['c'][:2])) + [float(y['c'][2]) - g['BASE']]]
+            a3 = np.array(list(P(y['a'][:2])) + [float(y['a'][2])])
+            u3 = np.cross(a3, [1.0, 0.0, 0.0] if abs(a3[0]) < 0.9 else [0.0, 1.0, 0.0])
+            cmds.extend((_dome if c.get('dome') else _foot)(y, k, c3, tidy_(a3 / np.linalg.norm(a3)), tidy_(u3 / np.linalg.norm(u3))))
+            continue
         if c.get('cyl'):
             y = c['cyl']
             d = P(y['a'][:2]) + [y['a'][2]]
@@ -1363,6 +1449,51 @@ def _levels(g, sizes, pfx='', plain=False):
         (x0, y0, z0), (x1, y1, z1) = [float(v) for v in c['lo']], [float(v) for v in c['hi']]
         tr = math.radians(float(c.get('turn') or 0.0))
         cr, sr = math.cos(tr), math.sin(tr)
+        fls = c.get('fillets') or []
+        if fls and len({(int(fl['j']), int(fl['q'])) for fl in fls}) == 1:
+            # 2.204: roundings left standing in the cut's corners (the room under a lip: at its floor, under the lip):
+            # the cut's outline seen along the wall, with those corners rounded, cut over the wall's length
+            lo_, hi_ = [x0, y0, z0], [x1, y1, z1]
+            jx, qx = int(fls[0]['j']), int(fls[0]['q'])
+            w = 3 - jx - qx
+            e = [np.array([cr, sr, 0.0]), np.array([-sr, cr, 0.0]), np.array([0.0, 0.0, 1.0])]
+            even = (jx, qx, w) in ((0, 1, 2), (1, 2, 0), (2, 0, 1))
+            xa, ya = (jx, qx) if even else (qx, jx)
+            pt = lambda vj, vq: [round(vj if even else vq, 4), round(vq if even else vj, 4)]
+            rad = {(int(fl['at']), int(fl['end'])): float(fl['r']) for fl in fls}
+            V3 = lambda v: P(v[:2]) + [float(v[2])]
+            td_ = lambda v: [0.0 if abs(x_) < 1e-6 else round(float(x_), 9) for x_ in v]
+            o3 = V3(lo_[w] * e[w])
+            o3[2] = round(o3[2] - g['BASE'], 4)
+            add('sketch.create', plane={'origin': o3, 'x_dir': td_(V3(e[xa])), 'y_dir': td_(V3(e[ya]))}, name=f'SideCut{k}Sketch', offset=0)
+            run = []
+            for at, end in ((0, 0), (1, 0), (1, 1), (0, 1)):                 # round the outline, corner by corner
+                cj_, cq_ = (lo_[jx], hi_[jx])[at], (lo_[qx], hi_[qx])[end]
+                r_ = rad.get((at, end))
+                if not r_:
+                    run.append(pt(cj_, cq_))
+                    continue
+                sj, sq = (1.0, -1.0)[at], (1.0, -1.0)[end]
+                a_, b_ = (cj_, cq_ + sq * r_), (cj_ + sj * r_, cq_)             # (on the wall, on the floor)
+                first, last = (a_, b_) if at == end else (b_, a_)               # (the way round: wall to floor at two corners, floor to wall at the others)
+                h_ = r_ * (1.0 - math.sqrt(0.5))
+                run.append(pt(*first))
+                if len(run) > 1:
+                    add('sketch.line', points=run)
+                add('sketch.arc.three_point', start=pt(*first), through=pt(cj_ + sj * h_, cq_ + sq * h_), end=pt(*last))
+                run = [pt(*last)]
+            head_ = next(c_ for c_ in cmds[::-1] if c_['command'] == 'sketch.create')
+            k0 = len(cmds) - 1 - cmds[::-1].index(head_)
+            start_ = next((c_['params'].get('points', [c_['params'].get('start')])[0] for c_ in cmds[k0 + 1:] if c_['command'] in ('sketch.line', 'sketch.arc.three_point')), None)
+            if start_ is not None and run[-1] != start_:
+                run.append(start_)
+            if len(run) > 1:
+                add('sketch.line', points=run)
+            add('sketch.finish')
+            add('solid.extrude', distance=round(hi_[w] - lo_[w], 4), operation='cut', name=f'SideCut{k}')
+            continue
+        if fls:
+            left.append('the roundings in a room under a lip')
         add('sketch.create', plane='XY', name=f'SideCut{k}Sketch', offset=round(z0 - g['BASE'], 4))
         add('sketch.line', points=[P([cr * x - sr * y_, sr * x + cr * y_]) for x, y_ in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], closed=True)
         add('sketch.finish')
@@ -1464,6 +1595,16 @@ def replay(cmds):
                 body = named_[p['targets'][0]]
             was_ = body
             body = tool if op == 'new' or body is None else (body.cut(tool) if op == 'cut' else body.fuse(tool))
+            if op == 'join' and was_ is not None and body.Solids() and was_.isValid() and not body.isValid():
+                # 2.204: a plug joined into a hole left the body not valid, and the next cut in it turned it inside out
+                for try_ in (lambda: body.copy().clean(), lambda: was_.fuse(tool).clean(), lambda: was_.fuse(tool, tol=1e-4), lambda: was_.copy().fuse(tool.fix(), tol=1e-5).clean()):
+                    try:
+                        b2_ = try_()
+                    except Exception:
+                        continue
+                    if b2_.Solids() and b2_.isValid() and abs(b2_.Volume() - body.Volume()) < 0.01 * abs(body.Volume()):
+                        body = b2_
+                        break
             if op in ('cut', 'join') and was_ is not None and not body.Solids() and (op == 'join' or tool.Volume() < 0.999 * was_.Volume()):
                 # 2.159: this kernel's cut or join can come back empty on a body that an intersection of sides left
                 # (the Prusa belt holder's nut seat: the whole part gone, the list thrown away); on a copy or with a hair of tolerance it works
@@ -1492,11 +1633,14 @@ def replay(cmds):
             elif p.get('targets'):
                 named_[p['targets'][0]] = body
         elif k == 'solid.revolve':                           # (a full turn of one closed outline about an axis in its plane, cut out)
-            assert p.get('operation') == 'cut' and sk.get('M') is not None and isinstance(p['axis'], dict)
+            assert p.get('operation') in ('cut', 'join') and sk.get('M') is not None and isinstance(p['axis'], dict)
             ws = [w for w in cq.Wire.combine(sk['edges'], tol=1e-3)]
             assert len(ws) == 1 and ws[0].IsClosed(), f"{sk['name']}: not one closed outline"
             o_, d_ = V(*p['axis']['origin']), V(*p['axis']['dir'])
             tool = cq.Solid.revolve(ws[0].transformShape(sk['M']), [], 360.0, o_, o_ + d_)
+            if p.get('operation') == 'join':                 # (2.204: a ring turned onto the part)
+                body = _clean(body.fuse(tool))
+                continue
             nb = body.cut(tool)
             body = _clean(nb) if nb.Solids() else body.copy().cut(tool)
         elif k == 'solid.combine':
@@ -1535,11 +1679,14 @@ def replay(cmds):
                     dp = (R - r_) / math.tan(math.radians(val(q.get('cs_angle', 90))) / 2)
                     tool = tool.fuse(cq.Solid.makeCone(R, r_, dp, at, d_)).fuse(cq.Solid.makeCylinder(R, 1.0, at - d_ * 1.0, d_))
             cut_ = _clean(body.cut(tool))
-            if not seats and p.get('from_position') and not cut_.Volume() < body.Volume() - 1e-6:
-                # (this kernel now and then returns the body uncut where a cylinder's seam lies in a wall: a hair wider)
+            most_ = math.pi * (val(p['diameter']) / 2 + 0.02) ** 2 * (L + 0.2) + 1e-3
+            good_ = lambda c_: body.Volume() - most_ < c_.Volume() < body.Volume() - 1e-6
+            if not seats and p.get('from_position') and not good_(cut_):
+                # (this kernel now and then returns the body uncut where a cylinder's seam lies in a wall: a hair wider.
+                # 2.204: or a body turned inside out, with far more gone than the hole holds)
                 for dr_, sh_, dl_ in ((0.02, 0.0, 0.0), (0.0, 0.4, -0.3), (0.0, 0.17, 0.11)):
                     cut_ = _clean(body.cut(cq.Solid.makeCylinder(val(p['diameter']) / 2 + dr_, L + dl_, pos - dr * sh_, dr)))
-                    if cut_.Volume() < body.Volume() - 1e-6:
+                    if good_(cut_):
                         break
             body = cut_
             if p.get('targets'):
@@ -1890,6 +2037,23 @@ def write(design, path, step=None, log=lambda s: None):
             if again.get('same'):
                 cmds, info['check'] = keep_, again
                 info['left_out'] = left = left + ['sloping, curved and free-form faces']
+                info['features'] = sum(1 for c in cmds if c['command'].startswith('solid.'))
+        late_ = re.compile(r'(WideEnd|LipRoom|BallBoss|RoundFoot)\d+(Ring|Air|Hole\d+)?(Sketch)?$')
+        if not info['check'].get('same') and any(late_.match(str(c['params'].get('name', ''))) for c in cmds):
+            # (2.204: what was read on the finished part, a wider hole end, the room under a lip, a boss cut to a ball, does
+            # not come out in this list's own build (a cut in a body of all but coinciding sides): the list without it, said so)
+            keep_, skip = [], False
+            for c in cmds:
+                nm = str(c['params'].get('name', ''))
+                skip = skip or bool(late_.match(nm))
+                if not skip:
+                    keep_.append(c)
+                if skip and c['command'] in ('solid.hole', 'solid.extrude', 'solid.revolve'):
+                    skip = False
+            again = checked(keep_)
+            if again.get('same'):
+                cmds, info['check'] = keep_, again
+                info['left_out'] = left = left + ['wider hole ends, rooms under a lip and ball-shaped bosses']
                 info['features'] = sum(1 for c in cmds if c['command'].startswith('solid.'))
         if not info['check'].get('same') and any(c['command'] == 'solid.combine' for c in cmds):
             for alt in _orders(cmds):                        # sides: another order of cutting them against each other

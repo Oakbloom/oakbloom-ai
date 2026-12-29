@@ -399,7 +399,10 @@ class Session:
         if cmd not in COMMANDS:
             raise CadError(f'{cmd!r} is not a command. This part\'s sizes: id "parameters.list" shows them, id "parameters.change" with params {{changes: {{name: "12 mm"}}}} changes them.')
         raise CadError(f"this part is the one Oakbloom built from the scan ({os.path.basename(script)}): its sizes are named values. "
-                       'parameters.list shows them, parameters.change changes them and builds the part again. For other changes start a new design with file.new.')
+                       'parameters.list shows them, parameters.change changes them and builds the part again. A cut or a new shape cannot be added to '
+                       'this part here: say so to the user (it is done in a CAD program, on the STEP file). file.new only if the user asked for another, new part.')
+        # (2.204: "For other changes start a new design with file.new" sent a model that was asked for one cut into
+        # drawing the whole part again from nothing: 20 minutes, a worse part)
 
     def change(self, ch):
         old = dict(self.params)

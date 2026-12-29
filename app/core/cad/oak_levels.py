@@ -1123,6 +1123,89 @@ def seat_ends(body, c_):
     return dict(c_, p=(p_ + (s0 - m0) * a_).tolist(), a=a_.tolist(), u=u_.tolist(), len=s1 + m1 - s0 + m0, plug=[r_, m0, s1 - s0], ends=ends)
 
 
+def dome_cut(cq, body, c_):
+    """2.204: a round boss cut to a ball between its flat end and the face it stands on: {'c': the ball's centre, 'r',
+    'a': from the centre towards the flat end, 't0' / 't1': how far along a the flat end and the foot lie}. What the
+    ball has outside the boss as drawn is added as a ring, and what the boss has outside the ball is taken away."""
+    c, a = np.asarray(c_['c'], float), np.asarray(c_['a'], float)
+    R, t0, t1 = float(c_['r']), float(c_['t0']), float(c_['t1'])
+    ra, rb = math.sqrt(max(R * R - t0 * t0, 0.0)), math.sqrt(max(R * R - t1 * t1, 0.0))
+    V = lambda q: cq.Vector(*np.asarray(q, float).tolist())
+    ball = cq.Solid.makeSphere(R, V(c), cq.Vector(0, 0, 1), -90, 90, 360)
+    slab = lambda r: cq.Solid.makeCylinder(r, t0 - t1, V(c + t1 * a), V(a))
+    ring = ball.intersect(slab(rb + 1.0)).cut(cq.Solid.makeCylinder(ra, (t0 - t1) + 2.0, V(c + (t1 - 1.0) * a), V(a)))
+    return body.fuse(ring).cut(slab(rb + 0.5).cut(ball)).clean()
+
+
+def room_tool(cq, g):
+    """The tool for a box cut {'lo', 'hi'} with its optional 'turn' about z and (2.204) 'fillets': roundings left
+    standing in the box's corners along one of its edges, each {'j': the axis square to the wall, 'at': 0 or 1 for the
+    wall at lo or hi of it, 'q': the axis the rounding turns towards, 'end': 0 or 1 for that end, 'r'}. 'stay': the
+    roundings of the boxes beside it, each with its own 'lo' and 'hi': they are not cut away where the boxes cross
+    (two rooms meeting in a corner: each one's rounding runs on to the other's)."""
+    lo, hi = np.asarray(g['lo'], float), np.asarray(g['hi'], float)
+    tool = cq.Solid.makeBox(*(hi - lo).tolist(), cq.Vector(*lo.tolist()))
+
+    def fill(lo, hi, fl):
+        j, q, r = int(fl['j']), int(fl['q']), float(fl['r'])
+        w = 3 - j - q
+        sj, sq = (1.0 if not fl['at'] else -1.0), (1.0 if not fl['end'] else -1.0)
+        cj, cq_ = (lo[j] if not fl['at'] else hi[j]), (lo[q] if not fl['end'] else hi[q])
+        a0, a1 = np.zeros(3), np.zeros(3)
+        a0[j], a0[q], a0[w] = min(cj, cj + sj * r), min(cq_, cq_ + sq * r), lo[w]
+        a1[j], a1[q], a1[w] = max(cj, cj + sj * r), max(cq_, cq_ + sq * r), hi[w]
+        c = np.zeros(3)
+        c[j], c[q], c[w] = cj + sj * r, cq_ + sq * r, lo[w] - 0.5
+        d = np.zeros(3)
+        d[w] = 1.0
+        return cq.Solid.makeBox(*(a1 - a0).tolist(), cq.Vector(*a0.tolist())).cut(cq.Solid.makeCylinder(r, hi[w] - lo[w] + 1.0, cq.Vector(*c.tolist()), cq.Vector(*d.tolist())))
+    for fl in g.get('fillets') or []:
+        tool = tool.cut(fill(lo, hi, fl))
+    for fl in g.get('stay') or []:
+        tool = tool.cut(fill(np.asarray(fl['lo'], float), np.asarray(fl['hi'], float), fl))
+    if g.get('turn'):                                        # (a box square to faces that stand turned about the levels' direction)
+        tool = tool.rotate(cq.Vector(0, 0, 0), cq.Vector(0, 0, 1), float(g['turn']))
+    return tool
+
+
+def foot_cut(cq, body, c_):
+    """2.204: the rounded foot of a round boss, where it meets the face it stands on: {'c': the point of the boss's
+    axis on that face, 'a': along the boss away from the face, 'rb': the boss's radius, 'r': the rounding}. The
+    corner between boss and face is filled up to the rounding, and what stands in the rounding's air (a chamfer
+    drawn there) is taken away. Both are turned outlines round the boss's axis."""
+    c, a = np.asarray(c_['c'], float), np.asarray(c_['a'], float)
+    rb, R = float(c_['rb']), float(c_['r'])
+    u = np.cross(a, [1.0, 0.0, 0.0] if abs(a[0]) < 0.9 else [0.0, 1.0, 0.0])
+    u /= np.linalg.norm(u)
+    pl = cq.Plane(origin=tuple(c.tolist()), xDir=tuple(u.tolist()), normal=tuple(np.cross(u, a).tolist()))   # (x: out from the axis, y: along it)
+    mid = (rb + R - R * math.sqrt(0.5), R - R * math.sqrt(0.5))
+    turn = lambda w: w.close().revolve(360.0, (0, 0, 0), (0, 1, 0)).val()
+    # 'was': the boss as it was drawn ('off': how far its axis stood from this one), 'top': its height above the face.
+    # A boss drawn wider or narrower than the scan has it (its outline was read on the rounding) is made the scan's
+    # size up to its end. The corner is cleared first and then filled, so that the rounding is one face.
+    was, off, top = float(c_.get('was', rb)), float(c_.get('off', 0.0)), float(c_.get('top', R))
+    ext = abs(was - rb) + off > 0.02 and top > R + 0.05
+    # the face it stands on and the boss's end as this body has them (a body built again from its recipe can stand a
+    # few ten-thousandths off: that left hair faces)
+    lv = [float((np.array(f.Center().toTuple()) - c) @ a) for f in body.Faces() if f.geomType() == 'PLANE' and float(np.array(f.normalAt().toTuple()) @ a) > 0.999999]
+    d0 = min((q for q in lv if abs(q) < 0.005), key=abs, default=0.0)
+    d1 = min((q for q in lv if abs(q - top) < 0.005), key=lambda q: abs(q - top), default=top)
+    if d0 or d1 != top:
+        c, top = c + d0 * a, d1 - d0
+        pl = cq.Plane(origin=tuple(c.tolist()), xDir=tuple(u.tolist()), normal=tuple(np.cross(u, a).tolist()))
+    inner, outer = min(float(c_.get('was0', was)) - off, rb) - 0.2, max(was + off, rb) + 0.05   # ('was0': its narrow end, when it was drawn sloping)
+    clear = cq.Workplane(pl).moveTo(inner, 0.0).lineTo(rb + R, 0.0).lineTo(rb + R, R)
+    clear = turn(clear.lineTo(outer, R).lineTo(outer, top).lineTo(inner, top) if ext else clear.lineTo(inner, R))
+    if c_.get('holes'):                                      # (with holes under the rounding the fill reaches into the part only under the boss itself: a skirt under the rounding would close them)
+        fill = cq.Workplane(pl).moveTo(inner, -0.2).lineTo(rb - 0.05, -0.2).lineTo(rb - 0.05, 0.0).lineTo(rb + R, 0.0).threePointArc(mid, (rb, R))
+    else:
+        fill = cq.Workplane(pl).moveTo(inner, -0.2).lineTo(rb + R, -0.2).lineTo(rb + R, 0.0).threePointArc(mid, (rb, R))
+    fill = turn(fill.lineTo(rb, top).lineTo(inner, top) if ext else fill.lineTo(inner, R))
+    for h in c_.get('holes') or []:                          # holes that open in the face under the rounding stay open
+        fill = fill.cut(cq.Solid.makeCylinder(float(h[3]), max(R, top if ext else R) + 0.2, cq.Vector(*(np.asarray(h[:3], float) + d0 * a).tolist()), cq.Vector(*a.tolist())))
+    return mended(body.cut(clear).fuse(fill).clean())        # (a hole through the fill can leave a face the kernel calls not valid: the part is right)
+
+
 def seat_cut(cq, body, c_):
     """The body with a nut's seat cut (flat_seats): its flat walls are cut, and where the hole drawn there reaches
     past them, the ring between them and a round is filled ('plug': the round's size, from where along the seat, how long)."""
@@ -1186,6 +1269,16 @@ def cut_boxes(body, boxes, log=lambda s: None):
                 if nb.isValid() and len(nb.Solids()) == 1:
                     body, g['cut'] = nb.Solids()[0], True
                 continue
+            elif g.get('dome'):                              # (2.204: a round boss whose flank is part of a ball)
+                nb = dome_cut(cq, body, g['dome'])
+                if nb.isValid() and len(nb.Solids()) == 1:
+                    body, g['cut'] = nb.Solids()[0], True
+                continue
+            elif g.get('foot'):                              # (2.204: the rounded foot of a round boss)
+                nb = foot_cut(cq, body, g['foot'])
+                if nb.isValid() and len(nb.Solids()) == 1:
+                    body, g['cut'] = nb.Solids()[0], True
+                continue
             elif g.get('poly'):                              # (2.150: an opening of equal flat walls, a nut's hexagon: its prism)
                 tool = poly_tool(cq, g['poly'])
             elif g.get('seat'):                              # (2.168: a turned seat lying in the part: its outline turned about its axis)
@@ -1226,11 +1319,26 @@ def cut_boxes(body, boxes, log=lambda s: None):
                 tool = cq.Solid.extrudeLinear(cq.Face.makeFromWires(cq.Wire.makePolygon(pts + [pts[0]])), cq.Vector(*(a_ * L_).tolist()))
                 tool = tool.cut(cq.Solid.makeCylinder(r_, L_ + 2.0, cq.Vector(*(p_ - a_).tolist()), cq.Vector(*a_.tolist())))
             else:
-                lo, hi = np.asarray(g['lo'], float), np.asarray(g['hi'], float)
-                tool = cq.Solid.makeBox(*(hi - lo).tolist(), cq.Vector(*lo.tolist()))
-                if g.get('turn'):                            # (a box square to faces that stand turned about the levels' direction)
-                    tool = tool.rotate(cq.Vector(0, 0, 0), cq.Vector(0, 0, 1), float(g['turn']))
+                g2 = g
+                if g.get('fillets'):                         # (its level ends onto this body's own faces: a body built again can stand a few ten-thousandths off)
+                    zs_ = [float(f_.Center().z) for f_ in body.Faces() if f_.geomType() == 'PLANE' and abs(f_.normalAt().z) > 0.999999]
+                    g2 = dict(g, lo=list(g['lo']), hi=list(g['hi']), stay=[dict(t_, lo=list(t_['lo']), hi=list(t_['hi'])) for t_ in g.get('stay') or []])
+                    for d_ in [g2] + g2['stay']:
+                        for e_ in ('lo', 'hi'):
+                            n_ = min(zs_, key=lambda z: abs(z - d_[e_][2]), default=None)
+                            if n_ is not None and abs(n_ - d_[e_][2]) < 0.003:
+                                d_[e_][2] = n_
+                tool = room_tool(cq, g2)
             nb = body.cut(tool).clean()
+            if g.get('fillets') and nb.isValid():                # (as lip_room made it: a face of no area where the tool's end lies on the floor)
+                thin_ = lambda b_: sum(1 for f_ in b_.Faces() if f_.Area() < 0.5)
+                if thin_(nb) > thin_(body):
+                    try:
+                        n2 = body.cut(tool, tol=1e-3).clean()
+                        if n2.isValid() and len(n2.Solids()) == 1 and abs(n2.Volume() - nb.Volume()) < 0.05 and thin_(n2) < thin_(nb):
+                            nb = n2
+                    except Exception:
+                        pass
             if (g.get('slope') or g.get('seat')) and not (nb.isValid() and len(nb.Solids()) == 1):
                 # (2.145: a crumb the cut leaves loose beside the face is no part of the part; a face it leaves untidy is mended)
                 sol = sorted(nb.Solids(), key=lambda q: -q.Volume())
@@ -1912,7 +2020,7 @@ def write_stl(path, tri, turn=None):
     with open(path, 'wb') as f:
         head = b'Oakbloom levels'.ljust(80, b' ')
         if turn is not None and not np.allclose(np.asarray(turn, float), np.eye(3), atol=1e-12):
-            head = b'OAKTURN1' + struct.pack('<9d', *np.asarray(turn, float).ravel())
+            head = (b'OAKTURN1' if 'turnmid' in os.environ.get('OAK_OFF', '') else b'OAKTURN2') + struct.pack('<9d', *np.asarray(turn, float).ravel())   # (2: the turn is about the middle of the part's box)
         f.write(head + struct.pack('<I', len(tri)) + rows.tobytes())
 
 
@@ -2470,9 +2578,26 @@ def no_crumbs(body, log=lambda s: None, limit=2.0, tries=160):
     return body
 
 
+def mid_shift(world, turn):
+    """2.204: the small turn the written part leaves out (turn: a point p of the caller's frame lies at D p) is a turn
+    about the file's origin, so a part lying far from it came out moved (0.06 degrees at 140 mm: 0.12 mm beside its
+    scan, though its walls were right). The part is moved so that the turn is one about the middle of its own box:
+    this is that move, for a part as it stands after the turn."""
+    if turn is None or np.allclose(np.asarray(turn, float), np.eye(3), atol=1e-12) or 'turnmid' in os.environ.get('OAK_OFF', ''):
+        return np.zeros(3)
+    bb = world.BoundingBox()
+    c0 = np.array([0.5 * (bb.xmin + bb.xmax), 0.5 * (bb.ymin + bb.ymax), 0.5 * (bb.zmin + bb.zmax)])
+    return (np.asarray(turn, float).T - np.eye(3)) @ c0
+
+
 def export(body, R, step, stl, turn=None):
     """Back into the frame the caller gave, and onto disk."""
-    return rewrite(_to_frame(body, R), step, stl, turn)
+    import cadquery as cq
+    world = _to_frame(body, R)
+    sh = mid_shift(world, turn)
+    if float(np.abs(sh).max()) > 1e-9:
+        world = world.translate(cq.Vector(*sh.tolist()))
+    return rewrite(world, step, stl, turn)
 
 
 def rewrite(world, step, stl, turn=None):
@@ -7264,6 +7389,54 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
             n2 = closeness(b2, mk)
             if n2 > near - 0.005:
                 best = (max(near, n2), dict(r, cuts=list(r.get('cuts') or []) + fs_), mk, b2)
+                near, r, body = best[0], best[1], b2
+        b2, we_ = wide_ends(body, Pf, Nf, log)               # 2.204: round holes that are wider at an end
+        if we_:
+            n2 = closeness(b2, mk)
+            if n2 > near - 0.005:
+                best = (max(near, n2), dict(r, cuts=list(r.get('cuts') or []) + we_), mk, b2)
+                near, r, body = best[0], best[1], b2
+        b2, lr_ = lip_room(body, Pf, Nf, float(mk['A'].sum()) / len(Pf), log)    # 2.204: a pocket that is wider below its rim
+        if lr_:
+            n2 = closeness(b2, mk)
+            if n2 > near + 0.002:
+                best = (n2, dict(r, cuts=list(r.get('cuts') or []) + lr_), mk, b2)
+            else:
+                log(f'room under a lip not kept ({round(100 * n2, 1)} % against {round(100 * near, 1)} % within 0.3 mm)')
+        near, r, mk, body = best
+        b2, bb_ = ball_boss(body, Pf, Nf, float(mk['A'].sum()) / len(Pf), log)   # 2.204: a round boss whose flank is part of a ball
+        if bb_:
+            r2 = dict(r, cuts=list(r.get('cuts') or []) + bb_)
+            def off_(at):                                    # an edge cut that was drawn where the ball is now
+                for g_ in bb_:
+                    d_ = np.asarray(at, float) - np.asarray(g_['dome']['c'], float)
+                    t_ = float(d_ @ np.asarray(g_['dome']['a'], float))
+                    if g_['dome']['t1'] - 0.1 < t_ < g_['dome']['t0'] + 0.1 and float(d_ @ d_) - t_ * t_ < (g_['dome']['r'] + 1.0) ** 2:
+                        return False
+                return True
+            rd_ = []
+            for q in r.get('rounds') or []:
+                at_ = [p_ for p_ in np.atleast_2d(np.asarray(q['at'], float)).tolist() if off_(p_)]
+                if at_:
+                    rd_.append(dict(q, at=at_ if np.ndim(q['at']) == 2 else at_[0]))
+            if len(rd_) < len(r.get('rounds') or []) or any(np.ndim(q['at']) == 2 and len(q2['at']) < len(q['at']) for q, q2 in zip(r.get('rounds') or [], rd_)):
+                try:
+                    r3 = dict(r2, rounds=rd_, cuts=[dict(g_) for g_ in r2['cuts']])
+                    b3 = solid_from(r3, lambda s_: None)
+                    if b3.isValid() and len(b3.Solids()) == 1 and len(b3.Faces()) <= len(b2.Faces()):
+                        r2, b2 = r3, b3
+                        log('the chamfer drawn round that boss is gone with it')
+                except Exception as e_:
+                    log(f'the chamfer round that boss stays ({str(e_)[:60]})')
+            n2 = closeness(b2, mk)
+            if n2 > near - 0.002:
+                best = (max(near, n2), r2, mk, b2)
+        near, r, mk, body = best
+        b2, fr_ = foot_round(body, Pf, Nf, float(mk['A'].sum()) / len(Pf), log)   # 2.204: a round boss with a rounded foot
+        if fr_:
+            n2 = closeness(b2, mk)
+            if n2 > near - 0.002:
+                best = (max(near, n2), dict(r, cuts=list(r.get('cuts') or []) + fr_), mk, b2)
     except Exception as e:
         log(f"nut seats: {str(e)[:100]}")
     near, rec, m, body = best
@@ -7307,6 +7480,7 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
             'drawn_as_cells': rec['raw_chains'], 'regions_merged': rec['regions_merged'], **structure(world)}
     if not np.allclose(Dturn, np.eye(3), atol=1e-12):
         info['file_turn'] = Dturn.tolist()
+        info['file_shift'] = mid_shift(world, Dturn).tolist()
     if left:
         info['side_holes_left_out'] = left
     # what was simplified or left out, in plain words (the honest list that goes with the part)
@@ -7333,6 +7507,9 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
     except Exception:
         pass
     info['left_out'] = out_
+    for k_, n_ in (('wide', 'wide_ends'), ('room', 'lip_rooms'), ('boss', 'ball_bosses'), ('foot', 'round_feet')):   # 2.204: said in the answer
+        if any(g_.get('made') == k_ for g_ in rec.get('cuts') or []):
+            info[n_] = sum(1 for g_ in rec['cuts'] if g_.get('made') == k_)
     if any(g_.get('slope') for g_ in rec.get('cuts') or []):   # (2.196: this build's sloping faces were cut into its blocks afterwards)
         info['slopes'] = len([g_ for g_ in rec['cuts'] if g_.get('slope')])
     if rec.get('patterns'):
@@ -7928,6 +8105,200 @@ def unsheet(rec, old):
         rec['chains'][ci]['pieces'] = ps
         rec['chains'][ci].pop('strip', None)
     rec['sheet'] = None
+
+
+def _wall_sizes(rec, f):
+    """2.204: the straight walls along the outlines' axes as sizes with names (the outlines stood in the design
+    script as plain coordinates: nothing to change a wall thickness or a length by). Every such wall has a place
+    along x or along y; the outermost two give the part's size that way, the others are measured in from the nearer
+    of the two, and equal distances share one name. Rounds, slanted lines and other pieces between two walls move
+    with the walls they join; where they cannot (a round between two walls facing each other, a piece that ends
+    where outlines meet) those walls keep their distance or their place. Returns None when there is nothing to
+    name, else (size lines, names, lines that define the places, point(ci, pi, k), node(id), near(x, y))."""
+    TOL = 2e-4
+    chains = rec['chains']
+    if any(c.get('strip') for c in chains):
+        return None
+    def axis(p):
+        if p[0] != 'line':
+            return None
+        dx, dy = abs(p[1][0] - p[2][0]), abs(p[1][1] - p[2][1])
+        return 0 if dx < max(TOL, 0.02 * dy) and dy > 0.01 else 1 if dy < max(TOL, 0.02 * dx) and dx > 0.01 else None   # (a wall up to a degree off its axis keeps that lean)
+    vals = [[], []]
+    for c in chains:
+        for p in c['pieces']:
+            a = axis(p)
+            if a is not None:
+                vals[a].append(0.5 * (p[1][a] + p[2][a]))
+    place = [[], []]
+    for a in (0, 1):
+        for v in sorted(vals[a]):
+            if not place[a] or v - place[a][-1] > 0.1:    # (walls a hair apart share a place and keep that hair)
+                place[a].append(v)
+    if len(place[0]) + len(place[1]) < 2:
+        return None
+    idx = lambda a, v: int(np.argmin(np.abs(np.asarray(place[a]) - v)))
+    FIX = -1
+    par = [{FIX: FIX, **{i: i for i in range(len(place[a]))}} for a in (0, 1)]
+    def root(a, i):
+        while par[a][i] != i:
+            i = par[a][i]
+        return i
+    def tie(a, i, j):
+        i, j = root(a, i), root(a, j)
+        if i != j:
+            par[a][max(i, j)] = min(i, j)                     # (the fixed one, else the lower number, leads)
+    K = [[(axis(p), None) for p in c['pieces']] for c in chains]
+    K = [[(a, idx(a, 0.5 * (p[1][a] + p[2][a]))) if a is not None else None for (a, _), p in zip(k, c['pieces'])] for k, c in zip(K, chains)]
+    nodes = rec.get('nodes') or {}
+    def node(nid):
+        """The places of the walls that end where outlines meet: [along x, along y], None for none."""
+        out = [None, None]
+        for ci, e in (nodes.get(nid) or {}).get('ends') or []:
+            q = K[ci][e] if K[ci] else None
+            if q is not None and out[q[0]] is None:
+                out[q[0]] = q[1]
+        return out
+    anchor = {}                                              # (chain, piece) -> [x place or None, y place or None]
+    for ci, c in enumerate(chains):
+        n, k = len(c['pieces']), K[ci]
+        closed = bool(c.get('closed')) or not c.get('ends')
+        if closed and all(q is None for q in k):
+            for pi in range(n):
+                anchor[(ci, pi)] = [None, None]
+            continue
+        start = next(i for i in range(n) if k[i] is not None) if closed else 0
+        order = [(start + i) % n for i in range(n)] if closed else list(range(n))
+        i = 0
+        while i < n:
+            if k[order[i]] is not None:
+                i += 1
+                continue
+            j = i
+            while j < n and k[order[j]] is None:
+                j += 1
+            # what the run joins at each end: a wall of its own outline (one place), or the point where outlines
+            # meet (the places of the walls that end there; an axis with no wall there stays where it is)
+            ends = []
+            for at_start in (True, False):
+                if at_start and (i > 0 or closed):
+                    q = k[order[i - 1]]
+                    ends.append({q[0]: q[1]})
+                elif not at_start and (j < n or closed):
+                    q = k[order[j % n]]
+                    ends.append({q[0]: q[1]})
+                else:
+                    nd = node(c['ends'][0 if at_start else 1]) if c.get('ends') else [None, None]
+                    ends.append({a: FIX if nd[a] is None else nd[a] for a in (0, 1)})
+            an = [None, None]
+            for a in (0, 1):
+                on = [e[a] for e in ends if a in e]
+                if len(on) == 2 and on[0] != on[1]:
+                    tie(a, on[0], on[1])
+                if on and on[0] != FIX:
+                    an[a] = on[0]
+                elif len(on) == 2 and on[1] != FIX:
+                    an[a] = on[1]
+            for q in range(i, j):
+                anchor[(ci, order[q])] = an
+            i = j
+    free = [sorted({root(a, i) for i in range(len(place[a]))} - {FIX}, key=lambda i: place[a][i]) for a in (0, 1)]
+    sizes, names, defs, var = [], [], [], [{}, {}]
+    num = lambda v: repr(round(float(v), 7))
+    plus = lambda base, d: base if abs(d) < 5e-8 else f'{base} {"+" if d > 0 else "-"} {num(abs(d))}'
+    shared = {}
+    for a in (0, 1):
+        g, ax = free[a], 'xy'[a]
+        if len(g) < 2:
+            continue
+        lo, hi = place[a][g[0]], place[a][g[-1]]
+        every = [q[a] for c in chains for p in c['pieces'] for q in (p[1:] if p[0] != 'circle' else [])]
+        whole = every and min(every) > lo - 0.05 and max(every) < hi + 0.05
+        V = lambda i: f'{"XY"[a]}{i}'
+        var[a][g[0]] = V(0)
+        defs.append(f'{V(0)} = {num(lo)}')
+        sz = float(f(hi - lo))
+        sizes.append(f'size_{ax} = {f(hi - lo)}   # ' + (f"the part's size along {ax}" if whole else f'between the two outermost straight walls across {ax}'))
+        names.append(f'size_{ax}')
+        var[a][g[-1]] = V(1)
+        defs.append(f'{V(1)} = ' + plus(f'{V(0)} + size_{ax}', hi - lo - sz))
+        count = {}
+        for i in g[1:-1]:
+            v = place[a][i]
+            low = v - lo <= hi - v
+            d = v - lo if low else hi - v
+            key = next((q for q in shared if q[0] == a and abs(float(q[1]) - d) < 0.02), (a, f(d)))   # (walls that far in within 0.02 share the size; each keeps its hair)
+            if key not in shared:
+                shared[key] = f'{ax}_in_{len([1 for q in shared if q[0] == a]) + 1}'
+                names.append(shared[key])
+            count.setdefault(key, []).append('low' if low else 'high')
+            var[a][i] = V(len(var[a]))
+            defs.append(f'{var[a][i]} = ' + plus(f'{V(0)} + {shared[key]}' if low else f'{V(1)} - {shared[key]}', (d - float(key[1])) * (1 if low else -1)))
+        for key, ends in count.items():
+            where = f'the low {ax} side' if set(ends) == {'low'} else f'the high {ax} side' if set(ends) == {'high'} else 'both sides'
+            sizes.append(f'{shared[key]} = {key[1]}   # ' + (f'a straight wall this far in from {where}' if len(ends) == 1 else f'{len(ends)} straight walls this far in from {where}'))
+    if not names:
+        return None
+    def expr(a, i, v):
+        """The coordinate v, said from the place i along a (a number when that place is fixed)."""
+        if i is None:
+            return num(v)
+        r = root(a, i)
+        return plus(var[a][r], v - place[a][r]) if r in var[a] else num(v)
+    def point2(ci, pi, k):
+        """The k-th point of a piece: its two coordinates as text."""
+        c, p = chains[ci], chains[ci]['pieces'][pi]
+        v, q = p[k], K[ci][pi]
+        if q is None:
+            an = anchor.get((ci, pi)) or [None, None]
+            return [expr(a, an[a], v[a]) for a in (0, 1)]
+        a, n = q[0], len(c['pieces'])
+        closed = bool(c.get('closed')) or not c.get('ends')
+        first = k == 1
+        nb = pi - 1 if first else pi + 1
+        along = None                                         # the place of this end along the wall itself
+        if 0 <= nb < n or closed:
+            nq = K[ci][nb % n]
+            if nq is None:
+                along = (anchor.get((ci, nb % n)) or [None, None])[1 - a]
+            elif nq[0] == 1 - a:
+                along = nq[1]
+        elif c.get('ends'):
+            along = node(c['ends'][0 if first else 1])[1 - a]
+        e = [None, None]
+        e[a] = expr(a, q[1], v[a])
+        e[1 - a] = expr(1 - a, along, v[1 - a])
+        return e
+    point = lambda ci, pi, k: '[' + ', '.join(point2(ci, pi, k)) + ']'
+    def node_text(nid):
+        nd, on = nodes[nid], node(nid)
+        return '[' + ', '.join(expr(a, on[a], nd['pos'][a]) for a in (0, 1)) + ']'
+    def near(x, y):
+        """The middle of an edge (a rounded edge's place), said from the walls: on a wall it moves with it, between
+        two walls it keeps its share of the way from one to the other."""
+        for ci, c in enumerate(chains):                      # the middle of a wall of the outlines: from that wall's own ends
+            for pi, p in enumerate(c['pieces']):
+                m = None if p[0] == 'circle' else p[2] if p[0] == 'arc' else [0.5 * (p[1][0] + p[2][0]), 0.5 * (p[1][1] + p[2][1])]
+                if m is not None and abs(m[0] - x) < 0.02 and abs(m[1] - y) < 0.02:
+                    if p[0] == 'arc':
+                        return point2(ci, pi, 2)
+                    e1, e2 = point2(ci, pi, 1), point2(ci, pi, 2)
+                    return [u if u == v_ else f'0.5 * ({u} + {v_})' for u, v_ in zip(e1, e2)]
+        out = []
+        for a, v in ((0, x), (1, y)):
+            P = place[a]
+            i = idx(a, v) if P else None
+            if i is None:
+                out.append(f(v))
+            elif abs(P[i] - v) < 2e-3 or v < P[0] or v > P[-1]:
+                out.append(expr(a, i, v) if root(a, i) in var[a] else f(v))
+            else:
+                lo = max(k for k in range(len(P)) if P[k] <= v)
+                L, H = expr(a, lo, P[lo]), expr(a, lo + 1, P[lo + 1])
+                moves = root(a, lo) in var[a] or root(a, lo + 1) in var[a]
+                out.append(f'{L} + {repr(round(float((v - P[lo]) / (P[lo + 1] - P[lo])), 6))} * ({H} - ({L}))' if moves else f(v))
+        return out
+    return sizes, names, defs, point, node_text, near
 
 
 def _circle_sizes(rec, prefix, f):
@@ -9672,14 +10043,17 @@ def _file_axes(R, t0=0.0):
     return Rz @ P, P.T @ R2
 
 
-def _file_frame(frame, turn):
-    """The frame in which the scan lies where the written part does (the caller's frame, and the small turn left out)."""
+def _file_frame(frame, turn, shift=None):
+    """The frame in which the scan lies where the written part does (the caller's frame, the small turn left out, and
+    the move that makes it a turn about the part's middle: a point p lies at axes (p - centre))."""
     if turn is None or np.allclose(np.asarray(turn, float), np.eye(3), atol=1e-12):
         return frame
     D = np.asarray(turn, float)
-    if not frame:
-        return {'axes': D.tolist(), 'centre': [0.0, 0.0, 0.0]}
-    return dict(frame, axes=(D @ np.asarray(frame['axes'], float)).tolist())
+    A = D @ np.asarray(frame['axes'], float) if frame else D
+    c = np.asarray(frame['centre'], float) if frame else np.zeros(3)
+    if shift is not None:
+        c = c - A.T @ np.asarray(shift, float)
+    return dict(frame or {}, axes=A.tolist(), centre=c.tolist())
 
 
 def _capped(scan, path, log=lambda s: None):
@@ -9949,7 +10323,7 @@ def _with_hollows(fn, scan, step, stl, frame, log, design):
             return r
         try:
             world = cq.importers.importStep(step).val()
-            hs = _find_hollows(world, src, _file_frame(frame, r.get('file_turn')), log)
+            hs = _find_hollows(world, src, _file_frame(frame, r.get('file_turn'), r.get('file_shift')), log)
         except Exception as e:
             log(f'free-form hollows not looked for ({str(e)[:80]})')
             hs = []
@@ -9957,10 +10331,10 @@ def _with_hollows(fn, scan, step, stl, frame, log, design):
             return r
         alt = lambda f: own('plain', f) if f else f
         free = [h for h in hs if 'rect' not in h]
-        r2 = {'err': 'no free form'} if not free else fn(_filled(src, _file_frame(frame, r.get('file_turn')), hs, own('filled', name)), alt(step), alt(stl), frame, log, alt(design))
+        r2 = {'err': 'no free form'} if not free else fn(_filled(src, _file_frame(frame, r.get('file_turn'), r.get('file_shift')), hs, own('filled', name)), alt(step), alt(stl), frame, log, alt(design))
         if not r2.get('err') and r2.get('valid') and os.path.exists(alt(step)):
             w2 = cq.importers.importStep(alt(step)).val()
-            h2 = _find_hollows(w2, src, _file_frame(frame, r2.get('file_turn')), lambda s: None)
+            h2 = _find_hollows(w2, src, _file_frame(frame, r2.get('file_turn'), r2.get('file_shift')), lambda s: None)
             if [h for h in h2 if 'rect' not in h]:           # the plain part is the part: the hollows are cut into it
                 log(f"built again from the scan with its {len(free)} free-form hollow{'s' if len(free) > 1 else ''} filled flat: {r2.get('faces')} faces (with the hollow in the way: {r.get('faces')})")
                 world, hs, r2['seconds'] = w2, h2, round(float(r.get('seconds') or 0) + float(r2.get('seconds') or 0), 1)
@@ -10830,6 +11204,19 @@ def _build_sides(scan, step, stl, frame=None, log=lambda s: None, design=None, f
         b9, fs_ = flat_seats(body, Pf @ np.asarray(last['R'], float), Nf @ np.asarray(last['R'], float), log)
         if fs_ and near_share(b9, pts) > best - 0.005:
             body, slopes = b9, list(slopes) + fs_
+        b9, we_ = wide_ends(body, Pf @ np.asarray(last['R'], float), Nf @ np.asarray(last['R'], float), log)
+        if we_ and near_share(b9, pts) > best - 0.005:
+            body, slopes = b9, list(slopes) + we_
+        R9 = np.asarray(last['R'], float)
+        b9, lr_ = lip_room(body, Pf @ R9, Nf @ R9, float(last['A'].sum()) / len(Pf), log)
+        if lr_ and near_share(b9, pts) > near_share(body, pts) + 0.002:
+            body, slopes = b9, list(slopes) + lr_
+        b9, bb_ = ball_boss(body, Pf @ R9, Nf @ R9, float(last['A'].sum()) / len(Pf), log)
+        if bb_ and near_share(b9, pts) > near_share(body, pts) - 0.002:
+            body, slopes = b9, list(slopes) + bb_
+        b9, fr_ = foot_round(body, Pf @ R9, Nf @ R9, float(last['A'].sum()) / len(Pf), log)
+        if fr_ and near_share(b9, pts) > near_share(body, pts) - 0.002:
+            body, slopes = b9, list(slopes) + fr_
     except Exception as e:
         log(f"nut seats: {str(e)[:100]}")
     # 2.98: rounds last, on the finished part. The edges the scan shows rounded are measured; the kernel rounds those
@@ -10900,6 +11287,9 @@ def _build_sides(scan, step, stl, frame=None, log=lambda s: None, design=None, f
     if mk_:
         out_.append(f'pressed-in lettering or marks ({mk_:.0f} mm2)')
     info['left_out'] = out_
+    for k_, n_ in (('wide', 'wide_ends'), ('room', 'lip_rooms'), ('boss', 'ball_bosses'), ('foot', 'round_feet')):   # 2.204: said in the answer
+        if any(g_.get('made') == k_ for g_ in slopes or []):
+            info[n_] = sum(1 for g_ in slopes if g_.get('made') == k_)
     pts_ = [_pattern_info(r, q) for r in sides for q in r.get('patterns') or []]
     if pts_:
         info['patterns'] = pts_
@@ -11315,6 +11705,656 @@ def flat_seats(body, P, Np, log=lambda s: None):
     return body, kept
 
 
+def wide_ends(body, P, Np, log=lambda s: None):
+    """2.204: a round hole that is wider at an end (a counterbore for a screw head or a nut), along any axis. A ring
+    under a millimetre wide round a hole's mouth is too thin for a level of its own and passed for the rim of a
+    rounded edge, so the hole was drawn with its narrow size over its whole length. On the finished part: for every
+    round hole, the scan's walls (P, the ways they look Np, in the body's axes) that look at the hole's axis from
+    further out than its own wall, where the body is solid. A steady wider radius that starts at an end of the hole and
+    runs at least 0.75 mm is cut as a cylinder down to its shoulder. Holes of one size get one size and one depth.
+    Returns (body, cuts as cut_boxes takes them: {'cyl': ...})."""
+    if 'wideends' in os.environ.get('OAK_OFF', ''):
+        return body, []
+    import cadquery as cq
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    seen, cuts = [], []
+    flat = [(np.array(f.normalAt().toTuple()), np.array(f.Center().toTuple())) for f in body.Faces() if f.geomType() == 'PLANE']
+    ins = lambda q: body.isInside(cq.Vector(*np.asarray(q, float).tolist()))
+    for f in body.Faces():
+        if f.geomType() != 'CYLINDER':
+            continue
+        try:
+            cy = BRepAdaptor_Surface(f.wrapped).Cylinder()
+        except Exception:
+            continue
+        r = float(cy.Radius())
+        if not 0.7 <= r <= 15.0:
+            continue
+        ad, al = cy.Axis().Direction(), cy.Axis().Location()
+        a, o = np.array([ad.X(), ad.Y(), ad.Z()]), np.array([al.X(), al.Y(), al.Z()])
+        if a[int(np.argmax(np.abs(a)))] < 0:
+            a = -a
+        V = np.array([v.toTuple() for v in f.Vertices()])
+        if len(V) < 2:
+            continue
+        o = o - (o @ a) * a
+        t0, t1 = float((V @ a).min()), float((V @ a).max())
+        lev = [float(c_ @ a) for n_, c_ in flat if abs(float(n_ @ a)) > 0.999999]
+        t0, t1 = (min(lev, key=lambda q: abs(q - t)) if lev and min(abs(q - t) for q in lev) < 0.05 else t for t in (t0, t1))
+        if t1 - t0 < 2.0 or ins(o + 0.5 * (t0 + t1) * a):   # (too short to have a wider end, or no hole: a boss, a rounded corner)
+            continue
+        if any(abs(float(a @ a2)) > 0.9999 and np.linalg.norm(o - o2) < 0.05 and abs(r - r2) < 0.02 and t0 < u1 and t1 > u0 for a2, o2, r2, u0, u1 in seen):
+            continue
+        seen.append((a, o, r, t0, t1))
+        e1 = np.eye(3)[int(np.argmin(np.abs(a)))]
+        e1 = e1 - (e1 @ a) * a
+        e1 /= np.linalg.norm(e1)
+        e2 = np.cross(a, e1)
+        d = P - o
+        t = d @ a
+        w = d - np.outer(t, a)
+        rad = np.linalg.norm(w, axis=1)
+        k = (t > t0 - 0.2) & (t < t1 + 0.2) & (np.abs(Np @ a) < 0.2) & (rad > r + 0.25) & (rad < 2.6 * r + 0.5)
+        if k.sum() < 40:
+            continue
+        k[k] = -(w[k] * Np[k]).sum(1) / rad[k] > 0.9         # (a hole's wall looks at its axis)
+        if k.sum() < 40:
+            continue
+        tk, rk, ang = t[k], rad[k], np.arctan2(w[k] @ e2, w[k] @ e1)
+        n = int(math.ceil((t1 - t0) / 0.25))
+        prof = np.full(n, np.nan)
+        b_ = np.clip(np.floor((tk - t0) / 0.25).astype(int), 0, n - 1)
+        for q in range(n):
+            s_ = rk[b_ == q]
+            if len(s_) >= 6 and np.percentile(s_, 90) - np.percentile(s_, 10) < 0.2:
+                prof[q] = float(np.median(s_))
+        for end, order in ((-1, range(n)), (1, range(n - 1, -1, -1))):
+            run, gap = [], 0
+            for q in order:
+                if not np.isfinite(prof[q]):
+                    gap += 1
+                    if run or gap > 2:                       # (two bins at a rounded or chamfered mouth may be missing)
+                        break
+                    continue
+                if not run or abs(prof[q] - np.median(prof[run])) < 0.1:
+                    run.append(q)
+                else:
+                    break
+            if len(run) * 0.25 < 0.75 or len(run) * 0.25 > (t1 - t0) - 0.75:
+                continue
+            rw = float(np.median(prof[run]))
+            sel = np.isin(b_, run) & (np.abs(rk - rw) < 0.1)
+            if sel.sum() < 30 or len(set(np.floor((ang[sel] + math.pi) / (math.pi / 6)).astype(int).tolist())) < 9:
+                continue                                     # (walls three quarters of the way round, at least)
+            te = float(np.percentile(tk[sel], 98) if end < 0 else np.percentile(tk[sel], 2))     # where the wider wall ends
+            sh = (np.abs(Np @ a) > 0.9) & (rad > r + 0.1) & (rad < rw - 0.1) & (np.abs(t - te) < 0.5) & (np.sign(Np @ a) == end)
+            if sh.sum() >= 6:                                # its shoulder: the flat ring between the two radii
+                te = float(np.median(t[sh]))
+            dp = abs((t1 if end > 0 else t0) - te)
+            tm = 0.5 * ((t1 if end > 0 else t0) + te)
+            if dp < 0.75 or sum(1 for q in np.arange(6) * math.pi / 3 + 0.3 if ins(o + tm * a + 0.5 * (r + rw) * (math.cos(q) * e1 + math.sin(q) * e2))) < 5:
+                continue                                     # (the body is wide there already)
+            te_ = t1 if end > 0 else t0
+            ring = [o + (te_ + 0.3 * end) * a + 0.9 * r * (math.cos(q) * e1 + math.sin(q) * e2) for q in np.arange(6) * math.pi / 3 + 0.3]
+            out_ = 0.5 if not any(ins(q) for q in ring) else 0.0     # past an end that opens to the air
+            cuts.append({'end': end, 'at': te_, 'o': o, 'a': a, 'r0': r, 'rw': rw, 'dp': dp, 'out': out_})
+    for g in cuts:                                           # one size, one depth for wider ends that are alike
+        same = [h for h in cuts if abs(h['rw'] - g['rw']) < 0.12 and abs(h['r0'] - g['r0']) < 0.12]
+        g['rw2'] = float(np.mean([h['rw'] for h in same]))
+        same = [h for h in same if abs(h['dp'] - g['dp']) < 0.25]
+        g['dp2'] = float(np.mean([h['dp'] for h in same]))
+    kept = []
+    for g in cuts:
+        rw, dp = round(g['rw2'], 3), g['dp2']
+        if abs(dp - round(dp * 20) / 20) <= 0.03:             # (a sampled face lies a few hundredths off: the depth to the nearest 0.05)
+            dp = round(dp * 20) / 20
+        a, end = g['a'], g['end']
+        p0 = g['o'] + (g['at'] + g['out'] * end) * a
+        c_ = {'p': p0.tolist(), 'a': (-end * a).tolist(), 'r': rw, 'len': float(dp + g['out'])}
+        try:
+            nb = body.cut(cq.Solid.makeCylinder(c_['r'], c_['len'], cq.Vector(*c_['p']), cq.Vector(*c_['a'])))
+            took, most = body.Volume() - nb.Volume(), math.pi * (rw * rw - g['r0'] ** 2) * dp
+            if nb.isValid() and len(nb.Solids()) == 1 and 0.5 * most < took < 1.2 * most + 1.0 and len(nb.Faces()) <= len(body.Faces()) + 3:
+                body = nb.Solids()[0]
+                kept.append({'cyl': c_, 'cut': True, 'made': 'wide'})
+                log(f"a round hole of d {2 * g['r0']:.2f} is d {2 * rw:.2f} for {dp:.2f} mm at one end in the scan (a counterbore): cut so")
+            else:
+                log(f"a round hole of d {2 * g['r0']:.2f} that is wider at one end in the scan: its cut not kept (valid {nb.isValid()}, {len(nb.Solids())} solids, {took:.1f} mm3 taken of {most:.1f}, {len(nb.Faces()) - len(body.Faces())} more faces)")
+        except Exception as e:
+            log(f"a round hole of d {2 * g['r0']:.2f} that is wider at one end in the scan: {str(e)[:80]}")
+    return body, kept
+
+
+def lip_room(body, P, Np, per, log=lambda s: None):
+    """2.204: a pocket that is wider below its rim (a lip round its opening). From above only the opening shows, so
+    the levels drew the pocket with the opening's size all the way down and its walls came out too thick. On the
+    finished part: flat scan walls square to the part's axes (P, the ways they look Np, in the body's axes; per = mm2
+    a point stands for) that stand INSIDE the body, 0.75 to 6 mm behind a wall of the body that looks the same way.
+    The room between such a hidden wall and the body's wall is cut as a plain box over the wall's own rectangle; its
+    ends go onto the body's faces and the other hidden walls. Returns (body, cuts as cut_boxes takes them)."""
+    if 'liproom' in os.environ.get('OAK_OFF', '') or len(body.Faces()) > 400:
+        return body, []
+    import cadquery as cq
+    # the part's own walls may stand a little turned about z (the levels' direction): everything in their frame
+    ang, wt = [], []
+    for f in body.Faces():
+        if f.geomType() == 'PLANE':
+            n_ = f.normalAt().toTuple()
+            if abs(n_[2]) < 1e-6:
+                ang.append((math.degrees(math.atan2(n_[1], n_[0])) + 45.0) % 90.0 - 45.0)
+                wt.append(f.Area())
+    turn = 0.0
+    if ang:
+        ang, wt = np.array(ang), np.array(wt)
+        t_ = float(ang[int(np.argmax(wt))])
+        k_ = np.abs((ang - t_ + 45.0) % 90.0 - 45.0) < 0.05
+        t_ = t_ + float((((ang[k_] - t_ + 45.0) % 90.0 - 45.0) * wt[k_]).sum() / wt[k_].sum())
+        turn = t_ if abs(t_) > 0.005 else 0.0
+    c_, s_ = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    R = np.array([[c_, -s_, 0.0], [s_, c_, 0.0], [0.0, 0.0, 1.0]])     # the walls' frame -> the body's
+    if turn:
+        P, Np = P @ R, Np @ R
+    ins = lambda q: body.isInside(cq.Vector(*(R @ np.asarray(q, float)).tolist()))
+    flats = {}                                               # the body's own flat faces square to an axis: (axis, sign) -> heights
+    for f in body.Faces():
+        if f.geomType() == 'PLANE':
+            n_ = np.array(f.normalAt().toTuple()) @ R
+            j = int(np.argmax(np.abs(n_)))
+            if abs(n_[j]) > (0.9999995 if 'roomaslant' in os.environ.get('OAK_OFF', '') else 0.99999):   # (a wall drawn a quarter of a degree off is still the wall)
+                flats.setdefault((j, 1 if n_[j] > 0 else -1), []).append(float((np.array(f.Center().toTuple()) @ R)[j]))
+    walls, tests = [], 0
+    coarse_ = 'roomorder' not in os.environ.get('OAK_OFF', '')
+    cap_ = 24000 if coarse_ else 6000
+    for j in range(3):
+        for s in (1, -1):
+            k = np.nonzero(Np[:, j] * s > 0.995)[0]
+            if len(k) * per < 12.0:
+                continue
+            c = P[k, j]
+            h, ed = np.histogram(c, bins=np.arange(c.min() - 0.15, c.max() + 0.25, 0.1))
+            for b in np.nonzero(h * per >= 6.0)[0]:
+                if b + 1 < len(h) and h[b + 1] > h[b] or b > 0 and h[b - 1] >= h[b]:
+                    continue
+                kk = k[np.abs(c - 0.5 * (ed[b] + ed[b + 1])) < 0.15]
+                c0 = float(np.median(P[kk, j]))
+                # a wall of the body that looks the same way, in front of this one
+                if not any(0.75 <= (q - c0) * s <= 6.0 for q in flats.get((j, s), [])):
+                    walls.append((j, s, c0, None))           # (kept as a height that box ends may take)
+                    continue
+                u, v = [q for q in range(3) if q != j]
+                cu, cv = np.floor(P[kk, u]).astype(int), np.floor(P[kk, v]).astype(int)
+                cells = {}
+                for a_, b_, i_ in zip(cu.tolist(), cv.tolist(), kk.tolist()):
+                    cells.setdefault((a_, b_), []).append(i_)
+                hid, done_ = set(), set()
+
+                def test(key):
+                    nonlocal tests
+                    idx = cells.get(key)
+                    if key in done_ or idx is None or len(idx) * per < 0.3 or tests > cap_:
+                        return
+                    done_.add(key)
+                    q = P[idx].mean(0)
+                    q[j] = c0 + 0.5 * s
+                    tests += 1
+                    if ins(q):                               # the body is solid where the scan has air in front of this wall
+                        hid.add(key)
+                if coarse_:                                  # every second cell each way first, then outwards from each hit
+                    for key in list(cells):                  # (most walls hide nothing, and the tests ran out before the last one)
+                        if key[0] % 2 == 0 and key[1] % 2 == 0:
+                            test(key)
+                    todo = list(hid)
+                    while todo:
+                        q = todo.pop()
+                        for nb_ in ((q[0] + 1, q[1]), (q[0] - 1, q[1]), (q[0], q[1] + 1), (q[0], q[1] - 1), (q[0] + 1, q[1] + 1), (q[0] - 1, q[1] - 1), (q[0] + 1, q[1] - 1), (q[0] - 1, q[1] + 1)):
+                            if nb_ not in done_:
+                                test(nb_)
+                                if nb_ in hid:
+                                    todo.append(nb_)
+                else:
+                    for key in list(cells):
+                        test(key)
+                while hid:                                   # each connected piece of hidden wall
+                    todo, comp = [next(iter(hid))], set()
+                    while todo:
+                        q = todo.pop()
+                        if q in hid:
+                            hid.discard(q)
+                            comp.add(q)
+                            todo += [(q[0] + 1, q[1]), (q[0] - 1, q[1]), (q[0], q[1] + 1), (q[0], q[1] - 1)]
+                    idx = np.array([i_ for q in comp for i_ in cells[q]])
+                    if len(idx) * per < 12.0:
+                        continue
+                    walls.append((j, s, c0, idx))
+    hts = {}
+    for j, s, c0, idx in walls:
+        hts.setdefault(j, []).append(c0)
+    for (j, s), v in flats.items():
+        hts.setdefault(j, []).extend(v)
+    cuts = []
+    for j, s, c0, idx in walls:
+        if idx is None:
+            continue
+        u, v = [q for q in range(3) if q != j]
+        lo, hi = np.zeros(3), np.zeros(3)
+        for q in (u, v):
+            a_, b_ = float(np.percentile(P[idx, q], 0.5)), float(np.percentile(P[idx, q], 99.5))
+            a_, b_ = (min(hts.get(q, [t]), key=lambda z: abs(z - t)) if hts.get(q) and min(abs(z - t) for z in hts[q]) < 0.35 else t for t in (a_, b_))
+            lo[q], hi[q] = a_, b_
+        if hi[u] - lo[u] < 2.0 or hi[v] - lo[v] < 2.0:
+            continue
+        if len(idx) * per < 0.75 * (hi[u] - lo[u]) * (hi[v] - lo[v]):
+            log(f"a flat wall of {len(idx) * per:.0f} mm2 hidden inside the part along {'xyz'[j]} that is no rectangle: left out")
+            continue
+        # how far the body is solid in front of it: up to its own wall
+        pts = [np.array([0.0, 0.0, 0.0]) for _ in range(9)]
+        for n_, (fu, fv) in enumerate((a, b) for a in (0.2, 0.5, 0.8) for b in (0.2, 0.5, 0.8)):
+            pts[n_][u], pts[n_][v] = lo[u] + fu * (hi[u] - lo[u]), lo[v] + fv * (hi[v] - lo[v])
+        d = None
+        for t in np.arange(0.5, 6.3, 0.25):
+            for q in pts:
+                q[j] = c0 + t * s
+            if sum(1 for q in pts if ins(q)) < 5:
+                d = t
+                break
+        if d is None:
+            continue
+        near_ = [q for q in flats.get((j, s), []) if abs(q - (c0 + (d - 0.125) * s)) < 0.3]
+        if not near_:
+            continue
+        e = min(near_, key=lambda q: abs(q - (c0 + (d - 0.125) * s)))
+        if abs(e - c0) < 0.75:
+            continue
+        e2 = e + 0.5 * s                                     # (half a millimetre on into the opening: a box that ends on the wall leaves a skin)
+        # the scan must show nothing standing in that room (a channel behind a thin outer wall: its far wall stands
+        # between this one and the part's own, and the cut would take the outer wall away with it)
+        if 'roomclear' not in os.environ.get('OAK_OFF', ''):
+            g_ = min(0.3, 0.25 * abs(e - c0))
+            w_ = (P[:, u] > lo[u] + 0.3) & (P[:, u] < hi[u] - 0.3) & (P[:, v] > lo[v] + 0.3) & (P[:, v] < hi[v] - 0.3) \
+                & ((P[:, j] - c0) * s > g_) & ((e - P[:, j]) * s > g_)
+            if int(w_.sum()) * per > 0.15 * (hi[u] - lo[u]) * (hi[v] - lo[v]):
+                log(f"a wall hidden inside the part along {'xyz'[j]}: the scan shows {int(w_.sum()) * per:.0f} mm2 of surface in the room in front of it, so no room is cut there")
+                continue
+        lo[j], hi[j] = min(c0, e2), max(c0, e2)
+        # 2.204: the rounding where the hidden wall meets the room's floor, or the lip's underside: the box ran only
+        # as far as the wall is flat, so the room was the rounding's size too short there. Beyond each end of the
+        # wall's rectangle: the scan's points on one circle that leaves the wall where it stops being flat. The box
+        # then runs on to where that circle ends, and the rounding is left standing in its corner.
+        fls = []
+        for q in (u, v) if 'roomrounds' not in os.environ.get('OAK_OFF', '') else ():
+            w = v if q == u else u
+            for end, dq in ((0, -1.0), (1, 1.0)):
+                qe0 = lo[q] if not end else hi[q]
+                k_ = np.nonzero((P[:, w] > lo[w] + 0.3) & (P[:, w] < hi[w] - 0.3) & ((P[:, q] - qe0) * dq > -0.4) & ((P[:, q] - qe0) * dq < 4.6)
+                                & ((P[:, j] - c0) * s > 0.03) & ((P[:, j] - c0) * s < 4.6) & (Np[:, j] * s > 0.08) & (Np[:, q] * dq < -0.08) & (np.abs(Np[:, w]) < 0.2))[0]
+                if os.environ.get('OAK_LDBG'):
+                    log(f"   end {end} along {'xyz'[q]} of the wall along {'xyz'[j]}: {len(k_) * per:.1f} mm2 of sloping points, wall {hi[w] - lo[w]:.1f} long")
+                if len(k_) * per < 1.0 * (hi[w] - lo[w]):
+                    continue
+                dj, dv = (P[k_, j] - c0) * s, (P[k_, q] - qe0) * dq          # (out from the wall, on past its end)
+                best_ = None
+                for r_ in np.arange(0.5, 4.01, 0.05):
+                    inn = r_ * r_ - (dj - r_) ** 2
+                    ok_ = (inn > 0) & (dj < r_ + 0.05)
+                    if int(ok_.sum()) < 0.7 * len(k_):
+                        continue
+                    st_ = dv[ok_] - np.sqrt(inn[ok_])                         # where the rounding leaves the wall, by each point
+                    q0_ = float(np.median(st_))
+                    rms_ = float(np.sqrt(np.mean(np.minimum(np.abs(st_ - q0_), 0.5) ** 2)))
+                    if best_ is None or rms_ < best_[0]:
+                        best_ = (rms_, float(r_), q0_, ok_)
+                if os.environ.get('OAK_LDBG') and best_ is not None:
+                    log(f'     best r {best_[1]:.2f}, rms {best_[0]:.3f}, leaves the wall {best_[2]:+.2f} from its end')
+                if best_ is None or best_[0] > 0.08 or abs(best_[2]) > 0.4:
+                    continue
+                rms_, r_, q0_, ok_ = best_
+                ang_ = np.degrees(np.arctan2(dv[ok_] - q0_, r_ - dj[ok_]))        # (0 at the wall, 90 where the rounding ends)
+                if np.percentile(ang_, 95) - np.percentile(ang_, 5) < 55.0 or int(ok_.sum()) * per < 0.5 * 1.5708 * r_ * (hi[w] - lo[w]):
+                    continue
+                ne = qe0 + dq * (q0_ + r_)
+                if hts.get(q) and min(abs(z - ne) for z in hts[q]) < 0.2:
+                    ne = min(hts[q], key=lambda z: abs(z - ne))
+                if not end:
+                    lo[q] = ne
+                else:
+                    hi[q] = ne
+                fls.append({'j': j, 'at': 0 if c0 <= e2 else 1, 'q': q, 'end': end, 'r': round(r_, 2)})
+                log(f"   rounding r {r_:.2f} at the {'low' if not end else 'high'} end along {'xyz'[q]} (rms {rms_:.3f})") if os.environ.get('OAK_LDBG') else None
+        cuts.append((j, s, lo, hi, fls))
+    rr_ = sorted(fl['r'] for c_ in cuts for fl in c_[4])        # roundings of nearly one size are one size
+    for c_ in cuts:
+        for fl in c_[4]:
+            same_ = [q for q in rr_ if abs(q - fl['r']) <= 0.1]
+            fl['r'] = round(float(np.median(same_)) * 20.0) / 20.0
+    kept, first = [], body
+    thin = lambda b_: sum(1 for f_ in b_.Faces() if f_.Area() < 0.5)
+    for j, s, lo, hi, fls in cuts:
+        log(f"   box {np.round(lo, 2).tolist()} {np.round(hi, 2).tolist()}") if os.environ.get('OAK_LDBG') else None
+        g = {'lo': [round(float(q), 7) for q in lo], 'hi': [round(float(q), 7) for q in hi], 'cut': True, 'made': 'room'}
+        try:
+            if turn:
+                g['turn'] = round(turn, 5)
+            if fls:
+                g['fillets'] = fls
+            st_ = [dict(fl, lo=[round(float(q), 7) for q in c2[2]], hi=[round(float(q), 7) for q in c2[3]]) for c2 in cuts if c2[2] is not lo for fl in c2[4]
+                   if all(c2[2][a_] < hi[a_] and lo[a_] < c2[3][a_] for a_ in range(3))]
+            if st_:
+                g['stay'] = st_
+            tool = room_tool(cq, g)
+            nb = body.cut(tool).clean()
+            if nb.isValid() and thin(nb) > thin(body):           # (a face of no area where the tool's end lies on the floor: cut again, a hair's width counted as touching)
+                try:
+                    n2 = body.cut(tool, tol=1e-3).clean()
+                    if n2.isValid() and len(n2.Solids()) == 1 and abs(n2.Volume() - nb.Volume()) < 0.05 and thin(n2) < thin(nb):
+                        nb = n2
+                except Exception:
+                    pass
+            took, most = body.Volume() - nb.Volume(), float(np.prod(np.array(g['hi']) - np.array(g['lo'])))
+            # (a room with its floor, walls, the lip's underside and what they split is 6 to 10 more faces; what must not
+            # come is a sliver: a face under 0.5 mm2 that was not there. A plain limit of 7 threw away the right cut.)
+            if nb.isValid() and len(nb.Solids()) == 1 and took > 0.3 * most and len(nb.Faces()) <= len(body.Faces()) + 14 and thin(nb) <= thin(body):
+                body = nb.Solids()[0]
+                kept.append(g)
+                log(f"a wall hidden under a lip, {abs(hi[j] - lo[j]) - 0.5:.2f} mm behind the part's wall along {'xyz'[j]}: the room in front of it cut ({most:.0f} mm3)")
+            else:
+                if os.environ.get('OAK_LDBG'):
+                    for f_ in nb.Faces():
+                        if f_.Area() < 0.5:
+                            b_ = f_.BoundingBox()
+                            log(f'     small {f_.geomType()} {f_.Area():.4f} {[round(q, 3) for q in (b_.xmin, b_.xmax, b_.ymin, b_.ymax, b_.zmin, b_.zmax)]} {[[round(q, 4) for q in v_.toTuple()] for v_ in f_.Vertices()]} turn {turn}')
+                log(f"a wall hidden under a lip along {'xyz'[j]}: its cut not kept (valid {nb.isValid()}, {len(nb.Solids())} solids, {took:.1f} mm3 taken of {most:.1f}, {len(nb.Faces()) - len(body.Faces())} more faces, {thin(nb) - thin(body)} of them slivers)")
+        except Exception as e:
+            log(f"a wall hidden under a lip along {'xyz'[j]}: {str(e)[:80]}")
+    if len(body.Faces()) > len(first.Faces()) + 10 * len(kept) + 2 or thin(body) > thin(first):      # (rooms that leave slivers or steps: none of them)
+        log(f"rooms under a lip not kept ({len(first.Faces())} -> {len(body.Faces())} faces for {len(kept)} cuts)")
+        return first, []
+    return body, kept
+
+
+def foot_round(body, P, Np, per, log=lambda s: None):
+    """2.204: a round boss with a rounded foot (a hollow rounding where the boss meets the face it stands on). The
+    levels drew the boss upright with a straight slope at its foot, or sharp. On the finished part, for each round
+    boss along one of the part's axes: the scan's sloping points round its foot, as (distance from the axis, height).
+    When they lie on one circle that touches both the boss and the face, all the way round, the foot is made that
+    rounding (foot_cut). Returns (body, cuts as cut_boxes takes them)."""
+    if 'roundfoot' in os.environ.get('OAK_OFF', '') or len(body.Faces()) > 400:
+        return body, []
+    import cadquery as cq
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    flats = [(np.array(f.normalAt().toTuple()), np.array(f.Center().toTuple())) for f in body.Faces() if f.geomType() == 'PLANE']
+    kept, seen = [], []
+    cands = []
+    for f in body.Faces():
+        kind = f.geomType()
+        if kind == 'CYLINDER':
+            try:
+                cy = BRepAdaptor_Surface(f.wrapped).Cylinder()
+            except Exception:
+                continue
+            rb = float(cy.Radius())
+            ad, al = cy.Axis().Direction(), cy.Axis().Location()
+            a0, o = np.array([ad.X(), ad.Y(), ad.Z()]), np.array([al.X(), al.Y(), al.Z()])
+            j = int(np.argmax(np.abs(a0)))
+            if not 2.0 <= rb <= 60.0 or abs(a0[j]) < 0.999999:
+                continue
+            try:
+                v0_ = f.Vertices()[0].Center()               # (a point on the wall: the face's own middle lies on the axis)
+                m_ = np.array(v0_.toTuple())
+                out_ = m_ - o - ((m_ - o) @ a0) * a0
+                if float(np.array(f.normalAt(v0_).toTuple()) @ out_) < 0.0:
+                    continue                                 # (a hole's wall)
+            except Exception:
+                continue
+            cands.append((f, j, o, rb, rb))
+        elif kind not in ('PLANE', 'TORUS', 'SPHERE') and 'bosssloped' not in os.environ.get('OAK_OFF', ''):
+            # a boss drawn with a sloping side all the way (its outline was read on the rounding): a face turned round
+            # one of the part's axes, a little wider at one end
+            try:
+                vs_, tr_ = f.tessellate(0.05, 0.1)
+                Q = np.array([q.toTuple() for q in vs_])
+                if len(Q) < 24 or f.Area() < 15.0:
+                    continue
+                Qn = np.array([f.normalAt(cq.Vector(*q.tolist())).toTuple() for q in Q[::max(1, len(Q) // 40)]])
+                Qs = Q[::max(1, len(Q) // 40)]
+            except Exception:
+                continue
+            for j in range(3):
+                u_, v_ = [q for q in range(3) if q != j]
+                tq = Q[:, j] - Q[:, j].mean()
+                A = np.c_[2.0 * Q[:, u_], 2.0 * Q[:, v_], np.ones(len(Q)), tq, tq * tq]
+                sol = np.linalg.lstsq(A, Q[:, u_] ** 2 + Q[:, v_] ** 2, rcond=None)[0]
+                rho = np.hypot(Q[:, u_] - sol[0], Q[:, v_] - sol[1])
+                fit = np.sqrt(np.maximum(sol[2] + sol[0] ** 2 + sol[1] ** 2 + sol[3] * tq + sol[4] * tq * tq, 1e-9))
+                sect = len(set(np.floor((np.arctan2(Q[:, v_] - sol[1], Q[:, u_] - sol[0]) + math.pi) / (math.pi / 6)).astype(int).tolist()))
+                if float(np.sqrt(np.mean((rho - fit) ** 2))) > 0.03 or sect < 11 or not 2.0 <= rho.min() <= rho.max() <= 60.0 or rho.max() - rho.min() > 3.0 or rho.max() - rho.min() < 0.05:
+                    continue
+                o = np.zeros(3)
+                o[u_], o[v_], o[j] = float(sol[0]), float(sol[1]), float(Q[:, j].mean())
+                rad = Qs - o
+                rad[:, j] = 0.0
+                if float(np.mean((Qn * rad).sum(1) > 0.0)) < 0.9:
+                    continue                                 # (a hole's wall)
+                cands.append((f, j, o, float(rho.min()), float(rho.max())))
+                break
+    for f, j, o, rb, rhi in cands:
+        for s_ in (1.0, -1.0):                               # the boss stands up along a from a face at its foot
+            a = np.zeros(3)
+            a[j] = s_
+            if any(abs(rb - q[0]) < 0.05 and np.linalg.norm(np.cross(o - q[1], a)) < 0.05 and q[2] == (j, s_) for q in seen):
+                continue
+            v = P - o
+            t = v @ a
+            w = v - t[:, None] * a
+            rho = np.linalg.norm(w, axis=1)
+            na = Np @ a
+            nr = (Np * w).sum(1) / np.maximum(rho, 1e-9)
+            near = np.nonzero((rho > rb - 0.3) & (rho < rb + 16.0) & (na > 0.2) & (na < 0.97) & (nr > 0.2))[0]
+            if os.environ.get('OAK_LDBG'):
+                log(f'   boss r {rb:.2f} along {s_ * (j + 1):+.0f}: {len(near) * per:.0f} mm2 of sloping points round it')
+            if len(near) * per < 15.0:
+                continue
+            # the face the boss stands on: a flat face of the part looking along a, under the sloping points
+            lev = sorted({round(float((c_ - o) @ a), 6) for n_, c_ in flats if float(n_ @ a) > 0.999999})
+            u_, v_ = [q for q in range(3) if q != j]
+            best = None
+            for tf in lev:
+                k = near[(t[near] > tf - 0.2) & (t[near] < tf + 16.0)]
+                if len(k) * per < 15.0:
+                    continue
+                o2, R, rc, tc = o.copy(), None, None, None
+                for it in range(6):                          # the circle through (distance from the axis, height), then the
+                    w2 = P[near] - o2                        # axis from the rounding's own middle line, in turn
+                    t2 = w2 @ a
+                    rho2 = np.linalg.norm(w2 - t2[:, None] * a, axis=1)
+                    sel = np.isin(near, k)
+                    A = np.c_[2.0 * rho2[sel], 2.0 * t2[sel], np.ones(int(sel.sum()))]
+                    sol = np.linalg.lstsq(A, rho2[sel] ** 2 + t2[sel] ** 2, rcond=None)[0]
+                    rc, tc = float(sol[0]), float(sol[1])
+                    R = math.sqrt(max(sol[2] + rc * rc + tc * tc, 1e-9))
+                    d = np.abs(np.hypot(rho2 - rc, t2 - tc) - R)
+                    k2 = near[(d < (0.3 if it < 2 else 0.08)) & (rho2 < rc + 0.1) & (t2 < tc + 0.1) & (t2 > tf - 0.2)]
+                    if len(k2) < 30 or not 0.3 <= R <= 20.0:
+                        k = k2
+                        break
+                    k = k2
+                    Q = P[k] + R * Np[k]                     # (each point's way out leads to the middle line: a circle round the axis)
+                    B = np.c_[2.0 * Q[:, u_], 2.0 * Q[:, v_], np.ones(len(k))]
+                    cs = np.linalg.lstsq(B, Q[:, u_] ** 2 + Q[:, v_] ** 2, rcond=None)[0]
+                    if abs(cs[0] - o[u_]) > 1.0 or abs(cs[1] - o[v_]) > 1.0:
+                        break
+                    o2[u_], o2[v_] = float(cs[0]), float(cs[1])
+                if os.environ.get('OAK_LDBG'):
+                    log(f'     face at {tf:.2f}: {len(k)} points, circle r {R:.2f} at ({rc:.2f}, {tc:.2f}), axis moved {np.linalg.norm(o2 - o):.2f}')
+                if len(k) < 30 or not 0.5 <= R <= 15.0:
+                    continue
+                w2 = P[k] - o2
+                t2 = w2 @ a
+                rho2 = np.linalg.norm(w2 - t2[:, None] * a, axis=1)
+                rms = float(np.sqrt(np.mean((np.hypot(rho2 - rc, t2 - tc) - R) ** 2)))
+                if rms > 0.04 or not rb - 0.5 <= rc - R <= rhi + 0.5 or abs(tc - R - (tf + float((o - o2) @ a))) > 0.15:
+                    continue                                 # (no one circle, or it does not touch both the boss and the face)
+                if best is None or len(k) > len(best[0]):
+                    best = (k, R, tf, rms, o2, rc - R)
+            if best is None:
+                continue
+            k, R, tf, rms, o2, rb2 = best
+            R = round(R, 2)
+            w2 = P[k] - o2
+            t2 = w2 @ a
+            rho2 = np.linalg.norm(w2 - t2[:, None] * a, axis=1)
+            sect = len(set(np.floor((np.arctan2(w2[:, v_], w2[:, u_]) + math.pi) / (math.pi / 6)).astype(int).tolist()))
+            ang = np.degrees(np.arctan2(t2 - (tf + R), rho2 - (rb2 + R)))        # (-180 at the boss, -90 at the face)
+            if sect < 10 or np.percentile(ang, 97) - np.percentile(ang, 3) < 30.0 or len(k) * per < 15.0:
+                if os.environ.get('OAK_LDBG'):
+                    log(f'     r {R:.2f}: not all the way round or too little of a rounding ({sect} of 12 sectors, {len(k) * per:.0f} mm2)')
+                continue                                     # (not all the way round, or too little of a rounding to tell it from a slope)
+            if near_share(body, P[k], 1500, 0.1) >= 0.8:
+                if os.environ.get('OAK_LDBG'):
+                    log(f'     r {R:.2f}: the part is that rounding there already')
+                continue                                     # (the part is that rounding there already)
+            bb_ = f.BoundingBox()
+            top = max(float((np.array([bb_.xmin, bb_.ymin, bb_.zmin]) - o) @ a), float((np.array([bb_.xmax, bb_.ymax, bb_.zmax]) - o) @ a)) - tf
+            ends_ = [q - tf for q in lev if abs(q - tf - top) < 0.25]     # (a sloping face's box is loose: the boss ends on its flat end)
+            if ends_:
+                top = min(ends_, key=lambda q: abs(q - top))
+            c = o2 + (tf - float((o2 - o) @ a)) * a
+            g = {'foot': {'c': [round(float(q), 6) for q in c], 'a': a.tolist(), 'rb': round(float(rb2), 3), 'r': R, 'was': round(rhi, 4), **({'was0': round(rb, 4)} if rhi > rb + 1e-6 else {}), 'off': round(float(np.linalg.norm((o2 - o) - ((o2 - o) @ a) * a)), 4), 'top': round(top, 6)}, 'cut': True, 'made': 'foot'}
+            holes, bad = [], False                             # holes along the boss that open under the rounding
+            for f2 in body.Faces():
+                if f2.geomType() != 'CYLINDER':
+                    continue
+                try:
+                    c2 = BRepAdaptor_Surface(f2.wrapped).Cylinder()
+                except Exception:
+                    continue
+                d2, l2 = c2.Axis().Direction(), c2.Axis().Location()
+                if abs(abs(float(np.array([d2.X(), d2.Y(), d2.Z()]) @ a)) - 1.0) > 1e-6:
+                    continue
+                h0 = np.array([l2.X(), l2.Y(), l2.Z()])
+                h0 = h0 + float((c - h0) @ a) * a
+                dd, rh = float(np.linalg.norm(h0 - c)), float(c2.Radius())
+                b2 = f2.BoundingBox()
+                ts = [float((np.array(q) - c) @ a) for q in ((b2.xmin, b2.ymin, b2.zmin), (b2.xmax, b2.ymax, b2.zmax))]
+                if dd < 0.05 or dd - rh > rb2 + R or dd + rh < rb2 or max(ts) < -0.05 or min(ts) > 0.05:
+                    continue                                 # (the boss itself or its own hole, clear of the rounding, or not reaching the face)
+                try:                                         # only a hole's wall: a rounded outer corner of the part near the boss is none
+                    v2 = f2.Vertices()[0].Center()
+                    m2 = np.array(v2.toTuple()) - h0
+                    m2 = m2 - (m2 @ a) * a
+                    if float(np.array(f2.normalAt(v2).toTuple()) @ m2) > 0.0:
+                        continue
+                except Exception:
+                    continue
+                if dd - rh < rb2 + 0.02:
+                    bad = True                               # (it cuts into the boss too: left as it is)
+                elif not any(np.linalg.norm(h0 - np.array(q[:3])) < 0.01 for q in holes):
+                    holes.append([float(q) for q in h0] + [rh])   # (as the part has them, to the last digit: the cut lies on the hole's own wall)
+            if bad:
+                log(f"a round boss of d {2 * rb2:.2f} with a rounded foot of r {R:.2f} in the scan: a hole cuts into the boss there, left as it is")
+                continue
+            if holes:
+                g['foot']['holes'] = holes
+            if os.environ.get('OAK_LDBG'):
+                log(f'     {g}')
+            try:
+                nb = foot_cut(cq, body, g['foot'])
+                n2 = near_share(nb, P[k], 1500, 0.1) if nb.isValid() and len(nb.Solids()) == 1 else 0.0
+                if n2 >= 0.9 and len(nb.Faces()) <= len(body.Faces()) + 2 + 3 * len(holes):
+                    body = nb.Solids()[0]
+                    kept.append(g)
+                    seen.append((rb, o, (j, s_)))
+                    log(f"a round boss of d {2 * rb2:.2f} with a rounded foot of r {R:.2f} in the scan ({len(k) * per:.0f} mm2, all the way round along {'xyz'[j]}): its foot made that rounding")
+                else:
+                    log(f"a round boss of d {2 * rb2:.2f} with a rounded foot of r {R:.2f} in the scan: not kept ({round(100 * n2)} % of the rounding within 0.1 mm, {len(nb.Faces()) - len(body.Faces())} more faces, valid {nb.isValid()}, {len(nb.Solids())} solids)")
+            except Exception as e:
+                log(f"a round boss with a rounded foot in the scan: {str(e)[:80]}")
+    return body, kept
+
+
+def ball_boss(body, P, Np, per, log=lambda s: None):
+    """2.204: a round boss whose flank is part of a ball (a domed boss with a flat end). The flank is a ring too narrow
+    for a face of its own, so it was drawn as a straight chamfer round an upright boss. On the finished part: the
+    scan's sloping points (P, the ways they look Np, in the body's axes; per = mm2 a point stands for) that lie on one
+    ball all the way round one of the part's axes, where the part is not that ball yet. The boss is cut to the ball
+    between its flat end and the face it stands on (dome_cut). Returns (body, cuts as cut_boxes takes them)."""
+    if 'ballboss' in os.environ.get('OAK_OFF', '') or len(body.Faces()) > 400:
+        return body, []
+    import cadquery as cq
+    rng = np.random.default_rng(5)
+    flats = [(np.array(f.normalAt().toTuple()), np.array(f.Center().toTuple())) for f in body.Faces() if f.geomType() == 'PLANE']
+    kept = []
+    for j in range(3):
+        for s in (1.0, -1.0):
+            a = np.zeros(3)
+            a[j] = s
+            idx = np.nonzero((Np[:, j] * s > 0.2) & (Np[:, j] * s < 0.97))[0]
+            for _ in range(3):
+                if len(idx) * per < 40.0:
+                    break
+                sub = idx if len(idx) <= 6000 else rng.choice(idx, 6000, replace=False)
+                i1, i2 = rng.choice(idx, 600), rng.choice(idx, 600)
+                n1, n2, w = Np[i1], Np[i2], P[i1] - P[i2]
+                d = (n1 * n2).sum(1)
+                den = np.where(1.0 - d * d > 0.02, 1.0 - d * d, np.nan)
+                t = ((w * n1).sum(1) - d * (w * n2).sum(1)) / den
+                u = t * d - (w * n2).sum(1)
+                c1, c2 = P[i1] - t[:, None] * n1, P[i2] - u[:, None] * n2
+                ok = np.isfinite(t) & (t > 3.0) & (t < 80.0) & (np.abs(t - u) < 0.3) & (np.linalg.norm(c1 - c2, axis=1) < 0.2)
+                best = None
+                for q in np.nonzero(ok)[0][:80]:
+                    c, r = 0.5 * (c1[q] + c2[q]), 0.5 * (t[q] + u[q])
+                    v = P[sub] - c
+                    dist = np.linalg.norm(v, axis=1)
+                    n_ = int(((np.abs(dist - r) < 0.1) & ((v * Np[sub]).sum(1) > 0.98 * dist)).sum())
+                    if best is None or n_ > best[0]:
+                        best = (n_, c, r)
+                if best is None or best[0] * per * len(idx) / len(sub) < 40.0:
+                    break
+                c, r = best[1], best[2]
+                inl = None
+                for tol in (0.1, 0.06, 0.06):                # the ball through its own points
+                    v = P[idx] - c
+                    dist = np.linalg.norm(v, axis=1)
+                    inl = idx[(np.abs(dist - r) < tol) & ((v * Np[idx]).sum(1) > 0.98 * dist)]
+                    if len(inl) < 30:
+                        break
+                    A = np.c_[2.0 * P[inl], np.ones(len(inl))]
+                    sol = np.linalg.lstsq(A, (P[inl] ** 2).sum(1), rcond=None)[0]
+                    c, r = sol[:3], math.sqrt(max(sol[3] + sol[:3] @ sol[:3], 1e-9))
+                if inl is None or len(inl) * per < 40.0:
+                    break
+                idx = np.setdiff1d(idx, inl)
+                v = P[inl] - c
+                rms = float(np.sqrt(np.mean((np.linalg.norm(v, axis=1) - r) ** 2)))
+                tt = v @ a
+                u_, v_ = [q for q in range(3) if q != j]
+                sect = len(set(np.floor((np.arctan2(v[:, v_], v[:, u_]) + math.pi) / (math.pi / 6)).astype(int).tolist()))
+                lo, hi = float(np.percentile(tt, 1)), float(np.percentile(tt, 99))
+                if rms > 0.04 or sect < 10 or hi - lo < 1.0 or math.degrees(math.acos(min(1.0, max(-1.0, lo / r))) - math.acos(min(1.0, max(-1.0, hi / r)))) < 10.0:
+                    continue                                 # (not all the way round, or too little of a ball to tell it from a cone)
+                lev = [float((c_ - c) @ a) for n_, c_ in flats if float(n_ @ a) > 0.999999]
+                t0 = min(lev, key=lambda q: abs(q - hi), default=None)
+                t1 = min(lev, key=lambda q: abs(q - lo), default=None)
+                if t0 is None or abs(t0 - hi) > 0.4 or abs(t1 - lo) > 0.4 or t1 < 0.0 or t0 - t1 < 1.0 or r * r - t0 * t0 < 0.25:
+                    continue                                 # (no flat end, no face it stands on, or past its widest)
+                if near_share(body, P[inl], 1500, 0.1) >= 0.8:
+                    continue                                 # (the part is that ball there already)
+                g = {'dome': {'c': [round(float(q), 4) for q in c], 'a': a.tolist(), 'r': round(float(r), 3), 't0': round(t0, 4), 't1': round(t1, 4)}, 'cut': True}
+                try:
+                    nb = dome_cut(cq, body, g['dome'])
+                    n2 = near_share(nb, P[inl], 1500, 0.1) if nb.isValid() and len(nb.Solids()) == 1 else 0.0
+                    if n2 >= 0.9 and len(nb.Faces()) <= len(body.Faces()) + 2:
+                        body = nb.Solids()[0]
+                        g['made'] = 'boss'
+                        kept.append(g)
+                        log(f"a round boss whose flank is a ball of r {r:.2f} in the scan ({len(inl) * per:.0f} mm2, all the way round along {'xyz'[j]}): cut to that ball over {t0 - t1:.2f} mm")
+                    else:
+                        log(f"a round boss whose flank is a ball of r {r:.2f} in the scan: its cut not kept ({round(100 * n2)} % of the flank within 0.1 mm, {len(nb.Faces()) - len(body.Faces())} more faces)")
+                except Exception as e:
+                    log(f"a round boss whose flank is a ball in the scan: {str(e)[:80]}")
+    return body, kept
+
+
 def slope_cuts(body, P, Np, per, score, log=lambda s: None):
     """2.145: sloping flat faces that the build drew as a square block (the Voron front bed mount: the ramp behind its
     middle boss stood up to 3.7 mm proud). Scan points P (normals Np, each standing for per mm2; all in the body's
@@ -11580,8 +12620,9 @@ def cross_cuts(body, m, log=lambda s: None, only=None):
         Rt = np.array([[c_, s_, 0.0], [-s_, c_, 0.0], [0.0, 0.0, 1.0]])     # (map frame -> the turned one)
         bt = nb.rotate(cq.Vector(0, 0, 0), cq.Vector(0, 0, 1), -turn) if turn else nb
         hs, bx = _cross_frame(bt, P[ins] @ Rt.T, Np[ins] @ Rt.T, per, log, P @ Rt.T, Np @ Rt.T, only)
-        if len(hs) + len(bx) + len(holes) + len(boxes) > 16:  # (no few clean cuts: a body that is not the part's)
-            log(f'cuts from the other sides not kept: {len(hs) + len(bx) + len(holes) + len(boxes)} of them (no few clean cuts)')
+        many_ = sum(1 for h_ in hs + holes if not h_.get('step')) + len(bx) + len(boxes)   # (a hole's wider ends count with their hole)
+        if many_ > 16:                                       # (no few clean cuts: a body that is not the part's)
+            log(f'cuts from the other sides not kept: {many_} of them (no few clean cuts)')
             return body, [], []
         for h in hs:
             h['p'], h['a'] = (np.asarray(h['p'], float) @ Rt).tolist(), (np.asarray(h['a'], float) @ Rt).tolist()
@@ -11614,6 +12655,71 @@ def cross_cuts(body, m, log=lambda s: None, only=None):
     if holes or boxes:
         log(f"cut in from the other sides: {len(holes)} round holes ({', '.join('d %.2f' % (2 * h['r']) + ('' if h['through'] else ' x %.1f' % h['len']) for h in holes)}), {sum(1 for g in boxes if not g.get('round'))} pockets with a flat floor{', ' + str(sum(1 for g in boxes if g.get('round'))) + ' rounded bodies' if any(g.get('round') for g in boxes) else ''}; {len(body.Faces())} -> {len(nb.Faces())} faces")
     return nb, holes, boxes
+
+
+def _hole_steps(Ua, Na, j, a, b, cc, r0, lo, hi):
+    """2.202: a round hole through the part along axis j that is wider at one or both ends (a counterbore for a screw
+    head or a nut). Read from ALL the scan's points: the walls that look at the hole's axis, their distance from it
+    along the hole. Returns (bore radius, [(end +1/-1, wider radius, where it ends along j)]) or None when the hole
+    has one radius. The found radius r0 may be the bore's or the wider part's."""
+    if 'holesteps' in os.environ.get('OAK_OFF', ''):
+        return None
+    w = Ua[:, [a, b]] - cc
+    d = np.hypot(*w.T)
+    dall, tall, flat = d, Ua[:, j], np.abs(Na[:, j]) > 0.9
+    k = (np.abs(Na[:, j]) < 0.2) & (d > 0.35 * r0) & (d < 2.6 * r0 + 0.5) & (d > 0.3)
+    if k.sum() < 60:
+        return None
+    inward = -(w[k] * Na[k][:, [a, b]]).sum(1) / np.maximum(d[k], 1e-9)
+    k[np.where(k)[0][inward < 0.9]] = False                  # (a hole's wall looks at its axis)
+    if k.sum() < 60:
+        return None
+    t, d = Ua[k, j], d[k]
+    bins = np.floor((t - lo) / 0.25).astype(int)
+    n = int(math.ceil((hi - lo) / 0.25))
+    rad = np.full(n, np.nan)
+    for q in range(n):
+        s_ = d[bins == q]
+        if len(s_) >= 4 and np.percentile(s_, 90) - np.percentile(s_, 10) < 0.12:
+            rad[q] = float(np.median(s_))
+    ok = np.isfinite(rad)
+    if ok.sum() < 0.6 * n:
+        return None
+    vals = rad[ok]
+    rb = float(np.median(vals[np.abs(vals - vals.min()) < 0.1]))                     # the narrowest steady radius: the bore
+    if (np.abs(vals - rb) < 0.1).sum() * 0.25 < 1.0 or not (0.5 * r0 < rb < r0 + 0.1):
+        return None
+    out = []
+    for end, order in ((-1, range(n)), (1, range(n - 1, -1, -1))):
+        run = []
+        for q in order:
+            if not ok[q]:
+                if run:
+                    break
+                continue                                    # (the first bins at a rounded or chamfered mouth)
+            if rad[q] > rb + 0.3 and (not run or abs(rad[q] - np.median([rad[x] for x in run])) < 0.1):
+                run.append(q)
+            else:
+                break
+        if len(run) * 0.25 >= 0.75:
+            rw = float(np.median([rad[x] for x in run]))
+            sel = (np.abs(d - rw) < 0.1) & (t >= lo + 0.25 * min(run)) & (t <= lo + 0.25 * (max(run) + 1))   # (the run's own stretch: a mouth in a sloping face lies well inside the part's box)
+            if sel.sum() >= 12:
+                te = float(np.percentile(t[sel], 98) if end < 0 else np.percentile(t[sel], 2))   # where the wider wall ends
+                sh = flat & (dall > rb + 0.1) & (dall < rw - 0.1) & (np.abs(tall - te) < 0.5) & (np.sign(Na[:, j]) == end)
+                if sh.sum() >= 6:                            # its shoulder: the flat ring between the two radii
+                    te = float(np.median(tall[sh]))
+                    dp_ = abs((hi if end > 0 else lo) - te)
+                    if abs(dp_ - round(dp_ * 20) / 20) <= 0.02:      # (a sampled face lies a hundredth off: the depth to the nearest 0.05)
+                        te = (hi - round(dp_ * 20) / 20) if end > 0 else (lo + round(dp_ * 20) / 20)
+                out.append((end, rw, te))
+    if len(out) == 2 and abs(out[0][1] - out[1][1]) < 0.1 and abs((out[0][2] - lo) - (hi - out[1][2])) < 0.2:
+        rw = 0.5 * (out[0][1] + out[1][1])                   # the same at both ends: one size, one depth
+        dp = 0.5 * ((out[0][2] - lo) + (hi - out[1][2]))
+        out = [(-1, rw, lo + dp), (1, rw, hi - dp)]
+    if not out or (hi - lo) - sum(abs((hi if e > 0 else lo) - te) for e, _, te in out) < 1.0:
+        return None
+    return rb, out
 
 
 def _cross_frame(body, U, Nu, per, log, Ua=None, Na=None, only=None):
@@ -11885,6 +12991,29 @@ def _cross_frame(body, U, Nu, per, log, Ua=None, Na=None, only=None):
                         boxes.append({'cyl': {'p': pnt.tolist(), 'a': ax.tolist(), 'r': float(r_), 'len': ends[-1] - ends[1]}})
                     elif floor is None:
                         pnt[j], ax[j] = blo[j] - 0.5, 1.0
+                        wide = [] if arch is not None or Ua is None else _hole_steps(Ua, Na, j, a, b, cc, r_, blo[j], bhi[j])
+                        if wide:                             # 2.202: wider at an end (a counterbore): the narrow bore through, the wider part as a blind hole
+                            r_ = wide[0]
+                            done.append((cc, float(r_), None))
+                            for end_, rw_, t_ in wide[1]:
+                                p2, a2 = pnt.copy(), np.zeros(3)
+                                p2[j], a2[j] = (bhi[j] + 0.5, -1.0) if end_ > 0 else (blo[j] - 0.5, 1.0)
+                                holes.append({'p': p2.tolist(), 'a': a2.tolist(), 'r': float(rw_), 'len': float(abs(p2[j] - t_)), 'through': False, 'step': True})
+                                done.append((cc, float(rw_), t_))
+                            import cadquery as cq_
+                            pm_ = pnt.copy()                 # the middle of the narrow stretch
+                            pm_[j] = 0.5 * (max([blo[j]] + [t_ for end_, rw_, t_ in wide[1] if end_ < 0]) + min([bhi[j]] + [t_ for end_, rw_, t_ in wide[1] if end_ > 0]))
+                            ring_ = []
+                            for q_ in range(6):
+                                p6_ = pm_.copy()
+                                p6_[a] += (r_ + 0.4) * math.cos(q_ * math.pi / 3 + 0.3)
+                                p6_[b] += (r_ + 0.4) * math.sin(q_ * math.pi / 3 + 0.3)
+                                ring_.append(body.isInside(cq_.Vector(*p6_.tolist())))
+                            # the bore is in the body already (a hole read before; empty on its axis, material round it): only its wider ends are cut
+                            if not body.isInside(cq_.Vector(*pm_.tolist())) and sum(ring_) >= 4:
+                                log(f"a hole from the side is wider at {'both ends' if len(wide[1]) == 2 else 'one end'}: " + ', '.join(f'd {2 * rw_:.2f} to {abs((bhi[j] if end_ > 0 else blo[j]) - t_):.2f} deep' for end_, rw_, t_ in wide[1]))
+                                continue
+                            log(f"a hole from the side is wider at {'both ends' if len(wide[1]) == 2 else 'one end'}: d {2 * r_:.2f} through, " + ', '.join(f'd {2 * rw_:.2f} to {abs((bhi[j] if end_ > 0 else blo[j]) - t_):.2f} deep' for end_, rw_, t_ in wide[1]))
                         holes.append({'p': pnt.tolist(), 'a': ax.tolist(), 'r': float(r_), 'len': float(bhi[j] - blo[j] + 1.0), 'through': True})
                     else:
                         end = (bhi[j] + 0.5) if sgn > 0 else (blo[j] - 0.5)
@@ -11995,7 +13124,7 @@ def _cross_frame(body, U, Nu, per, log, Ua=None, Na=None, only=None):
 
 
 # ---- the design as a script: level heights, hole sizes and round radii as named values ------------------------------------
-def write_design(path, rec, R, scan=''):
+def _write_design(path, rec, R, scan='', named=True):
     """<name>.py with the sizes on top, the outlines as data and the first half of this file copied in. Running it
     (CadQuery's Python) writes <name>.step and <name>.stl again. Returns the names of the sizes."""
     import json
@@ -12018,6 +13147,10 @@ def write_design(path, rec, R, scan=''):
         sizes.append(f"draft_{k}_deg = {rec['draft_sizes'][g]}")
         names.append(f'draft_{k}_deg')
     chains = []
+    ws = None if fine_ or not named or 'outlinesizes' in os.environ.get('OAK_OFF', '') else _wall_sizes(rec, f)
+    if ws:
+        sizes += ws[0]
+        names += ws[1]
     cs_, cn_, dia, cen = _circle_sizes(rec, '', f)
     sizes += cs_
     names += cn_
@@ -12036,7 +13169,7 @@ def write_design(path, rec, R, scan=''):
             if p[0] == 'circle':
                 ps.append(f"('circle', {cen.get(ci) or J(p[1])}, {dia[ci]} / 2)")
             else:
-                ps.append('(' + repr(p[0]) + ', ' + ', '.join((J10 if fine_ else J)(v) for v in p[1:]) + ')')
+                ps.append('(' + repr(p[0]) + ', ' + ', '.join(ws[3](ci, len(ps), k) if ws else (J10 if fine_ else J)(v) for k, v in enumerate(p[1:], 1)) + ')')
         more = ''
         if c.get('ends'):
             more += f", 'ends': {json.dumps(c['ends'])}"
@@ -12059,7 +13192,8 @@ def write_design(path, rec, R, scan=''):
         at = []
         for q in g['at']:
             lv = min([('top', i, z) for i, z in enumerate(rec['top'], 1)] + [('bottom', i, z) for i, z in enumerate(rec['bot'], 1)], key=lambda t: abs(t[2] - q[2]))
-            at.append(f'[{f(q[0])}, {f(q[1])}, BASE + {lv[0]}_{lv[1]}]' if abs(lv[2] - q[2]) < 1e-3 else J(q))
+            qx, qy = ws[5](q[0], q[1]) if ws else (f(q[0]), f(q[1]))
+            at.append(f'[{qx}, {qy}, BASE + {lv[0]}_{lv[1]}]' if abs(lv[2] - q[2]) < 1e-3 else J(q))
         rounds.append("{'r': %s, %s'at': [%s]}" % (rname, "'chamfer': True, " if g.get('chamfer') else '', ', '.join(at)))
     holes = []
     for k, h in enumerate(rec.get('holes') or [], 1):
@@ -12101,6 +13235,10 @@ def write_design(path, rec, R, scan=''):
             cuts.append("{'cyl': {'p': %s, 'a': %s, 'r': %s, 'len': %s}}" % (J(c_['p']), json.dumps([float(v) for v in c_['a']]), f(c_['r']), f(c_['len'])))
         elif g.get('slope'):                                 # (2.145: a sloping flat face cut to its plane)
             cuts.append(repr({'slope': g['slope']}))
+        elif g.get('dome'):
+            cuts.append(repr({'dome': g['dome']}))
+        elif g.get('foot'):
+            cuts.append(repr({'foot': g['foot']}))
         elif g.get('poly'):
             c_ = g['poly']
             cuts.append("{'poly': {'p': %s, 'a': %s, 'u': %s, 'n': %d, 'af': %s, 'len': %s%s}}" % (J(c_['p']), json.dumps([float(v) for v in c_['a']]), json.dumps([round(float(v), 9) for v in c_['u']]), int(c_['n']), f(c_['af']), f(c_['len']),
@@ -12109,7 +13247,7 @@ def write_design(path, rec, R, scan=''):
             c_ = g['round']
             cuts.append("{'round': {'p': %s, 'a': %s, 'u': %s, 'r': %s, 'sweep': %s, 'len': %s}}" % (J(c_['p']), json.dumps([float(v) for v in c_['a']]), J(c_['u']), f(c_['r']), f(c_['sweep']), f(c_['len'])))
         else:
-            cuts.append("{'lo': %s, 'hi': %s%s}" % (J(g['lo']), J(g['hi']), (", 'turn': %s" % f(g['turn'])) if g.get('turn') else ''))
+            cuts.append("{'lo': %s, 'hi': %s%s%s%s}" % (J(g['lo']), J(g['hi']), (", 'turn': %s" % f(g['turn'])) if g.get('turn') else '', (", 'fillets': %s" % repr(g['fillets'])) if g.get('fillets') else '', (", 'stay': %s" % repr(g['stay'])) if g.get('stay') else ''))
     studs = []
     stud_n = {}
     for g in [g for g in rec.get('studs') or [] if g.get('built')]:
@@ -12130,6 +13268,17 @@ def write_design(path, rec, R, scan=''):
         extra_ = ['# sloping, curved and round bodies of the part, as measured (packed)', f'EXTRA = {_pack(extra_)!r}', '', *_skin_bits()]
     else:
         extra_ = []
+    if ws:                                                   # the outlines said from the sizes must be the outlines that were built
+        ns = {'math': math}
+        exec('\n'.join([q for q in sizes if not q.startswith('#')] + ws[2] + ['CHAINS = ['] + [f'    {c},' for c in chains] + [']']), ns)
+        for c, c2 in zip(rec['chains'], ns['CHAINS']):
+            for p, p2 in zip(c['pieces'], c2['pieces']):
+                for v, v2 in zip(*([], []) if p[0] == 'circle' else (p[1:], p2[1:])):   # (circles have their own sizes)
+                    if np.max(np.abs(np.asarray(v, float)[:2] - np.asarray(v2, float)[:2])) > 2e-6:
+                        raise ValueError('named walls: an outline point moved')
+        for nid, nd in (rec.get('nodes') or {}).items():
+            if np.max(np.abs(np.asarray(eval(ws[4](nid), ns), float) - np.asarray(nd['pos'], float)[:2])) > 2e-6:
+                raise ValueError('named walls: a point where outlines meet moved')
     out = [f'# {name}: the part Oakbloom built from the scan {os.path.basename(scan)} out of flat levels, upright walls, round holes',
            '# and rounds. The sizes below can be changed; then run this file with CadQuery\'s Python and it writes',
            f'# {name}.step and {name}.stl again, next to itself. Lengths are in mm, heights are measured up from the level',
@@ -12142,8 +13291,11 @@ def write_design(path, rec, R, scan=''):
            'TOP = [' + ', '.join(f'BASE + top_{i}' for i in range(1, len(rec['top']) + 1)) + ']',
            'BOTTOM = [' + ', '.join(f'BASE + bottom_{i}' for i in range(1, len(rec['bot']) + 1)) + ']',
            f"REGIONS = {json.dumps(rec['regions'])}",
+           *(["# the places of the straight walls along x (X0, X1, ...) and along y, from the sizes; the small numbers are what",
+              "# the fit to the scan had beyond three decimals", *ws[2]] if ws else []),
            'CHAINS = [', *[f'    {c},' for c in chains], ']',
-           'NODES = ' + json.dumps({k: {'pos': np.round(v['pos'], 7).tolist(), 'ends': v['ends']} for k, v in (rec.get('nodes') or {}).items()}),
+           'NODES = ' + (json.dumps({k: {'pos': np.round(v['pos'], 7).tolist(), 'ends': v['ends']} for k, v in (rec.get('nodes') or {}).items()}) if not ws else
+                        '{' + ', '.join('%s: {"pos": %s, "ends": %s}' % (json.dumps(k), ws[4](k), json.dumps(v['ends'])) for k, v in (rec.get('nodes') or {}).items()) + '}'),
            'ROUNDS = [', *[f'    {g},' for g in rounds], ']',
            'HOLES = [', *[f'    {h},' for h in holes], ']',
            *(['# round studs and round pockets: one cylinder each, between two of the levels above (side 0: top levels, 1: bottom)',
@@ -12411,6 +13563,14 @@ def _pack(o, seen=None):
     return o
 
 
+def write_design(path, rec, R, scan=''):
+    """The design script, with the straight walls' places as named sizes when the outlines allow it."""
+    try:
+        return _write_design(path, rec, R, scan, True)
+    except Exception:
+        return _write_design(path, rec, R, scan, False)
+
+
 def write_design_sides(path, sides, scan='', rounds=None, planes=None, slant=None, slopes=None):
     """<name>.py for a part built from its sides: per side the level heights and circle sizes on top, the outlines as
     data, the first half of this file copied in. Returns the names of the sizes."""
@@ -12506,7 +13666,7 @@ def write_design_sides(path, sides, scan='', rounds=None, planes=None, slant=Non
               'SLANT_HOLES = [', *["    {'p': %r, 'a': %r, 'r': slant_hole_%d_d / 2, 'len': %r, 'through': %r%s}," % ([float(v) for v in h['p']], [float(v) for v in h['a']], k_, round(float(h['len']), 2), bool(h['through']), (", 'plug': %r" % round(float(h['plug']), 3)) if h.get('plug') else '') for k_, h in enumerate(slant, 1)], ']', ''] if slant else []),
            *(['# sloping flat faces cut to their planes: a point on the plane, its direction out of the part, and the two ends along one axis',
               "# ('poly': a nut's seat, a round hole cut to n flat walls: where it starts, along, towards one wall, across the flats, length)",
-              'SLOPE_CUTS = [', *[f'    {dict(slope=g["slope"]) if g.get("slope") else dict(seat=g["seat"]) if g.get("seat") else dict(poly=g["poly"])!r},' for g in slopes], ']', ''] if slopes else []),
+              'SLOPE_CUTS = [', *[f'    {dict(slope=g["slope"]) if g.get("slope") else dict(seat=g["seat"]) if g.get("seat") else dict(poly=g["poly"]) if g.get("poly") else {k_: v_ for k_, v_ in g.items() if k_ != "cut"}!r},' for g in slopes], ']', ''] if slopes else []),
            "if __name__ == '__main__':",
            '    import os',
            '    _stem = os.path.splitext(os.path.abspath(__file__))[0]',
