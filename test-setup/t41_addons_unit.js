@@ -15,16 +15,19 @@ const sum = crypto.createHash('sha256').update(fs.readFileSync(SRV + '/fc.tgz'))
 const pyfile = sha => ({ info: { version: '0.1.34' }, urls: [{ filename: 'freecad_mcp-0.1.34.tar.gz', url: 'http://127.0.0.1:19941/fc.tgz', size: fs.statSync(SRV + '/fc.tgz').size, digests: { sha256: sha } }] });
 put('pypi/pypi/freecad-mcp/json', { info: { version: '0.1.34' }, urls: [] });
 put('pypi/pypi/freecad-mcp/0.1.34/json', pyfile(sum));
-put('pypi/pypi/mcp-for-blender/json', { info: { version: '2.6.4' }, urls: [] });
+put('pypi/pypi/mcp-for-blender/json', { info: { version: '2.7.1' }, urls: [] });
 // Fake programs: uvx (install-addon) and blender (switches the add-on on).
 fs.writeFileSync(T + '/bin/uvx', '#!/bin/sh\necho "$@" > ' + T + '/uvx-args\necho "$PYTHONIOENCODING" > ' + T + '/uvx-env\n[ "$FAIL" = 1 ] && { echo "Could not find a Blender user addons directory."; exit 1; }\necho "Installed the addon"\n'); fs.chmodSync(T + '/bin/uvx', 0o755);
-fs.writeFileSync(T + '/bin/blender', '#!/bin/sh\necho "$@" > ' + T + '/blender-args\necho \'OAKBLOOM_RESULT {"ok": true, "error": null}\'\n'); fs.chmodSync(T + '/bin/blender', 0o755);
+fs.writeFileSync(T + '/bin/blender', `#!/bin/sh
+echo "$@" >> ${T}/blender-args
+echo 'OAKBLOOM_RESULT {"ok": true, "error": null, "dir": "/x/5.3/scripts/addons", "opened": '"\${OPENED:-true}}"
+`); fs.chmodSync(T + '/bin/blender', 0o755);
 process.env.PATH = T + '/bin:' + process.env.PATH;
 const lib = require(path.join(__dirname, '../app/core/lib/toolbox.js'));
 const real = id => lib.CATALOG.find(t => t.id === id);
 const uv = { id: 'uv', name: 'uv', helper: true, kind: 'npx', source: { type: 'npm', pkg: 'x' }, fallback: '1' };   // already "present"
-const progs = { 'FreeCAD.exe': '/opt/FreeCAD 1.1/bin/FreeCAD.exe', 'blender.exe': T + '/bin/blender' };
-const make = () => lib.make({ root: T + '/root', catalog: [uv, real('freecad'), real('blender')], platform: 'linux', findProgram: e => progs[e] || null, log: () => {} });
+const progs = { 'FreeCAD.exe': '/opt/FreeCAD 1.1/bin/FreeCAD.exe', blender: T + '/bin/blender' };
+const make = () => lib.make({ root: T + '/root', catalog: [uv, real('freecad'), real('blender')], platform: 'linux', findProgram: e => progs[e] || null, locate: t => (progs[t.id] ? { found: { command: progs[t.id], args: [], where: progs[t.id] } } : {}), log: () => {} });
 (async () => {
   const ctx = { partsDir: T + '/parts' };
   // FreeCAD: add-on copied into %APPDATA%\FreeCAD\v1-1\Mod, auto-start switched on, the user's other settings kept.
@@ -49,18 +52,22 @@ const make = () => lib.make({ root: T + '/root', catalog: [uv, real('freecad'), 
   // Blender: install-addon through uvx, then switched on in Blender run in the background, telemetry off, safe mode on.
   tb = make();
   const b = await tb.install('blender', ctx);
-  assert.match(fs.readFileSync(T + '/uvx-args', 'utf8'), /mcp-for-blender==2.6.4 install-addon/);
+  assert.match(fs.readFileSync(T + '/uvx-args', 'utf8'), /mcp-for-blender==2.7.1 install-addon --addons-dir \/x\/5\.3\/scripts\/addons/);
   assert.match(fs.readFileSync(T + '/blender-args', 'utf8'), /--background --python-expr .* -- on/s);
   assert.match(b.setupNote, /Open Blender/); assert.ok(b.readOnly.includes('get_scene_info'));
   assert.match(fs.readFileSync(T + '/uvx-env', 'utf8'), /utf-8/, 'Python prints UTF-8'); assert.equal(b.env.DISABLE_TELEMETRY, 'true'); assert.equal(b.env.BLENDER_MCP_SAFE_MODE, '1');
   assert.equal(await tb.undo('blender'), ''); assert.match(fs.readFileSync(T + '/blender-args', 'utf8'), /-- off/);
-  // Blender never opened: a plain sentence instead of a stack trace.
+  // A version of Blender that was never opened: its settings are not saved for it, so its question about the old ones still comes.
+  process.env.OPENED = 'false'; tb = make(); fs.rmSync(T + '/blender-args');
+  assert.match((await tb.install('blender', ctx)).setupNote, /Open this version of Blender once/); assert.doesNotMatch(fs.readFileSync(T + '/blender-args', 'utf8'), /-- on/);
+  delete process.env.OPENED;
+  // The add-on can't be put in place: a plain sentence instead of a stack trace.
   process.env.FAIL = '1'; tb = make();
-  await assert.rejects(tb.install('blender', ctx), /Blender can't be added yet\. Open Blender once/);
+  await assert.rejects(tb.install('blender', ctx), /Blender can't be connected yet\. The Blender add-on could not be put in place/);
   delete process.env.FAIL;
   // Program missing: nothing is downloaded.
-  delete progs['blender.exe']; tb = make();
-  await assert.rejects(tb.install('blender', ctx), /Install Blender first/);
+  delete progs.blender; tb = make(); fs.rmSync(T + '/uvx-args');
+  await assert.rejects(tb.install('blender', ctx), /Blender was not found on this computer/); assert.ok(!fs.existsSync(T + '/uvx-args'));
   server.close(); server.closeAllConnections();
   console.log('add-on unit passed');
 })().catch(e => { console.error(e); process.exit(1); });
