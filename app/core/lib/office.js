@@ -444,7 +444,7 @@ const DEF = { type: 'function', function: {
   description: 'Create a Word (.docx), PDF, Excel (.xlsx) or PowerPoint (.pptx) file; the same path replaces it. ' +
     '.docx and .pdf: "markdown" holds the whole document (# headings, **bold**, lists, | tables |, > quotes, [links](https://…), \\pagebreak, pictures ![…](chart.png)). ' +
     '.pptx: "markdown" holds the slides: "# Title" starts each slide (the first is the title slide), then 3-6 short bullets, a numbered list or a | table |; two ## headings make two columns; "Notes: …" last on a slide is speaker notes. Only what the slide shows: no "Slide 1:" or "Title:" labels. ' +
-    '.xlsx: "sheets" alone, first row the header; numbers as numbers, dates "2026-12-31", percentages "12.5%", formulas "=SUM(B2:B9)".',
+    '.xlsx: "sheets" alone, first row the header; numbers as numbers, dates "2026-12-31", percentages "12.5%", every calculated cell a formula "=SUM(B2:B9)".',
   parameters: { type: 'object', properties: {
     path: { type: 'string', description: 'A clear name in the user\'s language, e.g. "budget-2027.xlsx"' },
     markdown: { type: 'string' },

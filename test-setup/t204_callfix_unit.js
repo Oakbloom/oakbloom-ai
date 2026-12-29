@@ -121,6 +121,12 @@ for (const t of ['Month,Amount\nJan,1250.00\nMar,310.50\n', 'Month;Amount\nJan;1
   assert.equal(ask(`${body}Who keeps the lamp?`), 'Who keeps the lamp?'); assert.equal(ask(`${body}Give me five points.`), 'Give me five points.');
   assert.equal(ask(`Sum this up:\n\n${body}The end.`), 'Sum this up:'); assert.equal(ask(`Read this.\n\n${body}Who keeps the lamp?`), 'Read this.\n\nWho keeps the lamp?');
   assert.equal(ask(`${'word '.repeat(9000)}end. Who keeps it?`), 'Who keeps it?'); assert.equal(ask('x'.repeat(50000)), ''); assert(split(`${body}Who keeps the lamp?`).rest.endsWith('Who keeps the lamp?')); }
+// 2.209: an outer size written as measured that nothing measured
+{ const rows = (...c) => [{ role: 'user', content: 'Make the plates 5 mm thick' }, ...c.map(content => ({ role: 'tool', content, data: { name: 'x', ok: true } }))], left = require(path.join(LIB, 'callfix')).leftUndone;
+  const box = '{"bodies":[{"bbox":{"min":[0.0,-15.0,0],"max":[40.0,15.0,40.0]}}]}', bad = '| Bounding box | expected 40 × 30 × 35 mm | measured 40 × 30 × 35 mm ✓ |';
+  assert(/outer size 40 × 30 × 35, .* gave 40 x 30 x 40/.test(left(bad, rows(box))), left(bad, rows(box)));
+  assert(/gave 60 x 40 x 35/.test(left('Overall size: 60 x 40 x 30 mm.', rows('Drew a.stl (828 triangles; size 60.0 x 40.0 x 35.0; from 0, 0, 0)'))));
+  for (const [t, r] of [['| Bounding box | 40 × 30 × 40 mm ✓ |', rows(box)], ['The bounding box is 40 x 40 x 30 mm', rows(box)], [bad, rows('no sizes')], ['Each plate is 40 x 30 x 5 mm.', rows(box)], ['Bounding box: 4 x 3 x 4 cm', rows(box)], ['The bounding box went from 40 x 30 x 36 to 40 x 30 x 40 mm', rows('{"min":[0,0,0],"max":[40,30,36]}', box)], ['Yttermått: 40,0 x 30,0 x 40,0 mm', rows(box)]]) assert.equal(left(t, r), '', t); }
 // 2.209: one formula of a loan plan took the wrong row (seen: E16 =E15-D15 among 60; month 9 and all after it were wrong)
 {
   const loan = slip => { const r = [['Month', 'Payment', 'Interest', 'Principal', 'Left'], [1, 5000, '=100000*0.004', '=B2-C2', '=100000-D2']]; for (let i = 3; i <= 14; i++) r.push([i - 1, 5000, `=E${i - 1}*0.004`, `=B${i}-C${i}`, `=E${i - 1}-D${i}`]); slip(r); return r; };

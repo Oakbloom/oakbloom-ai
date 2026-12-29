@@ -67,7 +67,7 @@ const Markdown = (() => {
     });
     s = s.replace(/\*\*((?:[^*\n]|\*[^*\n]+\*)+)\*\*/g, '<strong>$1</strong>')
          .replace(/(^|[^\w])__([^_\n]+)__(?!\w)/g, '$1<strong>$2</strong>')
-         .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>')
+         .replace(/(^|[^*\w])\*(?!\s|\.\w)([^*\n]*[^*\s])\*(?!\w|\.\w)/g, '$1<em>$2</em>')
          .replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, '$1<em>$2</em>')
          .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
     while (/\u0001\d/.test(s)) s = s.replace(/\u0001(\d+)\u0001/g, (m, i) => links[+i]);   // a formula can stand in a link

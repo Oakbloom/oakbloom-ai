@@ -32,6 +32,9 @@ assert.equal(show('| a | bb |\n|---|---:|\n| ccc | 1 |\n| `x\\|y` | 22 |\nend'),
 const t = show('| Name | What |\n|---|---|\n| one | a text that is much too long for the window |', 30); assert.ok(/^one  │ a text/m.test(t) && /^ {5}│ \S/m.test(t), t);
 show(`| a | b |\n|---|---|\n| ${'x'.repeat(90)} | 日本語日本語日本語日本語 |`, 24);
 assert.equal(show('| not a table'), '| not a table\n');
+// 2.209: a star that is no sign stays (seen: "the 3 IMG_.png files")
+for (const s of ['the 3 IMG_*.png files', 'all *.png and *.jpg files', '(*.csv) and (*.txt)', 'a lone *star here']) assert.equal(show(s), s);
+assert.equal(show('this is *very* good, ***both*** and *a **b** c*'), 'this is very good, both and a b c');
 assert.equal(width('日本a'), 5);
 const said = []; const w = makeText({ write() {}, wait: x => said.push(x) }); w.add('| a |'); assert.ok(said.length, 'says that a table is being written');
 console.log('t201 termtext: all passed');

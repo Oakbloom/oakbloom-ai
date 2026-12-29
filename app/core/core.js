@@ -1164,7 +1164,7 @@ async function nameChat(chatId, model, emit, stop) {
   let out = '';
   try {
     await llama.streamChat({ model, signal: AbortSignal.any([AbortSignal.timeout(30000), ...(stop ? [stop] : [])]), messages: [
-      { role: 'system', content: 'You name chats. Reply with a short title of 2 to 5 words for the chat below, in the language the user wrote in. ' +
+      { role: 'system', content: 'You name chats. Reply with a short title of 2 to 5 words for the chat below, in ' + (offertext.swedish(user.content) ? 'Swedish. ' : offertext.english(user.content) ? 'English. ' : 'the language the user wrote in. ') +
         'Only the title: no quotes, no full stop, no emoji, no "Title:".' },
       { role: 'user', content: `The user wrote:\n${ask}\n\nThe answer began:\n${answerText.slice(0, 600)}` },
     ], extra: { ...(thinking.alwaysThinks(model) ? thinking.quick(model, 24) : { max_tokens: 24, chat_template_kwargs: { enable_thinking: false } }), temperature: 0.3 },
@@ -1182,6 +1182,7 @@ async function nameChat(chatId, model, emit, stop) {
 // mode: 'send' (new message), 'edit' (replace message :msgId and everything after it), 'regenerate'
 // 2.174: "This computer" (lib/computer.js), and the terminals that wait for an answer ("oakbloom", terminal.js). A command of
 // such a chat goes to its terminal as an event of the answer; the terminal runs it and posts what came of it (/exec).
+const offertext = require('./lib/offertext');
 const computerLib = require('./lib/computer');
 const computer = computerLib.make({ dataDir: DATA, hint: programs.hint });
 const terminals = new Map();

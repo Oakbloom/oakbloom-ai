@@ -33,6 +33,7 @@ const within = (a, b) => b.w !== undefined && a.at.length === 2 && !a.at.include
 // "2 holes, 5 mm across" (or "round holes" when they differ)
 const holes = l => { const same = l.every(c => c.d && c.d === l[0].d); return `${some(l.length, 'round hole')}${same ? `, ${l[0].d} across` : ''}`; };
 
+const outlineOf = n => (n ? `the outline ${nameOf(n)}` : 'the outline just drawn');
 // What an extrusion makes or cuts, from the outlines drawn for it in the same call.
 function extrude(p, sketch) {
   const items = sketch ? sketch.items : [], through = !!p.through_all, thick = p.distance == null ? '' : mm(p.distance), circles = items.filter(i => i.kind === 'circle'), box = items.find(i => i.kind === 'rectangle');
@@ -41,13 +42,13 @@ function extrude(p, sketch) {
     const deep = through ? ', all the way through' : thick ? `, ${thick} deep` : '';
     if (known && circles.length === items.length) return `Cut ${holes(circles)}${deep}`;
     if (known && items.length === 1 && box && box.w !== undefined) return `Cut an opening of ${round(box.w)} × ${round(box.h)} mm${deep}`;
-    return `Cut out the outline ${nameOf(p.sketch)}${deep}`;
+    return `Cut out ${outlineOf(p.sketch)}${deep}`;
   }
   const verb = op === 'new' ? 'Make' : op === 'join' ? 'Add' : null;
-  if (!verb) return `Use the outline ${nameOf(p.sketch)} (${cut(op, 30)})${thick ? `, ${thick}` : ''}`;
+  if (!verb) return `Use ${outlineOf(p.sketch)} (${cut(op, 30)})${thick ? `, ${thick}` : ''}`;
   if (known && items.length === 1 && circles.length === 1 && circles[0].d) return `${verb} a cylinder, ${circles[0].d} across${thick ? ` and ${thick} long` : ''}`;
   if (known && box && box.w !== undefined && num(p.distance) !== null && items.every(i => i === box || (i.kind === 'circle' && within(i, box)))) return `${verb} a block of ${round(box.w)} × ${round(box.h)} × ${thick}${circles.length ? `, with ${holes(circles)}` : ''}`;
-  return `${verb} a shape from the outline ${nameOf(p.sketch)}${thick ? `, ${thick} thick` : ''}`;
+  return `${verb} a shape from ${outlineOf(p.sketch)}${thick ? `, ${thick} thick` : ''}`;
 }
 
 // The calls of a CAD program as lines for a person, or null when they are not CAD commands. { command, params } or { id, params }.
@@ -61,7 +62,7 @@ function cadLines(tool, args) {
   for (const { cmd, p } of steps) {
     if (cmd === 'sketch.create') { last = p.name; at(last); }
     else if (/^sketch\./.test(cmd)) at(p.sketch || p.name || last).items.push(outline(cmd, p));
-    else if (cmd === 'solid.extrude') { const s = sketches.get(p.sketch); if (s) s.used = true; lines.push(extrude(p, s)); }
+    else if (cmd === 'solid.extrude') { const name = p.sketch || last, s = sketches.get(name); if (s) s.used = true; lines.push(extrude({ ...p, sketch: name }, s)); }   // 2.209: SolidCraft takes the last outline when none is named
     else if (cmd === 'solid.hole') lines.push(`Drill a hole, ${mm(p.diameter)} across, ${p.depth == null ? 'all the way through' : `${mm(p.depth)} deep`}`);
     else if (cmd === 'solid.fillet' || cmd === 'solid.chamfer') {
       const f = list(p.faces).length, e = list(p.edges).length, what = [e && some(e, 'edge').replace(/^a /, 'an '), f && `the edges of ${some(f, 'face')}`].filter(Boolean).join(' and ') || 'edges';
@@ -73,6 +74,10 @@ function cadLines(tool, args) {
     else if (cmd === 'file.new') lines.push('Start a new, empty part');
     else if (/^file\.(export|save)/.test(cmd)) lines.push(p.path ? `Save ${/^file\.export/.test(cmd) ? 'the part' : 'the design'} as ${fileOf(p.path)}` : 'Save the design');
     else if (/^inspect\.|\.list$/.test(cmd)) lines.push('Read the sizes of the part');
+    else if (/^timeline\.(edit|redefine)$/.test(cmd) && p.feature != null) {                        // 2.209: "Run timeline edit" said nothing
+      const set = Object.entries((p.set && typeof p.set === 'object' && !Array.isArray(p.set) && p.set) || {}).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v)).slice(0, 3).map(([k, v]) => `${cut(k.replace(/_/g, ' '), 30)} = ${cut(v, 30)}`);
+      lines.push(`Change the step ${nameOf(p.feature)}${set.length ? `: ${set.join(', ')}` : ''}`);
+    } else if (cmd === 'timeline.delete' && (p.feature != null || list(p.features).length)) lines.push(`Take away the step ${(p.feature != null ? [p.feature] : p.features).map(nameOf).join(', ')}`);
     else lines.push(`Run ${cmd.replace(/[._]+/g, ' ')}`);   // a command with no words of its own here
   }
   for (const [name, s] of sketches) if (!s.used && name && (s.items.length || !lines.length)) lines.push(`Draw the outline ${nameOf(name)}`);
@@ -84,6 +89,7 @@ function cadLines(tool, args) {
 const SHOWN = 8;
 // The lines on the card that asks: the CAD steps, or the call's own short values ("path: C:\…"). [] when the name says it all.
 function plainLines(tool, args) {
+  if (tool === 'screenshot') return [`Take a picture of the part${args && args.path ? ` and save it as ${fileOf(args.path)}` : ''}`];
   const cad = cadLines(tool, args);
   if (cad) return cad.length > SHOWN ? [...cad.slice(0, SHOWN - 1), `and ${cad.length - SHOWN + 1} more steps, all under Details`] : cad;
   return Object.entries(args && typeof args === 'object' && !Array.isArray(args) ? args : {}).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v) && String(v).trim())

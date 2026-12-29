@@ -26,4 +26,10 @@ a.strictEqual(drawn([0, 0]), 'Make a block of 20 × 20 × 8 mm, with a round hol
 a.strictEqual(plainLines('batch', { commands: Array.from({ length: 20 }, (_, i) => s('parameters.add', { name: `n${i}`, expression: '1 mm' })) }).at(-1), 'and 13 more steps, all under Details');
 for (const bad of [null, {}, { commands: null }, { commands: [null, 3] }, { commands: [{ command: 'solid.extrude' }] }, { commands: [{ command: 'solid.fillet', params: [] }] }]) { plainLines('batch', bad); cadShort('batch', bad); }
 a.deepStrictEqual(plainLines('move_layer', { layer_name: 'Sky', to: 3, extra: { x: 1 } }), ['layer name: Sky', 'to: 3']); a.strictEqual(cadShort('execute', { command: 'solid.extrude' }), null);
+// 2.209, seen with SolidCraft: an outline without a name, steps of the timeline, a picture
+a.deepStrictEqual(plainLines('batch', { commands: [s('sketch.create', { name: 'L' }), s('sketch.line', { points: [[0, 0], [40, 0], [40, 4]] }), s('solid.extrude', { distance: 40 })] }), ['Make a shape from the outline “L”, 40 mm thick']);
+a.deepStrictEqual(plainLines('call_command', { id: 'solid.extrude', params: { distance: 4, operation: 'cut' } }), ['Cut out the outline just drawn, 4 mm deep']);
+a.deepStrictEqual(plainLines('call_command', { id: 'timeline.edit', params: { feature: 'Extrude1', set: { distance: '30 mm', deep: { x: 1 } } } }), ['Change the step “Extrude1”: distance = 30 mm']);
+a.deepStrictEqual(plainLines('call_command', { id: 'timeline.delete', params: { feature: 'Extrude2' } }), ['Take away the step “Extrude2”']);
+a.deepStrictEqual(plainLines('screenshot', { source: 'model', width: 480 }), ['Take a picture of the part']); a.deepStrictEqual(plainLines('screenshot', { path: 'C:\\x\\p.png' }), ['Take a picture of the part and save it as p.png']);
 console.log('steps in plain words: all passed');

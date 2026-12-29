@@ -18,3 +18,6 @@ assert.ok(!f([{ ...did(a)[0], ok: false }], { instruction: a }, 'blue'), 'one th
   assert.equal(d(t, { path: 'kontrakt.docx', markdown: text }), 'kontrakt-hybrid.docx'); assert.equal(d(t, { path: 'Oakbloom/kontrakt-hybrid.docx', markdown: text }), null, 'the same file again');
   assert.equal(d(t, { path: 'kontrakt.pdf', markdown: text }), null, 'also as a PDF is meant'); assert.equal(d(t, { path: 'brev.docx', markdown: '# Brev\n\nHej Anna.\n\nTack för senast.\n\nBo' }), null); }
 console.log('edit twice unit passed');
+// 2.209: an English chat gets an English name (seen: "Lån i Excel"), a Swedish one a Swedish name; others as the model finds
+{ const { english: e, swedish: s } = require('../app/core/lib/offertext'), loan = 'Make an Excel sheet for a loan of 285 000 kr over 5 years with the same payment every month.';
+  assert.ok(e(loan) && !s(loan)); assert.ok(s('Gör ett Excelark för ett lån') && !e('Gör ett Excelark för ett lån')); assert.ok(!e('Erstelle eine Tabelle') && !e('hi')); }

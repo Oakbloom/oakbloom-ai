@@ -31,7 +31,12 @@ function sign(held, before, on, more) {
     const opens = next !== undefined && !/\s/.test(next), closes = before !== '' && !/\s/.test(before);
     const letter = /[\p{L}\p{N}]/u, within = letter.test(before) && next !== undefined && letter.test(next);           // 2**3, a*b
     if (run >= 2 && (on.bold ? closes : opens && !within)) return [2, 'bold'];
-    if (run % 2 && (on.italic ? closes : opens && !letter.test(before))) return [1, 'italic'];
+    // 2.209: "*.png" is a file pattern, and a star that no other one closes is a star ("the 3 IMG_*.png files" lost it, with the rest in italics).
+    if (run === 1 && next === '.' && held.length < 3 && more) return null;
+    if (run % 2 && !(run === 1 && /^\*\.\w/.test(held)) && (on.italic ? closes : opens && !letter.test(before))) {
+      if (on.italic || /[^\s*](?:\*|\*{3})(?!\*|\.\w)/.test(held.slice(run))) return [1, 'italic'];
+      if (more && held.length < 200) return null;
+    }
     return [run, 'text', '*'.repeat(run)];
   }
   if (c === '[') {

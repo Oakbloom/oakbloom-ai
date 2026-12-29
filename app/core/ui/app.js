@@ -231,8 +231,9 @@ function makeTurn() {
       if (ev.status === 'failed') s.open = true;
     }
     // 2.162: also for what a program made that has no card of its own (a PDF, a table, sound, an archive…).
+    const isDoc = ev.name === 'create_document' && !/\.(html?|svg|css|js|mjs|py|txt|md|json|csv)$/i.test(ev.file || '');   // 2.209: a drawing asked for that way is a drawing, not a Word card
     const made = ev.file || (ev.status === 'done' && (ev.files || []).find(f => !/\.(html?|svg|png|jpe?g|gif|webp)$/i.test(f)));
-    if (made && !s.querySelector('.open-ws') && ev.name !== 'create_document') {   // documents get their own card
+    if (made && !s.querySelector('.open-ws') && !isDoc) {   // documents get their own card
       // Right on the step line, so it is visible without unfolding the step.
       const b = el('button', 'open-ws', 'Show in folder'); b.type = 'button'; b.title = `Show ${nameOf(made)} in ${whereOf(made)}`;
       b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); b.blur(); openWorkspace(b, null, made); });
@@ -265,7 +266,7 @@ function makeTurn() {
       if (Part3D.VIEW.test(f)) buttons().append(Part3D.button(f, { scan: model ? String(scan || '') : '', cls: 'open-ws open-part', isBuilt: !!model }));
     }
     // 2.22: Word and Excel files the model made: a card with Open (in Word/Excel) and Show in folder.
-    if (ev.file && ev.status === 'done' && ev.name === 'create_document') {
+    if (ev.file && ev.status === 'done' && isDoc) {
       turn.docs = turn.docs || new Map();
       const old = turn.docs.get(ev.file);
       const card = docCard(ev.file, ev.summary);
@@ -277,7 +278,7 @@ function makeTurn() {
     // Pages and pictures the model wrote or made: shown in the chat, one card per file (a later change
     // reloads that card and moves it down, so the newest version is where you are reading).
     const shown = [];
-    if (ev.file && ev.status === 'done' && /^(write_file|edit_file)$/.test(ev.name)) shown.push(ev.file);
+    if (ev.file && ev.status === 'done' && /^(write_file|edit_file|create_document)$/.test(ev.name)) shown.push(ev.file);
     for (const f of ev.files || []) shown.push(f);
     for (const f of shown) {
       if (onPc(f) || !/\.(html?|svg|png|jpe?g|gif|webp)$/i.test(f)) continue;

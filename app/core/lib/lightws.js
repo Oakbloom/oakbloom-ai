@@ -364,7 +364,7 @@ function readFile({ path: p }) {
       (near.length ? ` Files with that name in the Parts folder: ${near.map(n => '/parts/' + n).join(', ')}` : ''), summary: 'not found' };
   }
   const buf = fs.readFileSync(full).subarray(0, 400000), { text, encoding } = textfile.decode(buf);
-  if (buf.includes(0) && !encoding.startsWith('utf16')) return { ok: false, text: `${p} is not a text file.`, summary: 'not a text file' };
+  if (buf.includes(0) && !encoding.startsWith('utf16')) return { ok: false, text: `${p} is not a text file.${/\.png$/i.test(p) ? ' look_at_page shows it.' : ''}`, summary: 'not a text file' };
   return { ok: true, text: clip(text), summary: `${text.split('\n').length} lines`, sources: [] };
 }
 function editFile({ path: p, old_text, new_text }) {

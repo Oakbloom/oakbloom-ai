@@ -28,5 +28,9 @@ lw.configure({ root: process.env.OAK_LIGHT_ROOT || '/tmp/t72/root/light', folder
   assert(r.ok && !r.needsFull && /42/.test(r.text), 'a normal run');
   r = await run('run_python', { code: 'import nosuchmodule' });
   assert(!r.needsFull && /micropip/.test(r.text), 'a missing module still gets the micropip hint');
+  // 2.209: a package a program fetched is there again in the next one, which is a Python of its own
+  r = await run('run_python', { code: 'import micropip\nawait micropip.install("qrcode")\nimport qrcode\nprint("fetched")' });
+  if (!r.ok) console.log('(skipped the fetched package: PyPI could not be reached here)');
+  else { r = await run('run_python', { code: 'import qrcode\nqrcode.make("https://example.com").save("qr.png")\nprint("again")' }); assert(r.ok && /again/.test(r.text) && fs.statSync(path.join(ws, 'qr.png')).size > 100, 'fetched again by itself: ' + r.text.slice(-400)); }
   console.log('T72 FULL UNIT PASSED');
 })().catch(e => { console.error(e); process.exit(1); });

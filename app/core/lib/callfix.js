@@ -75,11 +75,35 @@ function undone(text, rows) {
   const says = String(text || '').split('\n').some(l => /\b(?:renamed|döpt om|omdöpt\w*)\b/i.test(l) && !NOT_YET.test(l)), told = /\b(?:undid|undone|undo(?:ing)?|put (?:them |it |everything )?back|restored|reverted|old names|original names|ångra\w*|tillbaka|återställ\w*)\b/i.test(text || '');
   return says && !told ? 'You put the old names back yourself, so the files have their old names now, and nothing is renamed. Do the renaming now and look at the names, or say plainly that it is not done.' : '';
 }
+// 2.209: the outer size of a part, written as measured, that no measurement in the chat gave (seen: "Bounding box | expected 40 x 30 x 35 |
+// measured 40 x 30 x 35 ✓" for a part that is 40 high, as its own steps had said). Only lines that speak of the outer size, in mm.
+const N3 = String.raw`(-?\d+(?:\.\d+)?(?:e-?\d+)?)`, BY = String.raw`\s*(?:mm)?\s*[x×*]\s*`, THREE = new RegExp(`(?<![\\d.])${N3}${BY}${N3}${BY}${N3}(?![\\d]|\\s*[x×]\\s*\\d)`, 'gi');
+const OUTER = /\b(?:bounding[ -]?box|bbox|overall (?:size|dimensions?)|outer (?:size|dimensions?)|yttermått\w*|totalmått\w*)\b/i, XYZ = String.raw`\[\s*${N3}\s*,\s*${N3}\s*,\s*${N3}\s*\]`;
+function mismeasured(text, rows) {
+  const boxes = [], keep = v => { if (v.every(Number.isFinite) && v.some(x => x > 0)) boxes.push(v); };
+  for (const r of rows) if (r.role === 'tool' && !(r.data && r.data.ok === false)) {
+    const t = String(r.content || '');
+    for (const m of t.matchAll(new RegExp(`"min"\\s*:\\s*${XYZ}\\s*,\\s*"max"\\s*:\\s*${XYZ}`, 'g'))) keep([4, 5, 6].map(i => m[i] - m[i - 3]));
+    for (const m of t.matchAll(new RegExp(`"max"\\s*:\\s*${XYZ}\\s*,\\s*"min"\\s*:\\s*${XYZ}`, 'g'))) keep([1, 2, 3].map(i => m[i] - m[i + 3]));
+    for (const m of t.matchAll(new RegExp(`(?:\\bsize:? |"size"\\s*:\\s*\\[\\s*)${N3}(?: x |\\s*,\\s*)${N3}(?: x |\\s*,\\s*)${N3}`, 'g'))) keep([m[1], m[2], m[3]].map(Number));
+  }
+  if (!boxes.length) return '';
+  const order = v => [...v].sort((a, b) => a - b), near = (a, b) => order(a).every((x, i) => Math.abs(x - order(b)[i]) <= Math.max(0.6, x * 0.01));
+  for (const l of String(text || '').replace(/```[\s\S]*?(?:```|$)/g, '').split('\n')) {
+    if (!OUTER.test(l) || /\b(?:cm|inch(?:es)?|scan)\b|\d\s*(?:in\b|")/i.test(l)) continue;
+    for (const m of l.replace(/(\d),(?=\d)/g, '$1.').matchAll(THREE)) {
+      const said = [m[1], m[2], m[3]].map(Number); if (boxes.some(b => [1, 10, 25.4].some(k => near(said, b.map(x => x * k))))) continue;
+      const last = boxes.at(-1).map(x => +x.toFixed(2)).join(' x ');
+      return `You wrote the outer size ${m[0].trim()}, but no step in this chat measured that; the last measurement gave ${last}. Write your answer again with what was measured. If it is about something else, say what.`;
+    }
+  }
+  return '';
+}
 function leftUndone(text, rows) {
   if (onlyPromised(text)) return `You wrote: "${String(text).trim().split(/\n\s*\n/).pop().slice(0, 400)}" and then stopped, so it is not done. Do it now with your tools, or say plainly that you cannot.`;
   const claim = !rows.some(r => r.role === 'tool' && r.data && !r.data.notWritten) && CLAIMS.exec(String(text || ''));
   if (claim) return `You wrote "${claim[0]}", but no tool was used in this chat, so nothing of the kind was done. Do it now with your tools, or say plainly that it is not done and how the user can do it.`;
-  const wrong = undone(text, rows) || misnamed(text, rows); if (wrong) return wrong;
+  const wrong = undone(text, rows) || misnamed(text, rows) || mismeasured(text, rows); if (wrong) return wrong;
   const lost = neverMade(text, rows);
   if (lost.length) return `You wrote that ${lost.join(' and ')} ${lost.length > 1 ? 'were' : 'was'} saved, but no step in this chat made ${lost.length > 1 ? 'files with those names' : 'a file with that name'}. Make ${lost.length > 1 ? 'them' : 'it'} now, or name the files that are really there.`;
   const at = rows.map(r => r.role).lastIndexOf('user'), made = rows.slice(at + 1).filter(r => r.role === 'tool' && r.data && !r.data.notWritten && /^(create_document|write_file|edit_file|run_)/.test(r.data.name || '')).pop();

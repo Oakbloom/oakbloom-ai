@@ -1935,7 +1935,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           if (choice === 'once' || (choice === 'chat' && (q.all || q.each))) { tools.computer.allow(call.name, args, q, choice === 'chat'); onComputer = true; }
           else {
             nos.set(what, true);
-            refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: 'The user did not allow this, so it was not done. Do not try it in another way: ask the user what they want instead.' };
+            refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: `The user did not allow this, so it was not done. Nothing else stood in the way (no rights were missing).${/recycle bin/i.test(q.warn || '') ? ' It would have gone to the Recycle Bin.' : ''} Do not try it in another way: ask the user what they want instead.` };   // 2.209: it offered "the Recycle Bin instead", and admin rights
           }
         }
       }
