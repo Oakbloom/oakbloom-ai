@@ -23,6 +23,7 @@ function loaded() {
   const settings = JSON.parse(fs.readFileSync(path.join(HERE, 'data', 'settings.json'), 'utf8')), model = process.env.OAK_MODEL || setup.MODEL.id;      // what run.py asks for, not what the owner has chosen
   const places = modelhome.places(settings.modelsFolder || '', { root: HERE, dataDir: path.join(HERE, 'data') });
   fs.copyFileSync(path.join(HERE, 'data', 'models.ini'), path.join(FOLDER, 'models.ini'));
+  setup.ensureGlobal({ offline: 1 }, path.join(FOLDER, 'models.ini'));   // never a download
   const log = fs.openSync(path.join(FOLDER, 'logs', 'engine.log'), 'a'), exe = process.env.OAK_LLAMA_BIN || path.join(os.homedir(), '.local', 'bin', 'llama');
   const llama = spawn(exe, ['serve', '--host', '127.0.0.1', '--port', String(INNER), '--jinja', '--sleep-idle-seconds', '300', '--models-max', '1', '--models-memory-margin', '1024', '--models-preset', path.join(FOLDER, 'models.ini')],
     { env: { ...process.env, HF_HUB_CACHE: places.chat }, stdio: ['ignore', log, log] });
@@ -34,11 +35,16 @@ function loaded() {
   if (ARC) {
     // A copy of the installed build: ArcAngel's notes and cache are written there, not in Oakbloom's own folder.
     const to = path.join(FOLDER, 'arcangel'); if (!fs.existsSync(to)) execFileSync('cp', ['-a', '--reflink=auto', path.join(HERE, 'arcangel'), to]);
+    // How much of the card ArcAngel leaves free (its own choice: 320 MB). Written into this copy's settings only; given in the environment, arcangel.js would drop it.
+    for (const v of fs.readdirSync(to)) { const f = path.join(to, v, 'oakbloom.json'); if (!fs.existsSync(f)) continue; const o = JSON.parse(fs.readFileSync(f, 'utf8')), run = o.run || require('../../app/core/lib/arcangel').RUN, env = { ...run.env }; delete env.Q4_MARGIN_MB; if (process.env.OAK_MARGIN) env.Q4_MARGIN_MB = process.env.OAK_MARGIN; fs.writeFileSync(f, JSON.stringify({ ...o, run: { ...run, env } })); }
     const hw = await setup.hardware(), first = (dir, re) => { for (const e of fs.readdirSync(dir, { recursive: true })) if (re.test(e)) return path.join(dir, e); return ''; };
     const [repo, quant] = model.split(':'), snap = path.join(places.chat, `models--${repo.replace('/', '--')}`, 'snapshots');
     const files = id => (id !== model ? null : { model: first(snap, new RegExp(`${quant.replace(/^UD-/, '')}[^/]*-00001-of-\\d+\\.gguf$|${quant.replace(/^UD-/, '')}\\.gguf$`, 'i')), mmproj: first(snap, /mmproj.*bf16.*\.gguf$/i) || first(snap, /mmproj.*\.gguf$/i) });
-    say(`model files: ${JSON.stringify(files(model))}`);
-    arc = require('../../app/core/lib/arcangel').make({ root: FOLDER, logDir: path.join(FOLDER, 'logs'), base, files, on: () => true, hw: () => hw, log: t => { who.last = t; say(t); } });
+    const other = process.env.OAK_GGUF, plainFiles = files(model);
+    if (other && !(fs.existsSync(other) && fs.existsSync(other.replace('-00001-of-', '-00002-of-')))) { say(`not there: ${other} and its second part`); process.exit(4); }
+    const use = id => (id !== model ? null : { ...plainFiles, ...(other ? { model: other } : {}) });
+    say(`model files: ${JSON.stringify(use(model))}`);
+    arc = require('../../app/core/lib/arcangel').make({ root: FOLDER, logDir: path.join(FOLDER, 'logs'), base, files: use, on: () => true, hw: () => hw, log: t => { who.last = t; say(t); } });
     arc.install(); arc.onFail((why, how) => say(`ArcAngel: ${why} (${how || 'failed'})`));
   }
   const server = http.createServer(async (q, r) => {
@@ -49,7 +55,10 @@ function loaded() {
       let body = Buffer.alloc(0); for await (const d of q) body = Buffer.concat([body, d]);
       const a = await fetch(base + q.url, { method: q.method, headers: { 'Content-Type': 'application/json', ...(q.headers['x-oak-strict'] ? { 'X-Oak-Strict': '1' } : {}) }, body: /GET|HEAD/.test(q.method) ? undefined : body.toString('utf8'), signal: ctl.signal });
       r.writeHead(a.status, { 'Content-Type': a.headers.get('content-type') || 'application/json' });
-      if (a.body) for await (const d of a.body) r.write(d);
+      const n = { at: new Date().toISOString(), think: 0, text: 0, tool: 0, end: '', timings: null }, dec = new TextDecoder(), chat = /chat\/completions/.test(q.url), t0 = Date.now(); let buf = '';
+      const count = j => { const w = (j.choices || [])[0]; if (w) { const m = w.delta || w.message || {}; n.think += (m.reasoning_content || '').length; n.text += (m.content || '').length; for (const c of m.tool_calls || []) n.tool += ((c.function || {}).arguments || '').length; if (w.finish_reason) n.end = w.finish_reason; } if (j.timings) n.timings = j.timings; };
+      if (a.body) for await (const d of a.body) { r.write(d); if (chat) { buf += dec.decode(d, { stream: true }); for (let i; (i = buf.indexOf('\n')) >= 0;) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (/^data: *\{/.test(l)) try { count(JSON.parse(l.slice(5))); } catch { /* not whole */ } } } }
+      if (chat) { if (buf.trim().startsWith('{')) try { count(JSON.parse(buf)); } catch { /* no JSON */ } n.secs = (Date.now() - t0) / 1000; fs.appendFileSync(path.join(FOLDER, 'calls.jsonl'), JSON.stringify(n) + '\n'); }
       r.end();
     } catch (e) { if (!r.headersSent) r.writeHead(502, { 'Content-Type': 'application/json' }); r.end(JSON.stringify({ error: { message: `the engine did not answer: ${e.message}` } })); }
   }).listen(PORT, '127.0.0.1');

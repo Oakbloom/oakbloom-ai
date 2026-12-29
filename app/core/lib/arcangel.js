@@ -633,4 +633,4 @@ function make({ root, logDir, files, on, hw, taken = () => false, log = () => {}
     status: () => ({ installed: installed(), on: on(), running: !!child && ready, starting: !!child && !ready, failed: failed && failed.why, version: (usable()[0] || { name: NEW }).name.slice(0, 7), news: news() }) };
 }
 
-module.exports = { make, othersOnCard, PROVEN, supported, chipOf, beyond, requestFor, timingsOf, overflowOf, COMMIT, SOURCE, PORT, SAMPLING };
+module.exports = { make, RUN, othersOnCard, PROVEN, supported, chipOf, beyond, requestFor, timingsOf, overflowOf, COMMIT, SOURCE, PORT, SAMPLING };
