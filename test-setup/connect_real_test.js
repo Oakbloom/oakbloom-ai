@@ -1,0 +1,36 @@
+// "Connect your programs" with the real Blender and SolidCraft, on a throwaway computer that has them (.github/workflows/connect-check.yml).
+// Starts the Core, presses Connect as Setup does, opens Blender and uses both through their connectors, and disconnects.
+//   node test-setup/connect_real_test.js        It changes Blender's settings: only where nobody minds.
+if (!process.env.CI) { console.error('Only on a throwaway computer (CI=1).'); process.exit(1); }
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process');
+const T = fs.mkdtempSync(path.join(os.tmpdir(), 'connect-')), PORT = 3197, KEY = 'e'.repeat(64), wait = ms => new Promise(r => setTimeout(r, ms));
+const core = spawn(process.execPath, [path.join(__dirname, '../app/core/core.js')], { env: { ...process.env, OAK_TOKEN: KEY, OAK_PORT: String(PORT), OAK_DATA: path.join(T, 'data'), OAK_ROOT: T, OAK_IDLE_MS: '99999999' }, stdio: ['ignore', 'pipe', 'pipe'] });
+let log = ''; for (const s of [core.stdout, core.stderr]) s.on('data', d => { log += d; });
+const api = async (method, p, body) => { const r = await fetch(`http://127.0.0.1:${PORT}${p}`, { method, headers: { 'X-Oak-Key': KEY, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); const t = await r.text(); if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${t.slice(0, 300)}`); return t; };
+const rows = async () => Object.fromEntries(JSON.parse(await api('GET', '/api/tools')).tools.filter(t => t.offer === 'connect').map(t => [t.id, t]));
+const connector = async tool => JSON.parse(await api('GET', '/api/connectors')).connectors.find(c => c.tool === tool);
+async function connect(id) {
+  const out = await api('POST', '/api/tools/install', { id }), bad = /"type":"error","message":"((?:[^"\\]|\\.)*)"/.exec(out); assert(!bad, `${id}: ${bad && bad[1]}`);
+  const r = (await rows())[id]; assert(r.added && !r.gone, JSON.stringify(r)); console.log(`${id}: ${r.place} -> connected. ${r.setupNote}`); return r;
+}
+(async () => {
+  for (let i = 0; ; i++) { try { await rows(); break; } catch (e) { if (i > 60) throw e; await wait(500); } }
+  const found = await rows(); console.log(Object.entries(found).map(([k, t]) => `${k}: ${t.place || t.almost || 'not found'}`).join('\n'));
+  assert(found.blender.place, 'Blender was not found'); assert(found['solidcraft-own'].place, 'SolidCraft was not found');
+  await connect('solidcraft-own');
+  const note = (await connect('blender')).setupNote;
+  assert.match(note, /^Open Blender/, 'the add-on is on');            // a new Blender with no older settings: nothing for the user to do
+
+  // Used through the same code as a chat.
+  const { client } = require('../app/core/lib/mcp'), use = async (id, steps) => { const c = client({ ...(await connector(id)), defaultCwd: T }, () => {}); await c.start(); try { return await steps(c); } finally { c.stop(true); } };
+  await use('solidcraft-own', async c => console.log('SolidCraft tools:', c.tools().map(t => t.name).join(', ')));
+  const b = spawn(found.blender.place, [], { stdio: 'ignore' });
+  try {
+    let said = '';
+    await use('blender', async c => { for (let i = 0; i < 40 && !/Cube/.test(said); i++) { await wait(3000); said = JSON.stringify(await c.call('get_scene_info', {}).catch(e => e.message)); } });
+    console.log('Blender:', said.slice(0, 300)); assert.match(said, /Cube/);
+    console.log('Disconnect with Blender open:', await api('DELETE', '/api/tools/blender'));
+  } finally { b.kill(); }
+  assert(!(await rows()).blender.added);
+  console.log('connect real test passed');
+})().catch(e => { console.error(e); console.error(log.slice(-3000)); process.exitCode = 1; }).finally(() => { core.kill(); setTimeout(() => process.exit(), 500); });
