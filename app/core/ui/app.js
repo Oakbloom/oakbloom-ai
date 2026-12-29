@@ -2842,9 +2842,16 @@ async function exportMarkdown(id) {
 }
 // PDF: the chat on its own, through the print dialog ("Save as PDF" is one of its printers).
 async function printChat(id) {
-  if (!state.current || state.current.id !== id) await openChat(id);
-  setTimeout(() => window.print(), 300);
+  try { if (!state.current || state.current.id !== id) await openChat(id); }
+  catch (e) { flashHint(`Could not open the chat to print it (${e.message}).`); return; }
+  // 2.206: Oakbloom's window on Linux prints by itself: window.print() does nothing there (linux/window.js says why).
+  setTimeout(() => { if (GNOMEWIN) sayToWindow('print'); else window.print(); }, 300);
 }
+fromWindow(d => {
+  if (!d.printed) return;
+  if (d.printed.error) flashHint(`Could not print the chat (${d.printed.error}).`);
+  else if (d.printed.file) flashHint(`Saved "${d.printed.file}"${d.printed.downloads ? ' to your Downloads folder' : ''}.`);
+});
 // 2.135: paper is white: in the dark theme, code and tables were printed black on black.
 addEventListener('beforeprint', () => applyTheme('light'));
 addEventListener('afterprint', () => applyTheme(theme));

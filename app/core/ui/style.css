@@ -576,6 +576,10 @@ header .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; 
   html, body, #main, #log { height: auto !important; overflow: visible !important; background: #fff !important; color: #111; }
   body { display: block !important; }
   #main { display: block !important; margin: 0 !important; }
+  /* 2.206: WebKit (the window on Linux) can't split a flex box over pages: lines were cut at the page's foot and an empty page came last. */
+  #log { display: block !important; padding-bottom: 0; }
+  #log > .msg { margin-bottom: 18px; }
+  #log > .msg:last-child, #log > .msg:last-child .md > :last-child { margin-bottom: 0; }
   /* 2.135: a long answer starts right under its question; only small things are kept whole. Long code lines wrap, folded code is open. */
   .msg.user, .md tr, .md img { break-inside: avoid-page; }
   .md h1, .md h2, .md h3, .md h4 { break-after: avoid-page; }
