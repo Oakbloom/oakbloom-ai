@@ -258,8 +258,37 @@ function unshifted(rows, moved) {
     return out || row;
   });
 }
-function withTotals(rows, { wrong, made, asTyped, empty, moved } = {}) {
-  rows = unshifted(rows, moved);
+// 2.206: a formula that takes a cell of an empty row, a row of only air between two parts of the table, meant the row beside it (seen: what
+// is left of a budget was income - costs - the empty row over the savings: 13001 for 9801, and the answer said so). Mended when just one of the
+// two cells beside it holds a number that the formula does not use yet; otherwise told (nowhere). An empty cell in a row with a name may be
+// there for the user to fill in, so it stays.
+const REFS = /("(?:[^"]|"")*")|('(?:[^']|'')+'!|[\p{L}\w.]+!)?(?<![\p{L}\w.])\$?([A-Z]{1,3})\$?(\d{1,7})(?:\s*:\s*\$?([A-Z]{1,3})\$?(\d{1,7}))?(?![\w(.])/gu;
+const colOf = l => [...l.toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+function aimed(rows, { mended, nowhere } = {}) {
+  const air = i => !rows[i] || rows[i].every(v => v == null || (typeof v === 'string' && !v.trim()));
+  const f = v => String(v && v.formula || (typeof v === 'string' && /^=./.test(v) ? v : ''));
+  return rows.map((row, ri) => {
+    let out = null;
+    row.forEach((v, ci) => {
+      const text = f(v); if (!text || /\b(?:IF\w*|IS\w+|COUNT\w*|OFFSET|INDEX)\s*\(/i.test(text)) return;
+      const me = colName(ci) + (ri + 1), uses = (t, c, r) => [...t.matchAll(REFS)].some(m => m[3] && !m[2] && (m[5] ? colOf(m[3]) <= c && c <= colOf(m[5]) && +m[4] - 1 <= r && r <= +m[6] - 1 : colOf(m[3]) === c && +m[4] - 1 === r));
+      const now = text.replace(REFS, (m, quoted, sheet, col, n, to) => {
+        const c = colOf(col || 'A'), r = n - 1; if (quoted || sheet || to || !air(r)) return m;
+        const free = [r - 1, r + 1].filter(k => rows[k] && k !== ri && counts(rows[k][c]) && !uses(text, c, k) && !uses(f(rows[k][c]), ci, ri)), was = col + n;
+        if (free.length !== 1) { if (nowhere) nowhere.push(`${me} takes ${was}`); return m; }
+        const at = col + (free[0] + 1), name = rows[free[0]].find(x => typeof x === 'string' && x.trim() && x[0] !== '=');
+        if (mended) mended.push(`${me} took the empty ${was}, and now takes ${at}${name ? ` (${name.trim().slice(0, 40)})` : ''}`);
+        return m.replace(/\d+$/, String(free[0] + 1));
+      });
+      if (now === text) return;
+      out = out || [...row]; out[ci] = typeof v === 'string' ? now : { ...v, formula: now };
+      delete (typeof out[ci] === 'object' ? out[ci] : {}).value;
+    });
+    return out || row;
+  });
+}
+function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere } = {}) {
+  rows = aimed(unshifted(rows, moved), { mended, nowhere });
   const top = rows.length && rows[0].every(v => typeof v === 'string') ? 1 : 0;   // years as headings are not part of a sum
   return rows.map((row, ri) => {
     if (ri < 2 || !isTotal(row)) return row;
@@ -530,7 +559,7 @@ function build(args, pics = new Map()) {
     const buffer = makeXlsx(sheets);
     const cells = sheets.reduce((n, s) => n + s.rows.length, 0);
     // Said to the model only when it happens; it knows if the row is meant to be something else (an average, say).
-    const wrong = [], made = [], empty = [], moved = []; for (const s of sheets) rowsOf(s, { wrong, made, empty, moved });
+    const wrong = [], made = [], empty = [], moved = [], mended = [], nowhere = []; for (const s of sheets) rowsOf(s, { wrong, made, empty, moved, mended, nowhere });
     const changed = made.length ? `Totals written as formulas: ${made.slice(0, 5).join(', ')}${made.length > 5 ? ' and more' : ''}.` : '';
     const check = wrong.length ? `Check the total${wrong.length > 1 ? 's' : ''}: ${wrong.slice(0, 5).map(w => `${w.cell} says ${w.n}, but the numbers above it add up to ${w.sum} (${w.formula})`).join('; ')}. If it is meant to be their sum, create the file again with the formula.` : '';
     const all = counted(sheets.slice(0, 50).map((s, i) => ({ ...s, name: s.name || `Sheet${i + 1}` }))).found;
@@ -542,7 +571,8 @@ function build(args, pics = new Map()) {
     const blankRows = []; for (const x of sheets) (x.rows || []).forEach((r, i) => { if (i > 2 && Array.isArray(r) && typeof r[0] === 'string' && r[0].length < 60 && (isTotal(r) || /\b(?:remaining|left over|left|balance|difference|result|kvar|återstår|saldo|resultat)\b/i.test(r[0])) && r.slice(1).every(v => v == null || v === '') && r.length > 1 && counts(x.rows[i - 1][1]) | counts(x.rows[i - 2][1])) blankRows.push(`${r[0]} (row ${i + 1})`); });
     const hollow = blankRows.length ? `No number stands beside ${blankRows.slice(0, 4).join(', ')}. Make the file again with a formula there.` : '';
     const right = moved.length ? `A total stood in the wrong column and was moved: ${moved.slice(0, 5).join('; ')}.` : '';
-    const note = [changed, right, hollow, check, bare, values, beside].filter(Boolean).join('\n');
+    const aim = [mended.length ? `A formula pointed at an empty row and was mended: ${mended.slice(0, 5).join('; ')}.` : '', nowhere.length ? `A formula points at an empty row: ${nowhere.slice(0, 5).join('; ')}. Make the file again with the right cell.` : ''].filter(Boolean).join(' ');
+    const note = [changed, right, aim, hollow, check, bare, values, beside].filter(Boolean).join('\n');
     return { buffer, kind: 'excel', note, summary: `Excel workbook, ${sheets.length} sheet${sheets.length > 1 ? 's' : ''}, ${cells.toLocaleString('en-GB')} rows` };
   } catch (e) { return { error: e.message }; }
 }
