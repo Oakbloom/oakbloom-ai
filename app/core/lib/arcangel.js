@@ -60,7 +60,9 @@ const SAMPLING = { temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0.05 };
 // still says 8. Q4_CPU_IQ: 8 layers of Q4_K_M are in a format (IQ4_XS) it else reads over the bus: half the speed.
 // Chunk 4096: its own choice was 512 once, and reading half as fast.
 const FIRST_RUN = { args: ['--kv-bits', '8', '--chunk', '4096', '--spec-copy', '--no-spec-dflash2', '--reasoning-effort', 'high'], env: { Q4_KV: '16', Q4_CPU_IQ: '1' } };   // 2.170, which did not write it down
-const RUN = FIRST_RUN;
+// 2.205: ArcAngel leaves 832 MB of the card free instead of its own 320, so what other programs do there does not have to be moved
+// at once. It keeps about 6 of 70 experts a layer fewer on the card: about 3 % slower writing, reading as before (test PC, 2026-12-29).
+const RUN = { args: FIRST_RUN.args, env: { ...FIRST_RUN.env, Q4_MARGIN_MB: '832' } };
 const PROVEN = 20;                                       // so many good answers, and the older version is deleted
 const LEVELS = ['none', 'low', 'high', 'xhigh'];         // the thinking levels it takes: those of the model's own template
 
@@ -269,7 +271,7 @@ function make({ root, logDir, files, on, hw, taken = () => false, log = () => {}
     fs.mkdirSync(logDir, { recursive: true });
     try { if (fs.statSync(logFile).size > 5 * 1024 * 1024) fs.renameSync(logFile, logFile.replace(/\.log$/, '.old.log')); } catch { /* none yet */ }
     const out = fs.openSync(logFile, 'a');
-    const how = v.run || FIRST_RUN;
+    const how = v.name === NEW ? RUN : v.run || FIRST_RUN;   // this Oakbloom's own version gets what this Oakbloom knows, also when it was built earlier
     const args = [path.join(HERE, 'env.sh'), ONEAPI, pythonOf(v.home), '-u', path.join(HERE, 'serve.py'), path.join(v.home, 'server'), '--model', f.model, ...(f.mmproj ? ['--mmproj', f.mmproj] : []),
       '--n-ctx', String(CTX), ...how.args, '--host', '127.0.0.1', '--port', String(PORT)];
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ARCANGEL|INK|Q4)_|^OAK_TOKEN$/.test(k)));
