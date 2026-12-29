@@ -12,7 +12,7 @@ import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from oak_cq_design import CadError, Design, _n, _sized  # noqa: E402
+from oak_cq_design import ADDED_SOLID, CadError, Design, _n, _sized, _solid, added_run, added_whole, added_write  # noqa: E402
 
 VERSION = '1.0.0'
 ALLOWED = []
@@ -29,8 +29,46 @@ def strip_units(expr):
     return s.strip()
 
 
+def cq_vec(p):
+    import cadquery as cq
+    return cq.Vector(*p)
+
+
+class _Kept(Design):
+    """2.205: a design that keeps each step it made, as [step, values, named values], for the part's script."""
+    def __init__(self):
+        super().__init__()
+        self.kept, self.deep, self.weld = [], 0, True
+
+
+def _keeping(name):
+    def step(self, *a, **k):
+        if name == 'hole' and not self.deep and k.get('along') is None:      # the face it is drilled in may move with a size: its direction is kept
+            n = self._nearest(cq_vec(a[0]), 'Faces')[0].normalAt(cq_vec(a[0]))
+            k = dict(k, along=[round(n.x, 9), round(n.y, 9), round(n.z, 9)])
+        if name == 'extrude' and not self.deep and not k.get('root'):
+            root = self.rooted(a[0], a[2] if len(a) > 2 else k.get('operation', 'new'), a[3] if len(a) > 3 else k.get('direction', 'positive'), a[1] if len(a) > 1 else k.get('distance'))
+            if root:
+                k = dict(k, root=root)
+        self.deep += 1
+        try:
+            r = getattr(Design, name)(self, *a, **k)
+        finally:
+            self.deep -= 1
+        if not self.deep:
+            plain = lambda v: [plain(x) for x in v] if isinstance(v, (list, tuple)) else {q: plain(x) for q, x in v.items()} if isinstance(v, dict) else float(v) if isinstance(v, float) else v
+            self.kept.append([name, plain(a), plain(k)])
+        return r
+    return step
+
+
+for _name in ('sketch', 'line', 'circle', 'rectangle', 'spline') + ADDED_SOLID:
+    setattr(_Kept, _name, _keeping(_name))
+
+
 class Session:
     def __init__(self):
+        self.carry = {}     # 2.205: the steps added to a part whose scan is being built again (design path -> steps)
         self.new()
 
     def new(self):
@@ -40,6 +78,8 @@ class Session:
         self.missed = set() # which of them did nothing when they were made (Oakbloom's own builds)
         self.asked_new = False
         self.clean = None   # 2.93: the script of a part Oakbloom built itself (levels, sides, skin), when that is the part in work
+        self.add = None     # 2.205: that part as it stands, for holes, cuts and shapes added to it
+        self.adding = False
 
     def value(self, v, what='value'):
         if isinstance(v, bool):
@@ -123,13 +163,13 @@ class Session:
         if cmd == 'design.use':   # 2.93, Oakbloom only (not offered to the model): which design the size commands work on
             path = p.get('design')
             self.clean = self.path(path) if isinstance(path, str) and path.lower().endswith('.py') and os.path.isfile(path) else None
-            self.asked_new = False
-            return {'design': self.clean}
+            self.asked_new, self.add = False, None
+            return {'design': self.clean, **(self.added_again() if self.clean else {})}
         if self.clean and cmd == 'file.new' and not self.asked_new:   # said once: this part is changed by its sizes, not drawn again
             self.asked_new = True
             raise CadError(f"the part Oakbloom built from the scan ({os.path.basename(self.clean)}) is open. To change it, use id \"parameters.list\" and "
                            'id "parameters.change" with params {changes: {name: "12 mm"}}; it is built again from its sizes. Only if the user asked for another, new part: call file.new again')
-        if self.clean and cmd != 'file.new' and not cmd.startswith('scan.'):
+        if self.clean and cmd != 'file.new' and not cmd.startswith('scan.') and not self.adding:
             return self.run_clean(cmd, p)
         if cmd in ('file.export_step', 'file.export_stl', 'file.save_as', 'file.save') and isinstance(p.get('path'), str):
             own = os.path.splitext(os.path.abspath(p['path']))[0] + '.py'   # never over a part Oakbloom built itself
@@ -164,6 +204,14 @@ class Session:
             if cmd == 'scan.pick':
                 return oak_skin.pick(scan, p.get('frame'))
             step, stl = self.path(p.get('step')), self.path(p.get('stl'))
+            try:                                             # 2.205: what was added to the part this build writes over (see added_again)
+                if p.get('design') and 'addsteps' not in os.environ.get('OAK_OFF', ''):
+                    with open(self.path(p['design']), encoding='utf-8') as f:
+                        kept = self.added_steps(f.read())
+                    if kept:
+                        self.carry[self.path(p['design'])] = kept
+            except Exception:
+                pass
             sc = p.get('solidcraft')       # 2.140: SolidCraft's own program, when connected: it builds the feature list first
             if isinstance(sc, str) and os.path.isfile(sc):
                 os.environ['OAK_SOLIDCRAFT'] = sc
@@ -342,7 +390,7 @@ class Session:
         ok = r.returncode == 0 and 'valid True' in said[0]
         return ok, said[0] if r.returncode == 0 else (r.stderr or '').strip().splitlines()[-1:][0] if (r.stderr or '').strip() else 'it did not run'
 
-    def list_again(self, script, stem):
+    def list_again(self, script, stem, why='still had the old sizes'):
         # 2.204: the same part as features for a CAD program (<name>-features.json) kept the old sizes after a change, and
         # whoever opened it there got the old part. Written again from the script, checked against the new STEP; a list
         # that cannot follow is taken away, and that is said.
@@ -365,7 +413,7 @@ class Session:
                 os.remove(f)
             except OSError:
                 pass
-        return f'. {os.path.basename(path)} still had the old sizes and could not be made again, so it was removed: tell the user'
+        return f'. {os.path.basename(path)} {why} and could not be made again, so it was removed: tell the user'
 
     def run_clean(self, cmd, p):
         script, stem = self.clean, os.path.splitext(self.clean)[0]
@@ -405,6 +453,7 @@ class Session:
                     with open(stem + x, 'wb') as f:
                         f.write(data)
                 raise CadError('the part cannot be built with ' + ', '.join(said) + f' ({how[:160]}); nothing was changed')
+            self.add = None
             return {'changed': said, 'rebuilt': how, 'step': stem + '.step', 'stl': stem + '.stl',
                     'note': "the part's own files were built again in place (the earlier version is replaced); file.export_step {path} saves a copy under another name" + self.list_again(script, stem)}
         if cmd in ('file.export_step', 'file.export_stl'):
@@ -421,13 +470,171 @@ class Session:
             return {'path': path, 'bytes': os.path.getsize(path), 'note': "this is the part's own file, already up to date; no copy was made"}
         if cmd in ('file.save_as', 'file.save'):
             return {'path': script}
+        on = 'addsteps' not in os.environ.get('OAK_OFF', '')
+        if on and cmd == 'inspect.measure':
+            return self.added()['d'].measure()
+        if on and cmd == 'added.remove':
+            return self.added_remove(p, script, stem, text)
+        if on and (cmd.startswith('sketch.') or cmd in self.ADDS):
+            return self.added_step(cmd, p, script, stem, text)
         if cmd not in COMMANDS:
             raise CadError(f'{cmd!r} is not a command. This part\'s sizes: id "parameters.list" shows them, id "parameters.change" with params {{changes: {{name: "12 mm"}}}} changes them.')
         raise CadError(f"this part is the one Oakbloom built from the scan ({os.path.basename(script)}): its sizes are named values. "
-                       'parameters.list shows them, parameters.change changes them and builds the part again. A cut or a new shape cannot be added to '
-                       'this part here, nor by building the scan again: say so to the user (it is done in a CAD program, on the STEP file) and offer no new version. file.new only if the user asked for another, new part.')
-        # (2.204: "For other changes start a new design with file.new" sent a model that was asked for one cut into
-        # drawing the whole part again from nothing: 20 minutes, a worse part)
+                       'parameters.list shows them, parameters.change changes them and builds the part again. '
+                       + ('Holes, cuts and shapes are added with the sketch.* commands, solid.extrude and solid.hole. ' if on else
+                          'A cut or a new shape cannot be added to this part here, nor by building the scan again: say so to the user (it is done in a CAD program, on the STEP file) and offer no new version. ')
+                       + 'file.new only if the user asked for another, new part.')
+
+    # ---- 2.205: holes, cuts and shapes added to the part from the scan ---------------------------------------------
+    # "Add a 5 mm hole in the upright wall" was refused (2.204 said so plainly; before that the model drew the whole part
+    # again). Now the step is made on the finished solid, checked (one valid solid, a volume that changed), and kept in
+    # the part's own design script as ADDED, under the scan's shape: the script builds it again after a size change.
+    ADDS = ('solid.extrude', 'solid.hole', 'solid.pattern.circular', 'solid.fillet', 'solid.chamfer', 'solid.loft')
+    ADD_MARK = '# ---- added afterwards ----'
+
+    def inspect_added(self):
+        if 'addsteps' in os.environ.get('OAK_OFF', ''):
+            return {'cannot': 'new holes, cuts and shapes: not here, nor by building the scan again. Tell the user; it is done in a CAD program, on the STEP file'}
+        try:
+            a = self.added()
+            n = sum(1 for x in a['steps'] if x[0] in ADDED_SOLID)
+            return {'part': _sized(a['d'].shape()),
+                    'add': 'holes, cuts and shapes: the sketch.* commands, solid.extrude {operation: "cut" | "join"} and solid.hole add them to this part '
+                           'and keep them when a size changes' + (f'; {n} added so far, added.remove {{step}} takes one away' if n else '')}
+        except Exception:
+            return {}
+
+    def added_again(self):
+        """The scan was built again over a part that had added steps: the new script knows nothing of them. They are put
+        on the new build (the same check: one valid solid), or left off when they no longer fit, and that is said."""
+        script, stem = self.clean, os.path.splitext(self.clean)[0]
+        steps = self.carry.pop(script, None)
+        if not steps:
+            return {}
+        try:
+            with open(script, encoding='utf-8') as f:
+                text = f.read()
+            if self.ADD_MARK in text or self.MARK not in text:
+                return {}
+            import cadquery as cq
+            d = Design()
+            d.weld = True
+            d.bodies = [_solid(cq.importers.importStep(stem + '.step').val())]
+            missed = added_run(d, steps)
+            w = added_whole(d)
+            with open(script, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(self.added_text(text, steps))
+            added_write(w, stem)
+            n = sum(1 for x in steps if x[0] in ADDED_SOLID)
+            sys.stderr.write(f'[oak_cq] {n} added steps put on the new build of {os.path.basename(script)}\n')
+            return {'added': f'{n} step{"s" if n != 1 else ""} added earlier {"are" if n != 1 else "is"} on the new build too' + (f' (step {", ".join(map(str, missed))} changes nothing now)' if missed else '')
+                             + self.list_again(script, stem, 'did not have the added steps')}
+        except Exception as e:
+            sys.stderr.write(f'[oak_cq] added steps not put on the new build: {str(e)[:160]}\n')
+            return {'added_lost': f'the steps added earlier do not fit the new build ({str(e)[:120]}), so it is without them'}
+
+    def added_steps(self, text):
+        m = re.search(r'^ADDED = \[\n(.*?)^\]\n', text.split(self.ADD_MARK, 1)[1], re.S | re.M) if self.ADD_MARK in text else None
+        if not m:
+            return []
+        import ast
+        try:
+            return [list(x) for x in ast.literal_eval('[' + m.group(1) + ']')]
+        except Exception:
+            raise CadError('the added steps in the design script cannot be read (ADDED)')
+
+    def added(self):
+        script, stem = self.clean, os.path.splitext(self.clean)[0]
+        if not self.add or self.add['script'] != script:
+            import cadquery as cq
+            if not os.path.isfile(stem + '.step'):
+                raise CadError(f'{os.path.basename(stem)}.step is not there')
+            d = _Kept()
+            d.bodies = [_solid(cq.importers.importStep(stem + '.step').val())]
+            with open(script, encoding='utf-8') as f:
+                self.add = {'script': script, 'd': d, 'steps': self.added_steps(f.read())}
+        return self.add
+
+    def added_text(self, text, steps):
+        """The design script with these added steps under the scan's shape (none: as Oakbloom wrote it)."""
+        base = text.split(self.ADD_MARK, 1)[0].rstrip('\n') + '\n'
+        if not steps:
+            return base
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'oak_cq_design.py'), encoding='utf-8') as f:
+            lib = f.read()
+        name = os.path.basename(os.path.splitext(self.clean)[0])
+        return (base + '\n\n' + self.ADD_MARK + '\n'
+                '# Holes, cuts and shapes added to the finished part, in order: [step, values, named values]. Take a line away to\n'
+                '# take that step away, and run this file again.\n'
+                'ADDED = [\n' + ''.join(f'    {x!r},\n' for x in steps) + ']\n\n\n'
+                "# ---- how each added step is built (Oakbloom's oak_cq_design.py) ----\n" + lib + '\n\n'
+                "if __name__ == '__main__':\n"
+                '    import os\n'
+                '    _stem = os.path.splitext(os.path.abspath(__file__))[0]\n'
+                '    _w, _missed = added_onto(_stem, ADDED)\n'
+                f"    print(f'{name}.step written with its added steps: one solid, valid {{_w.isValid()}}, {{len(_w.Faces())}} faces, volume {{_w.Volume():.0f}} mm3'\n"
+                "          + (f'; added step {\", \".join(str(i) for i in _missed)} changes nothing now' if _missed else ''))\n")
+
+    def added_step(self, cmd, p, script, stem, text):
+        a = self.added()
+        d = a['d']
+        was = (list(d.bodies), dict(d.features), {k: dict(v, items=list(v['items'])) for k, v in d.sketches.items()}, len(d.kept))
+        v0 = sum(b.Volume() for b in d.bodies)
+
+        def back():
+            d.bodies, d.features, d.sketches = was[0], was[1], was[2]
+            del d.kept[was[3]:]
+        mine, self.d, self.adding, d.strict, d.notes = self.d, d, True, True, []
+        try:
+            r = self.run(cmd, p, record=False)
+        except Exception:
+            back()
+            raise
+        finally:
+            self.d, self.adding = mine, False
+        if cmd not in self.ADDS:
+            return r
+        try:
+            if p.get('operation', 'new') == 'new' and cmd in ('solid.extrude', 'solid.loft') and len(d.bodies) > 1:
+                raise CadError('operation "new" would make a second part: give operation "join" or "cut"')
+            w = added_whole(d)
+            v1 = w.Volume()
+            if abs(v1 - v0) < 1e-3:
+                raise CadError('it changes nothing on the part')
+        except CadError as e:
+            back()
+            raise CadError(f'{e}, so it was not added. The part is {_sized(was[0][0])}')
+        steps = a['steps'] + d.kept
+        with open(script, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(self.added_text(text, steps))
+        a['steps'], d.kept = steps, []
+        added_write(w, stem)
+        n = sum(1 for x in steps if x[0] in ADDED_SOLID)
+        return {**r, 'added': f'step {n}, kept in {os.path.basename(script)} (it stays when a size is changed); {os.path.basename(stem)}.step and .stl are written again' + self.list_again(script, stem, 'did not have this step'),
+                'volume': f'{_n(v0)} -> {_n(v1)} mm3', 'part': _sized(w)}
+
+    def added_remove(self, p, script, stem, text):
+        steps = self.added_steps(text)
+        at = [i for i, x in enumerate(steps) if x[0] in ADDED_SOLID]
+        n = p.get('step')
+        if not isinstance(n, int) or not 1 <= n <= len(at):
+            raise CadError(f'give step: 1 to {len(at)}' if at else 'nothing has been added to this part')
+        keep = {x: open(stem + x, 'rb').read() for x in ('.step', '.stl') if os.path.isfile(stem + x)}
+        with open(script, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(self.added_text(text, steps[:at[n - 1]] + steps[at[n - 1] + 1:]))
+        self.add = None
+        try:
+            ok, how = self.build_clean(script)
+        except Exception as e:
+            ok, how = False, str(e)[:120]
+        if not ok:
+            with open(script, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(text)
+            for x, data in keep.items():
+                with open(stem + x, 'wb') as f:
+                    f.write(data)
+            raise CadError(f'the part cannot be built without added step {n} ({how[:160]}); nothing was changed')
+        return {'removed': f'added step {n}', 'rebuilt': how, 'step': stem + '.step', 'stl': stem + '.stl', 'note': self.list_again(script, stem, 'still had this step').lstrip('. ')}
 
     def change(self, ch):
         old = dict(self.params)
@@ -600,7 +807,7 @@ def call_tool(name, a):
                     'parameters': {k: v[1] for k, v in S.sizes_of(S.clean)[1].items()},
                     'change': 'call_command {id: "parameters.change", params: {changes: {name: "12 mm"}}} changes sizes and builds the part again; '
                               'file.export_step {path} saves a copy; parameters.list shows what each size is',
-                    'cannot': 'new holes, cuts and shapes: not here, nor by building the scan again. Tell the user; it is done in a CAD program, on the STEP file'}
+                    **S.inspect_added()}
         return {**S.d.measure(), 'sketches': list(S.d.sketches), 'features': list(S.d.features), 'parameters': {k: S.num_param(k) for k in S.params}}
     raise CadError(f'unknown tool {name}')
 

@@ -78,9 +78,17 @@ def loops(chains, S):
 def features(path):
     """(commands, left out): the part of a levels design script as features. None when the script is not one this can write."""
     g, sizes = read(path)
+    FRAME.clear()
     if 'SIDES' in g:
         return _sides(g, sizes)
-    return _levels(g, sizes)
+    out = _levels(g, sizes)
+    # (2.205) where a point of the written file lies in this list: the build's axes (R), its plan turned so that the
+    # longest wall lies along an axis, heights from the level the part stands on
+    FRAME.update(R=g.get('R'), t=float(g.get('_t') or 0.0), base=float(g.get('BASE') or 0.0))
+    return out
+
+
+FRAME = {}
 
 
 def _slope_cut(c_, k, left, whole=None, W=None, D=None):
@@ -1605,7 +1613,10 @@ def replay(cmds):
                     if b2_.Solids() and b2_.isValid() and abs(b2_.Volume() - body.Volume()) < 0.01 * abs(body.Volume()):
                         body = b2_
                         break
-            if op in ('cut', 'join') and was_ is not None and not body.Solids() and (op == 'join' or tool.Volume() < 0.999 * was_.Volume()):
+            gone_ = op == 'cut' and was_ is not None and str(p.get('name', '')).startswith('Added') and (
+                not body.isValid() or was_.Volume() - body.Volume() > tool.Volume() + 1e-3 * was_.Volume())
+            # (2.205: or a cut added afterwards that took far more than itself, or left the body not valid)
+            if op in ('cut', 'join') and was_ is not None and (not body.Solids() or gone_) and (op == 'join' or tool.Volume() < 0.999 * was_.Volume()):
                 # 2.159: this kernel's cut or join can come back empty on a body that an intersection of sides left
                 # (the Prusa belt holder's nut seat: the whole part gone, the list thrown away); on a copy or with a hair of tolerance it works
                 for try_ in (lambda f: f(was_.copy(), tool), lambda f: f(was_, tool, tol=1e-6), lambda f: f(was_, tool.fix())):
@@ -1613,7 +1624,7 @@ def replay(cmds):
                         body = try_((lambda b_, t_, **k_: b_.cut(t_, **k_)) if op == 'cut' else (lambda b_, t_, **k_: b_.fuse(t_, **k_)))
                     except Exception:
                         continue
-                    if body.Solids():
+                    if body.Solids() and not (gone_ and (not body.isValid() or was_.Volume() - body.Volume() > tool.Volume() + 1e-3 * was_.Volume())):
                         break
             sol_ = body.Solids()
             if len(sol_) > 1 and any(q.Volume() < 1e-6 for q in sol_) and any(q.Volume() >= 1e-6 for q in sol_):
@@ -2004,6 +2015,65 @@ def by_solidcraft(cmds, info, step, exe, log, limit=300):
     return cmds
 
 
+THROUGH = 2000.0   # a cut right through, in a list (write() sets it to the part's own size)
+
+
+def added(path):
+    """2.205: the steps added to a part from a scan (ADDED at the end of its design script), as this list's commands:
+    each cut or join with its own sketch. None when one of them cannot be written so (a curve, a rounded edge)."""
+    import ast
+    with open(path, encoding='utf-8') as f:
+        src = f.read()
+    mark = '# ---- added afterwards ----'
+    m = re.search(r'^ADDED = \[\n(.*?)^\]\n', src.split(mark, 1)[1], re.S | re.M) if mark in src else None
+    if not m:
+        return []
+    AX = {'XY': ([1, 0, 0], [0, 1, 0], [0, 0, 1]), 'XZ': ([1, 0, 0], [0, 0, -1], [0, 1, 0]), 'YZ': ([0, 1, 0], [0, 0, 1], [1, 0, 0])}
+    r6 = lambda v: [round(float(q), 6) for q in v]
+    sk, out, n = {}, [], 0
+    for name, a, kw in ast.literal_eval('[' + m.group(1) + ']'):
+        if name == 'sketch':
+            sk[a[0]] = {'plane': a[1] if len(a) > 1 else 'XY', 'offset': float(a[2]) if len(a) > 2 else 0.0, 'items': []}
+        elif name == 'line':
+            sk[a[0]]['items'].append({'command': 'sketch.line', 'params': {'points': [r6(q) for q in a[1]], 'closed': bool(a[2] if len(a) > 2 else kw.get('closed'))}})
+        elif name == 'circle':
+            sk[a[0]]['items'].append({'command': 'sketch.circle.center', 'params': {'center': r6(a[1]), 'diameter': round(float(a[2]), 6)}})
+        elif name == 'rectangle':
+            (cx, cy), (qx, qy) = a[1], a[2]
+            hx, hy = abs(qx - cx), abs(qy - cy)
+            sk[a[0]]['items'].append({'command': 'sketch.line', 'params': {'points': [r6(q) for q in ((cx - hx, cy - hy), (cx + hx, cy - hy), (cx + hx, cy + hy), (cx - hx, cy + hy))], 'closed': True}})
+        elif name == 'extrude':
+            s_, dist, op, direction, through = sk[a[0]], a[1], a[2], a[3], a[4]
+            if op not in ('cut', 'join') or any(a[5 + i] is not None for i in (1, 2) if len(a) > 5 + i) or not s_['items']:
+                return None
+            n += 1
+            dist = THROUGH if through or dist is None else float(dist)
+            x_, y_, n_ = AX[s_['plane']]
+            off = s_['offset'] - (dist / 2 if direction == 'symmetric' else 0.0)
+            root = float(kw.get('root') or 0.0) if direction != 'symmetric' and dist > 0 else 0.0
+            off, dist = off + (root if direction == 'negative' else -root), dist + root
+            out.append({'command': 'sketch.create', 'params': {'plane': {'origin': r6([q * off for q in n_]), 'x_dir': x_, 'y_dir': y_}, 'name': f'Added{n}Sketch'}})
+            out += s_['items']
+            out.append({'command': 'sketch.finish', 'params': {}})
+            out.append({'command': 'solid.extrude', 'params': {'distance': round(dist, 6), 'operation': op, 'name': f'Added{n}', **({'direction': 'negative'} if direction == 'negative' else {})}})
+        elif name == 'hole':
+            if not kw.get('along'):
+                return None
+            n += 1
+            w = np.asarray(kw['along'], float)
+            u = np.cross(w, [0.0, 0.0, 1.0] if abs(w[2]) < 0.9 else [1.0, 0.0, 0.0])
+            u /= np.linalg.norm(u)
+            o = np.asarray(a[0], float) + 0.01 * w
+            depth = a[2] if len(a) > 2 else None
+            out.append({'command': 'sketch.create', 'params': {'plane': {'origin': r6(o), 'x_dir': r6(u), 'y_dir': r6(np.cross(w, u))}, 'name': f'Added{n}Sketch'}})
+            out.append({'command': 'sketch.circle.center', 'params': {'center': [0, 0], 'diameter': round(float(a[1]), 6)}})
+            out.append({'command': 'sketch.finish', 'params': {}})
+            out.append({'command': 'solid.extrude', 'params': {'distance': round(float(depth) + 0.02 if depth else THROUGH, 6), 'operation': 'cut', 'direction': 'negative', 'name': f'Added{n}'}})
+        else:
+            return None
+    return out
+
+
 def write(design, path, step=None, log=lambda s: None):
     """<name>-features.json next to a design script. Returns {'file', 'features', 'left_out', 'check'} or None."""
     try:
@@ -2013,6 +2083,50 @@ def write(design, path, step=None, log=lambda s: None):
         return None
     if not cmds:
         return None
+    try:
+        if step:
+            import cadquery as cq
+            bb_ = cq.importers.importStep(step).val().BoundingBox()
+            globals()['THROUGH'] = round(float(bb_.DiagonalLength) + 2.0, 3)
+        more = added(design)
+    except Exception as e:
+        log(f'features not written: the added steps cannot be read ({str(e)[:80]})')
+        return None
+    if more is None:                                         # (2.205: an added step this list cannot say: no list, and that is said)
+        log('features not written: a step added to the part cannot be written as a feature')
+        return None
+    if more:
+        # the added steps stand in the written file's frame; a levels list in the build's own axes (the file's are R's
+        # transpose away, and the small turn left out moved the part about its middle: oak_levels.export)
+        try:
+            import oak_levels as L
+            with open(design, encoding='utf-8') as f:
+                src = f.read()
+            R = np.eye(3) if FRAME.get('R') is None else np.asarray(FRAME['R'], float)
+            u_, _, vt_ = np.linalg.svd(R)
+            R = u_ @ vt_
+            m = re.search(r'^TURN = (\[\[.*\]\])$', src, re.M)
+            sh = np.zeros(3)
+            if m and step:                                   # (the written part's own box: an added boss moves its middle by next to nothing)
+                import cadquery as cq
+                sh = L.mid_shift(cq.importers.importStep(step).val(), json.loads(m.group(1)))
+            ct, st = math.cos(-FRAME.get('t', 0.0)), math.sin(-FRAME.get('t', 0.0))
+            T = np.array([[ct, -st, 0.0], [st, ct, 0.0], [0.0, 0.0, 1.0]]) @ R
+            r6 = lambda v: [0.0 if abs(float(q)) < 5e-10 else round(float(q), 6) for q in v]
+            for c in more:
+                pl = c['params'].get('plane') if c['command'] == 'sketch.create' else None
+                if isinstance(pl, dict):
+                    pl['origin'] = r6(T @ (np.asarray(pl['origin'], float) - sh) - np.array([0.0, 0.0, FRAME.get('base', 0.0)]))
+                    pl['x_dir'], pl['y_dir'] = r6(T @ np.asarray(pl['x_dir'], float)), r6(T @ np.asarray(pl['y_dir'], float))
+        except Exception as e:
+            log(f'features not written: the added steps could not be placed ({str(e)[:80]})')
+            return None
+    whole = next((c['params'].get('target') for c in reversed(cmds) if c['command'] == 'solid.combine'), None)
+    if whole:                                                # (three sides: on the body they were met into)
+        for c in more:
+            if c['command'] == 'solid.extrude':
+                c['params']['targets'] = [whole]
+    cmds = cmds + more
     info = {'file': path, 'features': sum(1 for c in cmds if c['command'].startswith('solid.')), 'sizes': sum(1 for c in cmds if c['command'] == 'parameters.add'), 'left_out': left}
     if step:
         def checked(c_):

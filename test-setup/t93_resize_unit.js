@@ -53,7 +53,7 @@ out['back'] = tryit('parameters.change', {'changes': {six['name']: six['value']}
 out['notes'] = [q.get('note') for q in tryit('parameters.list', {})['ok']['parameters'] if q['name'] == six['name']]
 out['again'] = tryit('parameters.change', {'changes': {six['name']: '10 mm'}})
 out['marks'] = open('flange-levels.py').read().count(srv.AS_BUILT)
-out['sketch'] = tryit('sketch.create', {'name': 's1', 'plane': 'XY'})
+out['sketch'] = tryit('parameters.add', {'name': 's1', 'expression': '4 mm'})   # (2.205: a sketch is no longer refused: holes and shapes are added with it, t207)
 out['export'] = tryit('file.export_step', {'path': os.path.abspath('copy.step')})
 out['v_copy'] = vol('copy.step')
 out['bad'] = tryit('parameters.change', {'changes': {six['name']: '200 mm'}})
