@@ -23,7 +23,7 @@ button { font: inherit; color: inherit; }
 aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .brand { font-weight: 600; font-size: 16px; padding: 16px 16px 10px; }
 /* 2.206: what scrolls has its own solid background. Without one the browser redraws it in place, strip by strip, at every step on a
-   screen of normal density; on a laptop whose graphics card was busy with Blender, old lines stayed behind between the new ones. */
+   screen of 100 or 125 %. That is the likely cause of old lines left between the new ones on a laptop with Blender working (not reproduced). */
 #log, .setup-body, .file-list { background: var(--bg); }
 nav { flex: 1; overflow-y: auto; padding: 0 var(--side); will-change: scroll-position; }   /* see-through in Windows' look, so it asks for its own layer instead */
 .chat { display: flex; align-items: center; border-radius: 8px; }
@@ -124,6 +124,7 @@ form { padding: 8px 20px 12px; }
 .box:focus-within { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 textarea { flex: 1; font: inherit; font-size: 15px; line-height: 22px; resize: none; padding: 7px 4px; border: 0; outline: 0; background: none; color: var(--ink); max-height: 240px; min-height: 36px; }
 textarea::placeholder { color: var(--quiet); }
+input:placeholder-shown { text-overflow: ellipsis; }   /* a long hint in a narrow window */
 .box .row { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .box > textarea { width: 100%; padding: 6px 8px 4px; overflow-y: hidden; box-sizing: border-box; }
 .box .row > button { flex: none; width: 36px; height: 36px; border: 0; border-radius: 12px; display: grid; place-items: center; cursor: pointer; padding: 0; transition: background .15s, opacity .15s; }
