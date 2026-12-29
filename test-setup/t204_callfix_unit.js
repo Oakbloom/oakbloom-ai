@@ -127,6 +127,13 @@ for (const t of ['Month,Amount\nJan,1250.00\nMar,310.50\n', 'Month;Amount\nJan;1
   assert(/outer size 40 × 30 × 35, .* gave 40 x 30 x 40/.test(left(bad, rows(box))), left(bad, rows(box)));
   assert(/gave 60 x 40 x 35/.test(left('Overall size: 60 x 40 x 30 mm.', rows('Drew a.stl (828 triangles; size 60.0 x 40.0 x 35.0; from 0, 0, 0)'))));
   for (const [t, r] of [['| Bounding box | 40 × 30 × 40 mm ✓ |', rows(box)], ['The bounding box is 40 x 40 x 30 mm', rows(box)], [bad, rows('no sizes')], ['Each plate is 40 x 30 x 5 mm.', rows(box)], ['Bounding box: 4 x 3 x 4 cm', rows(box)], ['The bounding box went from 40 x 30 x 36 to 40 x 30 x 40 mm', rows('{"min":[0,0,0],"max":[40,30,36]}', box)], ['Yttermått: 40,0 x 30,0 x 40,0 mm', rows(box)]]) assert.equal(left(t, r), '', t); }
+// 2.209: a list of facts has no sum in it; a table's own total row still is checked
+{ const note = rows => office.build({ path: 'a.xlsx', sheets: [{ rows }] }).note, wrong = /Check the total/;
+  assert(!wrong.test(note([['Item', 'Value'], ['Loan amount (kr)', 285000], ['Interest rate (year)', '4.35%'], ['Term (months)', 60], ['Monthly payment (kr)', 5293.84], ['Total interest paid (kr)', 32630.61], ['Total repaid (kr)', 317630.61]])));
+  assert(!wrong.test(note([['Loan amount', 285000], ['Interest rate (annual)', 0.0435], ['Term (years)', 5], ['Number of payments', 60], ['Monthly payment', 5293.84], ['Total interest', 32630.67], ['Total payments', 317630.67]])));
+  assert(!wrong.test(note([['Summary', ''], ['Loan amount', 285000], ['Monthly payment', 5293.84], ['Total payments', 317630.67]])));
+  assert(/B5 says 16000/.test(note([['Item', 'Amount'], ['Rent', 11500], ['Food', 4800], ['Car', 2300], ['Total', 16000]])), 'a wrong total of a list of costs');
+  const plan = [['Month', 'Payment', 'Interest']]; for (let i = 1; i <= 12; i++) plan.push([i, 100, 10]); plan.push(['Total', 1203, 120]); assert(/B14 says 1203/.test(note(plan)), 'a total under a table'); }
 // 2.209: one formula of a loan plan took the wrong row (seen: E16 =E15-D15 among 60; month 9 and all after it were wrong)
 {
   const loan = slip => { const r = [['Month', 'Payment', 'Interest', 'Principal', 'Left'], [1, 5000, '=100000*0.004', '=B2-C2', '=100000-D2']]; for (let i = 3; i <= 14; i++) r.push([i - 1, 5000, `=E${i - 1}*0.004`, `=B${i}-C${i}`, `=E${i - 1}-D${i}`]); slip(r); return r; };

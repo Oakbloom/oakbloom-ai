@@ -306,6 +306,14 @@ function inStep(rows, { stepped } = {}) {
   }));
   return out;
 }
+// 2.209: a list of facts, each its own kind of thing ("Rate 4.35% · Term (months) 60 · Monthly payment 5293.84 · Total interest 32630.61"):
+// nothing there is the sum of what stands over it (seen: 60 months added to a payment, and the model made the file three times).
+const FACT = /%|(?<!\p{L})(?:rate|term|months?|years?|days|periods?|number of|no\. of|per|monthly|price each|ränta|räntesats|löptid|månader|år|dagar|antal|per månad|månadskostnad|månadsbetalning)(?!\p{L})/iu;
+function facts(rows, ri, ci) {
+  const alone = r => r && typeof r[0] === 'string' && r[0].trim() && r.every((v, i) => i === 0 || i === ci || v == null || v === '' || (typeof v === 'string' && !counts(v)));
+  let n = 0; for (let r = ri - 1; r >= 0 && alone(rows[r]) && rows[r][ci] != null && rows[r][ci] !== ''; r--) if (!isTotal(rows[r]) && (FACT.test(rows[r][0]) || /%\s*$/.test(String(rows[r][ci])))) n++;
+  return alone(rows[ri]) && n > 0;
+}
 function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere, stepped } = {}) {
   rows = aimed(inStep(unshifted(rows, moved), { stepped }), { mended, nowhere });
   const top = rows.length && rows[0].every(v => typeof v === 'string') ? 1 : 0;   // years as headings are not part of a sum
@@ -325,6 +333,7 @@ function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere,
       if (!near(sum)) { let part = above[0]; for (let k = 1; k < above.length; k++) { part += above[k]; if (near(part)) { sum = part; from = ri - k - 1; break; } } }
       // None is right: the one that comes closest says more than the sum with the income in it (seen: 19000 for 18999).
       if (!near(sum)) { let part = above[0], best = Math.abs(sum - n), at = from; for (let k = 1; k < above.length; k++) { part += above[k]; if (Math.abs(part - n) < best && Math.abs(part - n) <= Math.abs(n) * 0.15) { best = Math.abs(part - n); sum = part; at = ri - k - 1; } } from = at; }
+      if (!near(sum) && facts(rows, ri, ci)) return v;
       if (!near(sum)) { if (wrong) wrong.push({ cell: colName(ci) + (ri + 1), n, sum: +sum.toFixed(6), formula: `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})` }); return v; }
       if (asTyped) return v;
       const formula = `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})`;
