@@ -127,7 +127,7 @@ const grep = (a, cwd) => {
   const rest = a.filter((w, i) => !flag(w) && !(i > 0 && /^(-[ABCm]|--(context|max-count|after-context|before-context))$/.test(a[i - 1].t)) && !(e >= 0 && i === e + 1));
   const files = e >= 0 ? rest : rest.slice(1);
   if (rest[0] && rest[0].glob) return false;                    // files in the pattern's place (grep -eroot ~/.ssh/*)
-  if (deep) return files.length > 0 && files.every(w => !w.glob && !SECRET.test(w.t) && ['/etc', '/usr', '/var/log', '/sys', '/boot'].some(d => under(path.resolve(cwd, w.t), d)) && mayRead(w.t, cwd));
+  if (deep) return files.length > 0 && files.every(w => (!w.glob || (/\/\*\.\w+$/.test(w.t) && reads()([w], cwd))) && !SECRET.test(w.t) && ['/etc', '/usr', '/var/log', '/sys', '/boot'].some(d => under(path.resolve(cwd, w.t), d)) && mayRead(w.t, cwd));
   return reads()(files, cwd);
 };
 const head = (a, cwd) => { if (!only(/^(-\d+|-[qvz]*([nc][+-]?\d*[bkKMG]?)?|--(lines|bytes)(=[+-]?\d+[bkKMG]?)?|--(quiet|silent|verbose|zero-terminated))$/)(a)) return false; return reads()(a.filter((w, i) => !(i > 0 && /^-[nc]$/.test(a[i - 1].t))), cwd); };
@@ -190,7 +190,7 @@ const OK = {
   systemctl: both(without(REMOTE), first('', 'status', 'show', 'cat', 'is-active', 'is-enabled', 'is-failed', 'is-system-running', 'get-default', 'list-units', 'list-unit-files', 'list-timers', 'list-sockets', 'list-dependencies', 'list-jobs')),
   'systemd-analyze': a => only1(/^--(no-pager|user|system|fuzz=\w+)$/, /^[\w@.-]+$/)(a) && (words(a).length === 0 || (words(a).length === 1 && /^(time|blame)$/.test(words(a)[0])) || words(a)[0] === 'critical-chain'), coredumpctl: a => none(a) || (words(a)[0] === 'list' || words(a)[0] === 'info') && only(/^--(no-pager|since|until|reverse)(=.*)?$/)(a), resolvectl: first('', 'status', 'query', 'dns', 'statistics'),
   rpm: a => a.length > 0 && /^(-q[a-zA-Z]*|--query)$/.test(a[0].t) && a.slice(1).every(w => !flag(w) || /^(-q?[ailcdsRfpv]+|--(all|info|list|query|last|changelog|requires|provides|scripts|file|whatprovides|whatrequires|qf|queryformat|configfiles)(=.*)?)$/.test(w.t)) && !a.some(w => /%\(|%\{lua/i.test(w.t)),
-  flatpak: first('list', 'info', 'remotes', 'search', 'history', 'remote-ls', 'remote-info'), fwupdmgr: first('get-devices', 'get-updates', 'get-upgrades', 'get-history', 'get-remotes'),
+  flatpak: first('list', 'info', 'remotes', 'search', 'history', 'remote-ls', 'remote-info'), strings: both(only(/^-(a|n\d*|\d+)$/), (a, cwd) => reads()(a.filter(w => !/^\d+$/.test(w.t)), cwd)), fwupdmgr: first('get-devices', 'get-updates', 'get-upgrades', 'security', 'get-history', 'get-remotes'),
   mokutil: a => a.length === 1 && /^(--sb-state|--list-enrolled|-l|--list-new|-N)$/.test(a[0].t), rfkill: first('', 'list'), boltctl: first('', 'list', 'info'), lsinitrd: none,
   efibootmgr: a => a.every(w => /^(-v|-u|--verbose|--unicode)$/.test(w.t)), grubby: a => a.length === 1 && /^--(info=.*|default-kernel|default-index|default-title)$/.test(a[0].t),
   bluetoothctl: a => a.length > 0 && ['show', 'devices', 'info', 'list'].includes(a[0].t), pactl: both(without(/^(-s|--s)/), first('info', 'list', 'get-default-sink', 'get-default-source', 'get-sink-volume', 'get-source-volume', 'get-sink-mute', 'get-source-mute')), wpctl: first('status', 'inspect', 'get-volume'),

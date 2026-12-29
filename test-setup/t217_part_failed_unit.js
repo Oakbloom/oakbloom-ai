@@ -16,9 +16,18 @@ const run = async command => { const a = { command, why: 'x' }, q = await w.ques
   }
   r = await run('mkdir /proc/x; false'); assert(!r.ok && /^exit code 1/.test(r.summary) && !/part failed/.test(r.text), r.summary);        // the whole step failed: said as before
   assert(!fs.readdirSync(path.join(T, 'data', 'computer')).some(f => f.startsWith('.slips')), 'nothing left behind');
+  for (const c of ['sudo dnf check-update --refresh -y 2>&1 | tail -30; echo "---"', 'dnf check-upgrade -y']) assert.strictEqual(await w.question('run_command', { command: c, why: 'x' }), null, c);
+  for (const c of ['sudo dnf upgrade -y', 'dnf check-update && sudo dnf upgrade -y', 'dnf check-update -y; rm -f x']) assert(await w.question('run_command', { command: c, why: 'x' }), c);
+  assert.strictEqual((await w.question('run_command', { command: 'sudo dnf upgrade --refresh -y 2>&1 | tail -30', why: 'x' })).detail, 'sudo dnf upgrade --refresh -y');
   // The times of "blame" are not what the start waited for.
   const bin = path.join(T, 'bin'); fs.mkdirSync(bin); fs.writeFileSync(path.join(bin, 'systemd-analyze'), '#!/bin/sh\necho "8.393s dnf-makecache.service"\n', { mode: 0o755 }); process.env.PATH = `${bin}:${process.env.PATH}`;
-  r = await run('systemd-analyze blame | head -12'); assert(/critical-chain\]/.test(r.text), r.text);
-  r = await run('systemd-analyze blame; systemd-analyze critical-chain'); assert(!/Oakbloom:/.test(r.text), r.text);
+  r = await run('systemd-analyze blame | head -12'); assert(/did not hold it up\]/.test(r.text), r.text);
+  r = await run('systemd-analyze critical-chain'); assert(!/Oakbloom:/.test(r.text), r.text);
   fs.rmSync(T, { recursive: true, force: true }); console.log('t217 part failed: ok');
 })().catch(e => { console.error(e); process.exit(1); });
+// What an update came to, from dnf's own words.
+{ const { updated } = require('../app/core/lib/installs');
+  const gone = ' Fedora 45 - x86_64                     100% |  12.5 KiB/s |   5.8 KiB |  00m00s\n Old Vendor tools                       100% |   1.4 KiB/s | 784.0   B |  00m01s\n>>> Status code: 404 for https://x/repomd.xml\n>>> Usable URL not found\nRepositories loaded.\n';
+  const t = updated(`${gone}Transaction Summary:\n Installing:         2 packages\n Upgrading:         41 packages\n\nTotal size\n[86/86] Removing glibc-common-0:2.44-2. 100% |  16.0   B/s |  52.0   B |  00m03s\nComplete!\n`);
+  assert(/Upgrading: +41 packages/.test(t) && !/86/.test(t) && /did not answer.*: Old Vendor tools\. Tell/.test(t), t);
+  assert(/^Nothing to do\.\n.*Old Vendor tools/.test(updated(`${gone}Nothing to do.\n`))); assert.strictEqual(updated('Removed 26 files\n'), ''); assert.strictEqual(updated('Complete!\n'), ''); }

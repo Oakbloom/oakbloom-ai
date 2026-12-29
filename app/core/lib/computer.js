@@ -414,8 +414,10 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       const p = { key, shown: command, run: command, looks: false, inst: null };
       if (!WIN) {
         p.shown = p.run = command.replace(/(\bpython3?\s+-m\s+http\.server\b)(?![^|;&\n]*\s(-b|--bind)\b)((?:\s+\d+)?)/g, '$1$3 --bind 127.0.0.1');
-        const bare = p.run.replace(/(^|[|;&]\s*)sudo\s+(?=(dnf5?|rpm|flatpak)\s)/g, '$1');
+        const bare = p.run.replace(/(^|[|;&]\s*)sudo\s+(?=(dnf5?|rpm|flatpak)\s)/g, '$1').replace(/(\bdnf5?\s[^|;&\n]*\bcheck-(?:update|upgrade)\b[^|;&\n]*?)\s+(?:-y|--assumeyes)(?=\s|$)/g, '$1');   // seen: "check-update --refresh -y"
         if (bare !== p.run && onlyLooks(bare, cwd())) p.shown = p.run = bare;
+        // 2.210: "dnf upgrade -y | tail -30" hid how many packages there were and that one source of programs was gone.
+        p.shown = p.run = p.run.replace(/^(\s*(?:sudo\s+)?dnf5?\s+(?:-\S+\s+)*(?:upgrade|update)(?:\s+[\w.+:=-]+)*)(?:\s+2>&1)?\s*\|\s*(?:tail|head)(?:\s+-n)?\s+-?\d+\s*$/, '$1');
         const inst = installs.can() ? installs.plain(p.run) : null;
         if (inst) {
           if (await installs.there(inst.names)) { p.have = inst.names; p.shown = p.run = inst.rest; }
@@ -555,7 +557,7 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       const all = r.out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''), took = `${r.secs.toFixed(1)} s`; let out = clip(all).trimEnd();
       // An install writes hundreds of lines: the model gets what came of it.
       if (p.inst) { const at = all.lastIndexOf('[Oakbloom] installed\n'); out = r.code === 0 || at >= 0 ? [installs.short(p.inst, all), at >= 0 ? all.slice(at + 21).trim() : ''].filter(Boolean).join('\n') : all.trimEnd().slice(-2500); }
-      else if (setup && !looks && r.code === 0) out = all.trimEnd().slice(-800);
+      else if (setup && !looks && r.code === 0) out = installs.updated(all) || all.trimEnd().slice(-800);
       if (have) out = `${have}\n${out}`;
       let more = r.code !== 0 && !r.why ? await hint(a, r.out) : looks || r.code !== 0 ? '' : workbooks([from, cwd(), ...filesIn(p.shown, from).map(f => path.dirname(f))], began, copies.kept), lack = null;          // a program that is not there: how it is installed
       if (!WIN && !r.why && !p.inst && (lack = await installs.lacks(all)) && lack.libs.length) {
@@ -571,8 +573,8 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
         more += `\n[Oakbloom: the user wants to send this, and many people cannot open a .tar.gz. Make a .zip instead${WIN ? ' (Compress-Archive)' : ` (${hasZip() ? 'zip -r NAME.zip FOLDER' : 'python3 -m zipfile -c NAME.zip FOLDER'})`}, look that it is there, and name the .zip in your answer. The other one can stay.]`;
       more += require('./mixednumbers').inCommand(p.shown, cdsIn(p.shown, from), me.tables = me.tables || new Set());
       // 2.210: seen: "dnf-makecache delayed the start by 8 s" in a start of 1.2 s. The list shows how long each one ran, side by side.
-      if (/\bsystemd-analyze\b[^|;&\n]*\bblame\b/.test(p.shown) && /^\s*(?:\d+min )?[\d.]+m?s \S+\.\w+$/m.test(all) && !/critical-chain/.test(p.shown))
-        more += '\n[Oakbloom: these ran side by side, many of them after the start was over. What the start waited for: systemd-analyze critical-chain]';
+      if (/\bsystemd-analyze\b[^|;&\n]*\bblame\b/.test(p.shown) && /^\s*(?:\d+min )?[\d.]+m?s \S+\.\w+$/m.test(all))
+        more += '\n[Oakbloom: these ran side by side, some after the start was over. One that took longer than the whole start (systemd-analyze) did not hold it up]';
       const office = r.code !== 0 && /No module named '?(openpyxl|xlsxwriter|docx|pptx|reportlab|fpdf)\b/.exec(all);
       if (office) more += `\n[Oakbloom: ${office[1]} is not needed: read_file reads such a file and create_document writes it.]`;
       if (slipped.length) more += `\n[Oakbloom: this part failed: ${slipped.join(' ; ')}]`;
