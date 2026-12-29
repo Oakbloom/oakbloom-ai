@@ -260,7 +260,7 @@ async function approve(ev) {
   const top = plain ? '+' : '╭', low = plain ? '`' : '╰', row = t => line(`${yellow(EDGE)} ${t}`);
   line();
   line(`${yellow(top)} ${bold(yellow(safe(ev.title || (ev.connector ? `Allow ${ev.connector} to do this?` : 'Allow this?'))))}`);
-  if (!ev.computer) { row(safe(ev.label || ev.tool)); const a = JSON.stringify(ev.args || {}, null, 1); if (a.length > 2) a.slice(0, 3000).split('\n').forEach(r => row(visible(r))); }   // one of the user's added programs
+  if (!ev.computer) { row(safe(ev.label || ev.tool)); const a = ev.details || JSON.stringify(ev.args || {}, null, 1), rows = a.length > 2 ? a.split('\n') : []; rows.slice(0, 200).forEach(r => row(visible(r))); if (rows.length > 200) row(`… and ${rows.length - 200} more lines, not shown here`); }   // one of the user's added programs
   if (ev.why) row(`Why: ${visible(ev.why)}`);
   if (ev.file) row(bold(ev.file));
   const rows = String(ev.detail || '').split('\n').map(visible);

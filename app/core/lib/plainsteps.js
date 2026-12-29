@@ -92,6 +92,19 @@ function filesIn(v) {
   const all = [...new Set([...v.matchAll(/(["'])((?:[A-Za-z]:[\\/]|~?\/)[^"'\n]{2,240})\1/g)].map(m => m[2].replace(/\\\\/g, '\\')))];
   return all.length ? [...all.slice(0, 4).map(f => `names the file or folder: ${f}`), ...(all.length > 4 ? [`and ${all.length - 4} more, under Details`] : [])] : [];
 }
+// 2.209: everything a step is given, as a person reads it: a program as its own lines (seen: one long line of JSON with \n in it, for code the
+// user says yes to). Characters that cannot be seen, or that turn the text around, are written out.
+const SEEN = s => s.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const WHOLE = 60000;
+function details(args) {
+  const lines = [], put = (key, v, ind) => {
+    if (v && typeof v === 'object' && Object.keys(v).length) { lines.push(`${ind}${key}`); for (const [k, x] of Object.entries(v)) put(Array.isArray(v) ? `${+k + 1}.` : `${SEEN(k).replace(/\n/g, ' ')}:`, x, ind + '  '); return; }
+    const t = typeof v === 'string' ? SEEN(v) : JSON.stringify(v);
+    if (t.includes('\n')) lines.push(`${ind}${key}`, ...t.split('\n').map(l => `${ind}  ${l}`)); else lines.push(`${ind}${key} ${t}`);
+  };
+  for (const [k, v] of Object.entries(args || {})) if (v !== undefined) put(`${SEEN(k).replace(/\n/g, ' ')}:`, v, '');
+  const all = lines.join('\n'); return all.length > WHOLE ? `${all.slice(0, WHOLE)}\n[${(all.length - WHOLE).toLocaleString('en-US')} more characters are not shown here]` : all;
+}
 const SHOWN = 8;
 // The lines on the card that asks: the CAD steps, or the call's own short values ("path: C:\…"). [] when the name says it all.
 function plainLines(tool, args) {
@@ -108,4 +121,4 @@ function cadShort(tool, args) {
   return cut(main[0].toLowerCase() + main.slice(1), 80) + (l.length > 1 ? `, and ${l.length - 1} more` : '');
 }
 
-module.exports = { cut, plainLines, cadShort };
+module.exports = { details, cut, plainLines, cadShort };

@@ -2,7 +2,7 @@
 'use strict';
 const thinkOff = require('./thinking').off;
 const ctx = require('./ctx');
-const { plainLines } = require('./plainsteps');
+const { plainLines, details } = require('./plainsteps');
 const LINUX = process.platform === 'linux';   // 2.75: Linux names its own things in the help text (same length)
 const path = require('path');
 const BP = require('./bestpart');
@@ -344,6 +344,12 @@ function touchedHere(rows, p) {
     || rows.some(r => r.role === 'tool' && r.data && !r.data.notWritten && [r.data.file, ...(Array.isArray(r.data.files) ? r.data.files : [])].some(f => f && norm(typeof f === 'string' ? f : f.path || f.name) === want));   // 2.203: made by a script of this chat
 }
 
+// Is this file in the workspace one that this chat has not made, read, got or been told of by name?
+function othersFile(rows) {
+  const users = rows.filter(r => r.role === 'user'), said = users.map(r => String(r.content || '')).join('\n').toLowerCase(), got = new Set(users.flatMap(r => (r.data && r.data.files) || []).map(f => String((f && f.name) || '').toLowerCase()));
+  return rel => { const name = String(rel).replace(/^.*[\\/]/, '').toLowerCase(); return !said.includes(name) && !got.has(name) && !touchedHere(rows, rel); };
+}
+
 function maxLooks(model) {
   const m = /(?:^|[^a-z0-9])(\d+(?:\.\d+)?)b(?:[^a-z0-9]|$)/i.exec(String(model || '').replace(/-a\d+(?:\.\d+)?b/i, ''));
   return m && parseFloat(m[1]) >= 20 ? 8 : 4;
@@ -629,7 +635,7 @@ function jsonCall(text, defs) {
 
 // 2.188: why a step is needed, in one line for the card: the model's own reason, else the last thing it said before the step.
 function reasonOf(args, said) {
-  const own = String((args && args.why) || '').replace(/\s+/g, ' ').trim(); if (own) return own.slice(0, 220);
+  const own = String((args && args.why) || '').replace(/\s+/g, ' ').trim(); if (own && !/^\W*placeholder\b/i.test(own)) return own.slice(0, 220);     // 2.209: "Placeholder check" is no reason
   const l = String(said || '').replace(/```[^]*?(```|$)/g, ' ').replace(/[*_`#]/g, '').split(/\n|(?<=[.!?:])\s+/).map(x => x.trim()).filter(x => /\p{L}{2}/u.test(x)).pop() || '';
   return l.length <= 220 ? l.replace(/:$/, '.') : '';
 }
@@ -1434,6 +1440,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     // The clock is read once per answer: a system prompt that changes between rounds (the minute ticking
     // over) makes the engine read the whole chat again every round.
     let sys = systemPrompt(bare ? [] : allDefs, answerStarted, null, memories, research, model, project, talk, summary, instructions, connectorNotes, tools.computer ? tools.computer.rules() : null, tools.computer ? store.messages(chatId).filter(r => r.role === 'user').map(r => String(r.content || '')).join('\n') : '', !!(tools.computer && tools.computer.terminal), tools.savedIn);
+    if (tools.notYet && !bare) sys += `\n\n${tools.notYet}`;
     // 2.45: a chat about a 3D part stays on that part. Seen on the test PC: after "carry on", Qwen found another part's
     // notes and files from an earlier chat and worked on that part instead.
     const parts = [...new Set(store.messages(chatId).filter(r => r.role === 'user' && r.data && Array.isArray(r.data.files))
@@ -1816,7 +1823,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       // model need not write it all again (and small models do not say it is done when it was not written).
       if (args && (call.name === 'create_document' || call.name === 'write_file') && typeof args.path === 'string' && tools.fileExists && !touchedHere(store.messages(chatId), args.path) && (await tools.fileExists(args.path)) === true) {
         const m = /^(.*?)(\.\w+)?$/s.exec(args.path.trim());
-        for (let n = 2; n < 100; n++) { const p = `${m[1]}-${n}${m[2] || ''}`; if ((await tools.fileExists(p)) !== true) { wanted = args.path; args = { ...args, path: p }; break; } }
+        for (let n = 2; n < 100; n++) { const p = `${m[1]}-${n}${m[2] || ''}`; if ((await tools.fileExists(p)) !== true || touchedHere(store.messages(chatId), p)) { wanted = args.path; args = { ...args, path: p }; break; } }
       }
       // 2.39.2: the same step with the same result a third time is not run again (models re-measure in loops).
       // 2.204: neither why it is done nor how long it took makes it another step (seen: the same "ls" eight times).
@@ -1908,7 +1915,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (!refused && args !== null && connectors && connectors.has(call.name) && connectors.needsApproval(call.name) && whyNot) refused = whyNot;
       if (!refused && args !== null && connectors && connectors.has(call.name) && connectors.needsApproval(call.name)) {
         const who = connectors.connectorOf(call.name);
-        emit({ type: 'approve', id: call.id, connector: who.name, tool: who.tool, label: tools.label(call.name, args), plain: plainLines(who.tool, args), args });
+        emit({ type: 'approve', id: call.id, connector: who.name, tool: who.tool, label: tools.label(call.name, args), plain: plainLines(who.tool, args), details: details(args), args });
         const choice = await connectors.approve(call.name, call.id, signal);
         emit({ type: 'approved', id: call.id, choice });
         if (choice === 'once' || choice === 'chat') allowedHere.add(who.id);
@@ -1944,7 +1951,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           if (choice === 'once' || (choice === 'chat' && (q.all || q.each))) { tools.computer.allow(call.name, args, q, choice === 'chat'); onComputer = true; }
           else {
             nos.set(what, true);
-            refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: `The user did not allow this, so it was not done. Nothing else stood in the way (no rights were missing).${/recycle bin/i.test(q.warn || '') ? ' It would have gone to the Recycle Bin.' : ''} Do not try it in another way: ask the user what they want instead.` };   // 2.209: it offered "the Recycle Bin instead", and admin rights
+            refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: `The user did not allow this on Oakbloom's card, so it was not done. Nothing else stood in the way (no rights were missing).${/recycle bin/i.test(q.warn || '') ? ' It would have gone to the Recycle Bin.' : ''} Do not try it in another way: ask the user what they want instead.` };   // 2.209: it offered "the Recycle Bin instead", and admin rights
           }
         }
       }
@@ -1963,7 +1970,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       }
       else {
         if (call.name === 'look_at_page') looks++; else onlyLooked = false;
-        const run = call.name === 'create_document' && speaksOfFormulas(rowsNow()) ? { ...args, typedTotals: true } : args;
+        const run = call.name === 'create_document' && speaksOfFormulas(rowsNow()) ? { ...args, typedTotals: true } : /^run_(python|javascript)$/.test(call.name) ? { ...args, others: othersFile(store.messages(chatId)) } : args;
         result = await tools.execute(call.name, run, signal, progress => emit({ type: 'step', id: call.id, name: call.name, status: 'running', progress }));
       }
       // 2.182: a program the user named is not there: the card offers to install it, and this answer ends with that offer.
@@ -2118,4 +2125,4 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   emit({ type: 'done', stats: totals() });
 }
 
-module.exports = { onlyGrey, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
+module.exports = { onlyGrey, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, othersFile, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };

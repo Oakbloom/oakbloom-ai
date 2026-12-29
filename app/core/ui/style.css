@@ -710,7 +710,7 @@ body.setup-busy #pic-models button, body.setup-busy #pic-actions button { opacit
 ul.approve-list { padding: 0 0 0 16px; color: var(--ink); line-height: 1.5; }
 .approve-args { margin: 6px 0 0 24px; font-size: 12.5px; color: var(--quiet); }
 .approve-args summary { cursor: pointer; }
-.approve-args pre { max-height: 220px; overflow: auto; }
+.approve-args pre { max-height: 320px; overflow: auto; margin: 6px 0; padding: 8px 10px; background: var(--code); border-radius: 8px; font: 12.5px/1.45 "Cascadia Mono", Consolas, monospace; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .pc-what { margin: 8px 0 0 24px; padding: 8px 10px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code); border-radius: 8px; font: 12.5px/1.45 "Cascadia Mono", monospace; }
 .pc-file { font-family: monospace; }
 .pc-what .gone-line { color: var(--bad); } .pc-what .new-line { color: var(--accent); }

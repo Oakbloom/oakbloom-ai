@@ -11,6 +11,10 @@ const { spawn, execFile } = require('node:child_process');
 // 2.180.1: 3D pages (WebGL) in a hidden browser. Where it gets no graphics card, Chrome no longer draws with the processor
 // unless asked to, and every 3D page failed. The pages are the model's own, on this computer.
 const SOFT_3D = '--enable-unsafe-swiftshader';
+// 2.209: Edge signs a new profile in with the account Windows is signed in with (its policy ImplicitSignInEnabled is on when not set), and a
+// hidden browser that only looks at pages has no business with it. --disable-sync alone stops the syncing, not the sign-in. Other browsers do
+// not know these names. Of two --disable-features on one command line only the last counts: add to this one.
+const NO_SIGN_IN = '--disable-features=msImplicitSignin,msForceBrowserSignIn';
 
 function browserPath() {
   if (process.env.OAK_BROWSER) return process.env.OAK_BROWSER;
@@ -97,7 +101,7 @@ async function look({ file, url, press = false, keys = [], click = false, wait =
   fs.rmSync(profileDir, { recursive: true, force: true });
   fs.mkdirSync(profileDir, { recursive: true });
   const args = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check',
-    '--disable-extensions', '--disable-sync', '--disable-background-networking', '--mute-audio', SOFT_3D, '--hide-scrollbars', `--window-size=${width},${height}`,
+    '--disable-extensions', '--disable-sync', NO_SIGN_IN, '--disable-background-networking', '--mute-audio', SOFT_3D, '--hide-scrollbars', `--window-size=${width},${height}`,
     // "<-loopback>": this computer's own addresses go through the proxy too, not around it.
     ...(fence ? [`--proxy-server=http://127.0.0.1:${fence.port}`, '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-component-update'] : []), 'about:blank'];
   if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() === 0) args.unshift('--no-sandbox');   // test machines only
@@ -230,11 +234,23 @@ async function look({ file, url, press = false, keys = [], click = false, wait =
   } finally {
     if (signal) signal.removeEventListener('abort', onAbort);
     kill();
-    setTimeout(() => { try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch {} }, 1500);
+    setTimeout(() => fs.rm(profileDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 500 }, () => {}), 1500);     // Windows: a file may be held a little longer
   }
 }
+// 2.209: profiles of hidden browsers that were left behind (a file was still held, Oakbloom was closed at that moment). Until 2.208 Edge could have
+// put the user's Windows account in them. Only folders of Oakbloom's own names: the looks' in the temporary folder, and the ones in its data folder
+// from a tool that is gone since 2.51, each only when it is a browser's profile ("Local State").
+function sweepProfiles(dataDir, { tmp = os.tmpdir(), now = Date.now() } = {}) {
+  const ls = d => { try { return fs.readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(d, e.name)); } catch { return []; } };
+  const old = p => { try { return now - fs.statSync(p).mtimeMs > 15 * 60000; } catch { return false; } }, all = [
+    ...ls(tmp).filter(p => /^oakbloom-look-\d+-\d+$/.test(path.basename(p)) && old(p)),
+    ...(dataDir ? ls(path.join(dataDir, 'pages')).filter(p => fs.existsSync(path.join(p, 'Local State')) && old(p)) : [])];
+  let gone = 0; for (const p of all) try { fs.rmSync(p, { recursive: true, force: true, maxRetries: 2, retryDelay: 200 }); gone++; } catch { /* next time */ }
+  if (gone) console.log(`[look] ${gone} left browser profile${gone === 1 ? '' : 's'} removed`);
+  return gone;
+}
 
-module.exports = { look, browserPath, keyInfo, SOFT_3D, oneColour };
+module.exports = { sweepProfiles, look, browserPath, keyInfo, SOFT_3D, NO_SIGN_IN, oneColour };
 
 // ---------- the tool the model uses ----------
 const DEF = { type: 'function', function: { name: 'look_at_page',
@@ -264,7 +280,16 @@ async function lookTool(args, fullPath, signal, own = null) {
     let png = null; try { if (fs.statSync(fullPath).size < 8e6) png = fs.readFileSync(fullPath); } catch { return { ok: false, text: `Error: there is no file ${args.file}.`, summary: 'not found', sources: [] }; }
     if (png && png.length > 24 && png.readUInt32BE(0) === 0x89504e47) return { ok: true, text: `The picture ${args.file} follows (${png.readUInt32BE(16)}×${png.readUInt32BE(20)}).`, summary: 'looked at the picture', image: png, sources: [] };
   }
-  if (!(own && own.url) && !/\.(html?|svg)$/i.test(String(args.file || ''))) return { ok: false, text: 'Error: look_at_page opens .html and .svg files only.', summary: 'not a page or drawing' };
+  // The other kinds the browser opens by itself (seen: a page built around a .jpg only to look at it).
+  if (!(own && own.url) && fullPath && /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(String(args.file || ''))) {
+    if (!fs.existsSync(fullPath)) return { ok: false, text: `Error: there is no file ${args.file}.`, summary: 'not found', sources: [] };
+    let head = ''; try { const h = fs.openSync(fullPath, 'r'), b = Buffer.alloc(12); fs.readSync(h, b, 0, 12, 0); fs.closeSync(h); head = b.toString('latin1'); } catch { /* says below that it is none */ }
+    if (!/^(?:\x89PNG|\xff\xd8\xff|GIF8|BM|RIFF[^]{4}WEBP|[^]{4}ftypavi[fs])/.test(head)) return { ok: false, text: `Error: ${args.file} is not a picture, whatever its name says.`, summary: 'not a picture', sources: [] };
+    const dir = path.join(os.tmpdir(), `oakbloom-look-${process.pid}-${Date.now()}`);
+    try { const r = await look({ file: fullPath, wait: 0.3, profileDir: dir }, signal); return { ok: true, text: `The picture ${args.file} follows, fitted to the window.`, summary: 'looked at the picture', image: r.png, sources: [] }; }
+    catch (e) { return { ok: false, text: `Could not look at the picture: ${e.message}`, summary: 'could not look', sources: [] }; }
+  }
+  if (!(own && own.url) && !/\.(html?|svg)$/i.test(String(args.file || ''))) return { ok: false, text: 'Error: look_at_page opens .html, .svg and picture files only.', summary: 'not a page or drawing' };
   const profileDir = path.join(os.tmpdir(), `oakbloom-look-${process.pid}-${Date.now()}`);
   let r;
   try { r = await look({ file: fullPath, ...(own || {}), keys: args.keys, click: args.click, wait: args.wait_seconds, press: !(own && own.url) && !clickSteps(args.click).length && !(args.keys || []).length, profileDir }, signal); }

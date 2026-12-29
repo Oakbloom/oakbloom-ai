@@ -340,7 +340,7 @@ function makeTurn() {
     else q.append(lineIcon(ev.web ? 'globe' : 'puzzle'), el('span', null, ev.web ? (ev.once ? 'Allow this click? It may pay, order, sign in or delete.' : `Let the model click and write on ${ev.connector}?`) : `Allow ${ev.connector} to do this?`));
     const plain = ev.plain || [], what = plain.length > 1 ? el('ul', 'approve-what approve-list') : el('div', 'approve-what', plain[0] || ev.label || ev.tool);   // 2.202: what it does, in plain words
     if (plain.length > 1) what.append(...plain.map(t => el('li', null, t)));
-    const args = Object.keys(ev.args || {}).length ? JSON.stringify(ev.args, null, 1) : '';
+    const args = ev.details || (Object.keys(ev.args || {}).length ? JSON.stringify(ev.args, null, 1) : '');
     if (ev.computer) {   // 2.174: the whole command, or the lines that change, and what it can break
       card.classList.add('pc-ask'); card.append(q);
       if (ev.why) card.append(el('div', 'approve-what pc-why', `Why: ${ev.why}`));
@@ -351,7 +351,7 @@ function makeTurn() {
       if (ev.note) card.append(el('div', 'approve-what pc-note', ev.note));
       for (const w of ev.warn || []) card.append(el('div', 'pc-warn', w));
     } else card.append(q, what);
-    if (args) { const d = el('details', 'approve-args'); d.append(el('summary', null, 'Details'), el('pre', 'out', args.length > 4000 ? args.slice(0, 4000) + '\n…' : args)); card.append(d); }
+    if (args) { const d = el('details', 'approve-args'); d.append(el('summary', null, 'Details'), el('pre', 'out', args)); card.append(d); }
     const row = el('div', 'actions-row approve-actions');
     const pick = (choice, b, busy) => async () => {
       for (const x of row.querySelectorAll('button')) x.disabled = true;

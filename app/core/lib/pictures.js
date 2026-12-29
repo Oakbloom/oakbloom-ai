@@ -526,7 +526,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
           try {
             const r = await film({ prompt: Number(a.seconds) > 5 && scenes ? scenes : prompt, shape: a.shape, sharp: a.sharp === true, seconds: a.seconds }, signal, onProgress);
             return { ok: true, video: r.file, summary: `${r.width} × ${r.height}, ${Math.round(r.seconds / 6) / 10} min`, sources: [],
-              text: `Done: the video (${r.width} x ${r.height}, ${r.length} seconds, with${r.sound ? '' : 'out'} sound) is now shown to the user in the chat. You cannot see it yourself, so do not say what it shows or that it came out right. Answer in one or two short sentences, without a link.` };
+              text: `Done: the video (${r.width} x ${r.height}, ${r.length} seconds, with${r.sound ? '' : 'out'} sound) is now shown to the user in the chat. You cannot see it yourself. Scenes often come out differently than they were asked for. Answer in one or two short sentences, without a link: that it is ready, how long it is, and that the user should watch it through and say what to change.` };
           } catch (err) {
             if (signal && signal.aborted) return { ok: false, text: 'The user stopped the video.', summary: 'stopped', sources: [] };
             log(`[pictures] make_video: ${err.message}`);
@@ -562,6 +562,8 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
           return { ok: true, picture: r.png, summary: `${r.width} × ${r.height}, ${Math.round(r.seconds)} s`, sources: [],
             text: `Done: the ${name === 'make_picture' ? 'picture' : 'changed picture'} (${r.width} x ${r.height}, by ${r.model}) is now shown to the user in the chat. ` +
               'You cannot see it yourself, so do not claim that it came out right. Answer in one or two short sentences, without a link or an image tag.' +
+              // 2.209: "Grattis Elsa 6 är!", and the answer said that the text was right.
+              (/["\u201c\u201d«][^"\u201c\u201d»]{2,80}["\u201c\u201d»]/.test(String((name === 'make_picture' ? a.prompt : a.instruction) || '')) ? ' Letters in pictures can come out wrong: ask the user to read the text in it.' : '') +
               // 2.135: asked to change a picture without the model for it, the chat model drew a new one and said nothing about it.
               (name === 'make_picture' && !e && chatPictures().length ? ` This is a new picture; the earlier one was not changed. If the user asked for a change, tell them that, and that ${MODELS.klein.name} can change a picture once it is downloaded in Setup → Pictures, video & music.` : '') +
               (r.small ? ' It was made on the processor, so it is smaller than usual.' : '') };

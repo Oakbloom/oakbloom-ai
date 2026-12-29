@@ -55,7 +55,7 @@ def main():
     t = Term("programs"); t.wait("No programs yet"); assert t.end() == 0
     t = Term("programs", "add", "Nope", "/no/such/program"); t.wait("was not added"); assert t.end() == 1
     t = Term("programs", "add", "Fakecad", *fake); t.wait("Fakecad is added, with 4 tools"); assert t.end() == 0
-    t = Term(steps(["fakecad__execute", {"command": "solid.box", "params": {"size": 7}}]) + "\nuse Fakecad"); s = t.wait(r"\[y/n\] "); assert "Allow Fakecad to do this?" in s and "solid.box" in s and '"size": 7' in s, s
+    t = Term(steps(["fakecad__execute", {"command": "solid.box", "params": {"size": 7}}]) + "\nuse Fakecad"); s = t.wait(r"\[y/n\] "); assert "Allow Fakecad to do this?" in s and "solid.box" in s and 'size: 7' in s, s
     t.send("y"); t.wait("PC-OK"); assert "Created solid.box" in last()["results"][0], last()["results"]; t.ask("/exit"); t.end()
     t = Term("programs"); t.wait("Fakecad"); assert t.end() == 0
     t = Term("programs", "remove", "fakecad"); t.wait("is removed"); assert t.end() == 0

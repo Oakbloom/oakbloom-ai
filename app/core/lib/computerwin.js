@@ -138,7 +138,8 @@ const RISKS = [
 ];
 // 2.209: a program of its own against Windows' sound interface (seen: wrong definitions, "Active output devices: 0" on a computer with sound, and
 // the user was told that it had nowhere to play). Once per chat it is shown the plain way first.
-const ownSound = cmd => /\badd-type\b/i.test(cmd) && /IMMDevice|IAudioEndpointVolume|MMDeviceEnumerator|waveOutGet/i.test(cmd);
+// By its names, by the numbers of its classes (seen: no name at all, only CoCreateInstance and the number), or by the reason the model gives.
+const ownSound = (cmd, why = '') => /\badd-type\b/i.test(cmd) && (/IMMDevice|IAudio\w+|MMDeviceEnumerator|mmdeviceapi|waveOut\w+|winmm|BCDE0395-E52F|A95664D2-9614|5CDF2C82-841E/i.test(cmd) || /\bcore ?audio\b/i.test(why));
 const warningsFor = cmd => RISKS.filter(([re]) => re.test(cmd)).map(r => r[1]);
 // Never right: a whole drive, Windows, the programs or a whole home folder; the roots of the registry; the system's disk formatted.
 function hopeless(cmd, home = os.homedir()) {

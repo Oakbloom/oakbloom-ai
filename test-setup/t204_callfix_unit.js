@@ -141,6 +141,8 @@ for (const t of ['Month,Amount\nJan,1250.00\nMar,310.50\n', 'Month;Amount\nJan;1
 // 2.209: a promise to remind, and a reminder saved as a fact
 { const { leftUndone: left, notAFact } = require(path.join(LIB, 'callfix')), q = 'Remind me tomorrow at 9 to call the dentist.', rows = (c, p) => [{ role: 'user', content: c }, { role: 'tool', content: 'ok', data: { name: 'write_file', ok: true, args: { path: p } } }];
   for (const t of ["I've put it in a note. If you write to me tomorrow morning, I'll remind you right away.", 'Your reminder for tomorrow has been saved.', 'Skriv till mig imorgon så kommer jag att påminna dig: jag påminner dig då.']) { assert(/ends in \.ics/.test(left(t, rows(q, 'reminders.md'))), t); assert.equal(left(t, rows(q, 'dentist.ics')), '', t); }
+  for (const t of ["I'm sorry — I can't actually do that. Oakbloom AI doesn't have a scheduler or alarm feature, so I can't ping you tomorrow at 9.", 'Tyvärr, det kan jag inte göra här.']) { assert(/ends in \.ics/.test(left(t, [{ role: 'user', content: q }])), t); assert.equal(left(t, rows(q, 'dentist.ics')), ''); }
+  assert.equal(left('At 9 in the morning or in the evening?', [{ role: 'user', content: q }]), ''); assert.equal(left("I can't recall.", [{ role: 'user', content: 'Remind me what a triangle is.' }]), '');
   assert.equal(left("I'll remind you of the rule: a triangle has three sides.", rows('Remind me what a triangle is.', 'x.md')), '');
   assert(notAFact(q) && notAFact('Påminn mig på fredag att ringa Eva') && !notAFact('Remember that I am a welder.') && !notAFact('Remind me at 9, and remember that my dentist is Eva.') && !notAFact('Remind me what a triangle is.')); }
 // 2.209: a reminder: the calendar file is offered, once

@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
-const { browserPath, SOFT_3D } = require('./preview');
+const { browserPath, SOFT_3D, NO_SIGN_IN } = require('./preview');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const WIDTH = 1300, HEIGHT = 950;
@@ -31,7 +31,7 @@ function make({ dataDir, log = () => {} }) {
     const portFile = path.join(profileDir, 'DevToolsActivePort');
     try { fs.rmSync(portFile, { force: true }); } catch {}
     const args = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check',
-      '--disable-extensions', '--disable-sync', '--mute-audio', SOFT_3D, `--window-size=${WIDTH},${HEIGHT}`,
+      '--disable-extensions', '--disable-sync', NO_SIGN_IN, '--mute-audio', SOFT_3D, `--window-size=${WIDTH},${HEIGHT}`,
       // A page that works in the background must not be slowed down or put to sleep.
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank'];
     if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() === 0) args.unshift('--no-sandbox');   // test machines only

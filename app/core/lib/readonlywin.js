@@ -15,7 +15,9 @@ function folderOf(name, e) {
 const VAR = /^\$(?:\{(home|env:\w+)\}|(env:\w+|home)(?![\w:?]))/i;
 const LIT = "(?:'[^'\u2018-\u201b\\r\\n]*'|\"[^\"$`\u201c-\u201e\\r\\n]*\"|\\d+(?:\\.\\d+)?(?:[KMGT]B)?|\\$true|\\$false|\\$null|\\(Get-Date\\)(?:\\.Add(?:Days|Hours|Minutes)\\(-?\\d+\\))?)";
 const PROP = '\\$_(?:\\.\\w+)+(?![\\w(\\[])', TEST = `(?:-not\\s+)?(?:${PROP}(?:\\s+-[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch)\\s+${LIT})?)`;
-const FILTER = new RegExp(`^\\{\\s*${TEST}(?:\\s+-(?:and|or)\\s+${TEST})*\\s*\\}`, 'i');           // { $_.Status -eq 'Error' -and ... }
+// 2.209: ( ) around such comparisons and nothing else: whatever else a bracket holds in PowerShell can be a command that runs.
+const TESTS = `${TEST}(?:\\s+-(?:and|or)\\s+${TEST})*`, PART = `(?:${TEST}|(?:-not\\s+)?\\(\\s*${TESTS}\\s*\\))`;
+const FILTER = new RegExp(`^\\{\\s*${PART}(?:\\s+-(?:and|or)\\s+${PART})*\\s*\\}`, 'i');           // { $_.Status -eq 'Error' -and ... }
 const TABLE = new RegExp(`^@\\{\\s*\\w+\\s*=\\s*${LIT}(?:\\s*,\\s*${LIT})*(?:\\s*[;\\n]\\s*\\w+\\s*=\\s*${LIT}(?:\\s*,\\s*${LIT})*)*\\s*;?\\s*\\}`, 'i');   // @{LogName='System'; Level=2}
 
 // Splits a command line into commands of plain words. null: something in it that this file does not follow.

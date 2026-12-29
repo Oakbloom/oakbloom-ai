@@ -34,6 +34,8 @@ os.chdir('/workspace'); sys.path.insert(0, '/workspace')
 os.environ['HOME'] = '/workspace'; os.environ['MPLBACKEND'] = 'Agg'
 `);
 let program = code != null ? code : fs.readFileSync(`${ws}/${file}`, 'utf8');
+// 2.209: OpenCV is built in under one of its four names; micropip has nothing for the others, and the user was offered the Full workspace.
+if (/\bmicropip\b/.test(program)) program = program.replace(/(['"])opencv-(?:contrib-)?python(?:-headless)?(?:[=<>~!][^'"\n]*)?\1/gi, '$1opencv-python$1');
 // Models often write the Parts folder's Windows path; inside Python it is /parts.
 if (parts) {
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

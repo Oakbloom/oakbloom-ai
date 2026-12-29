@@ -4,7 +4,7 @@
 // write the workspace folder (and read Pyodide's own files), and cannot start programs or load native code.
 'use strict';
 const fs = require('node:fs');
-const path = require('node:path');
+const path = require('node:path'), os = require('node:os');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { spawn, execFile } = require('node:child_process');
@@ -289,7 +289,35 @@ function madeFiles(before) {
   return newfiles.pick(out);
 }
 
-async function runPython({ file, code, timeout_seconds } = {}, signal) {
+// 2.209: a program that saves under a name another chat has used (seen: its loan-amortization.xlsx written over without a word). A copy is
+// kept while the program runs; what it wrote then gets the next free name, and the other chat's file is put back as it was.
+// others(rel): is it a file this chat has nothing to do with. Files that the program names always, others up to 64 MB together.
+const OWN_COPY = 1024 ** 3, REST = 64 * 1024 ** 2;
+function keepOthers(before, others, program) {
+  if (typeof others !== 'function') return null;
+  const named = f => program.includes(path.basename(f)), kept = new Map(); let dir = null, room = REST;
+  for (const rel of [...before.keys()].filter(others).sort((a, b) => named(b) - named(a))) try {
+    const full = path.join(folder(), rel), size = fs.statSync(full).size; if (named(rel) ? size > OWN_COPY : size > room) continue; if (!named(rel)) room -= size;
+    dir = dir || fs.mkdtempSync(path.join(os.tmpdir(), 'oakbloom-kept-')); const copy = path.join(dir, String(kept.size)); fs.copyFileSync(full, copy, fs.constants.COPYFILE_FICLONE); kept.set(rel, copy);
+  } catch (e) { console.log(`[workspace] no copy of a file: ${e.message}`); }
+  return dir && { dir, kept };
+}
+function putBack(k, before, others) {
+  if (!k) return ''; const said = [];
+  try {
+    for (const [rel, copy] of k.kept) {
+      const full = path.join(folder(), rel); let now; try { now = fs.statSync(full); } catch { continue; }      // taken away: that was no slip of a name
+      if (now.mtimeMs === before.get(rel) || (now.size === fs.statSync(copy).size && fs.readFileSync(full).equals(fs.readFileSync(copy)))) continue;
+      const x = path.parse(rel); let to = null; for (let n = 2; n < 100 && !to; n++) { const t = path.join(x.dir, `${x.name}-${n}${x.ext}`).replace(/\\/g, '/'); if (!fs.existsSync(path.join(folder(), t)) || !others(t)) to = t; }
+      if (!to) continue;
+      try { fs.renameSync(full, path.join(folder(), to)); fs.copyFileSync(copy, full); before.set(rel, fs.statSync(full).mtimeMs); said.push(`${rel} is a file from another chat and was left as it was; what this program saved is in ${to}`); }
+      catch (e) { console.log(`[workspace] ${rel} not put back: ${e.message}`); }
+    }
+  } finally { fs.rmSync(k.dir, { recursive: true, force: true }); }
+  return said.length ? `\nNote: ${said.join('. ')}. Use the new name from here on, and tell the user that name.` : '';
+}
+
+async function runPython({ file, code, timeout_seconds, others } = {}, signal) {
   if (!pythonInstalled()) return { ok: false, text: 'Python is not set up yet. Ask the user to open Setup and set up the coding workspace.', summary: 'not set up' };
   const t = Math.min(MAX_TIMEOUT, Math.max(1, parseInt(timeout_seconds, 10) || DEFAULT_TIMEOUT));
   let target = '-', input = null;
@@ -308,22 +336,25 @@ async function runPython({ file, code, timeout_seconds } = {}, signal) {
     let late; await Promise.race([fetchOffice().catch(e => console.log(`[workspace] Office packages: ${e.message}`)), new Promise(ok => { late = setTimeout(ok, 60000); if (signal) signal.addEventListener('abort', ok, { once: true }); })]); clearTimeout(late);
   }
   const started = Date.now();
-  const before = snapshot();
+  const before = snapshot(), kept = keepOthers(before, others, program);
   // 2.43: the Parts folder is mounted read-only at /parts (Node lets the runner read it, never write it).
   const parts = state.parts && fs.existsSync(state.parts) ? [`--allow-fs-read=${state.parts}`] : [];
   const r = await runNode([...sandbox(pyDir(), RUNNER), ...parts, `--allow-fs-write=${cacheDir()}`, `--allow-fs-read=${cacheDir()}`, RUNNER, pyDir(), folder(), cacheDir(), target, ...(parts.length ? [state.parts] : [])],
     { input, timeout: (t + 15) * 1000, signal });     // + time for Python to start and load packages
-  return { ...result(r, started, t, parts.length > 0, program), files: madeFiles(before) };
+  const back = putBack(kept, before, others), done = result(r, started, t, parts.length > 0, program);
+  return { ...done, text: done.text + back, files: madeFiles(before) };
 }
 
-async function runJavascript({ file, timeout_seconds } = {}, signal) {
+async function runJavascript({ file, timeout_seconds, others } = {}, signal) {
   const t = Math.min(MAX_TIMEOUT, Math.max(1, parseInt(timeout_seconds, 10) || DEFAULT_TIMEOUT));
   let full; try { full = wsPath(file); } catch (e) { return { ok: false, text: `Error: ${e.message}`, summary: e.message }; }
   if (!fs.existsSync(full)) return { ok: false, text: `Error: ${file} does not exist. Write it with write_file first.`, summary: 'no such file' };
   const started = Date.now();
-  const before = snapshot();
+  let program = ''; try { program = fs.readFileSync(full, 'utf8'); } catch { /* it says so itself */ }
+  const before = snapshot(), kept = keepOthers(before, others, program);
   const r = await runNode([...sandbox(PRELOAD), '--import', require('node:url').pathToFileURL(PRELOAD).href, full], { timeout: t * 1000, signal });
-  return { ...result(r, started, t), files: madeFiles(before) };
+  const back = putBack(kept, before, others), done = result(r, started, t);
+  return { ...done, text: done.text + back, files: madeFiles(before) };
 }
 
 function writeFile({ path: p, content }) {
@@ -364,7 +395,7 @@ function readFile({ path: p }) {
       (near.length ? ` Files with that name in the Parts folder: ${near.map(n => '/parts/' + n).join(', ')}` : ''), summary: 'not found' };
   }
   const buf = fs.readFileSync(full).subarray(0, 400000), { text, encoding } = textfile.decode(buf);
-  if (buf.includes(0) && !encoding.startsWith('utf16')) return { ok: false, text: `${p} is not a text file.${/\.png$/i.test(p) ? ' look_at_page shows it.' : ''}`, summary: 'not a text file' };
+  if (buf.includes(0) && !encoding.startsWith('utf16')) return { ok: false, text: `${p} is not a text file.${/\.(png|jpe?g|webp|gif)$/i.test(p) ? ' look_at_page shows it.' : ''}`, summary: 'not a text file' };
   return { ok: true, text: clip(text), summary: `${text.split('\n').length} lines`, sources: [] };
 }
 function editFile({ path: p, old_text, new_text }) {

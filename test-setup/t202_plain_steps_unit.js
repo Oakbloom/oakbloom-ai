@@ -34,4 +34,8 @@ a.deepStrictEqual(plainLines('call_command', { id: 'timeline.delete', params: { 
 a.deepStrictEqual(plainLines('screenshot', { source: 'model', width: 480 }), ['Take a picture of the part']); a.deepStrictEqual(plainLines('screenshot', { path: 'C:\\x\\p.png' }), ['Take a picture of the part and save it as p.png']);
 { const code = 'import bpy\n' + 'bpy.ops.mesh.primitive_cube_add(size=2)\n'.repeat(4) + 'bpy.context.scene.render.filepath = r"C:\\Users\\jo\\Pictures\\cat.png"\nopen("/home/jo/x.txt")', l = plainLines('execute_blender_code', { code });
   a.deepStrictEqual(l.slice(1), ['names the file or folder: C:\\Users\\jo\\Pictures\\cat.png', 'names the file or folder: /home/jo/x.txt']); a.strictEqual(plainLines('x', { code: 'print("/a/b")' }).length, 1); }
+{ const { details } = require('../app/core/lib/plainsteps');   // 2.209: the code itself, line by line, nothing hidden
+  a.strictEqual(details({ code: 'import bpy\nx = r"C:\\a"', why: 'look', n: 2 }), 'code:\n  import bpy\n  x = r"C:\\a"\nwhy: look\nn: 2');
+  a.strictEqual(details({ commands: [{ type: 'add', params: { script: 'a\r\nb' } }] }), 'commands:\n  1.\n    type: add\n    params:\n      script:\n        a\n        b');
+  a.strictEqual(details({ t: 'a\u202eb\rc\u200b', e: '', l: [] }), 't: a\\u202eb\\u000dc\\u200b\ne: \nl: []'); a.strictEqual(details({}), ''); a(/\[\d[\d,]* more characters are not shown here\]$/.test(details({ c: 'x'.repeat(70000) }))); }
 console.log('steps in plain words: all passed');
