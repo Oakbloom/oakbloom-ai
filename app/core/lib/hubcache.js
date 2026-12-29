@@ -2,8 +2,9 @@
 // models--<maker>--<name>/snapshots/<version>, and refs/main names the version it uses.
 //
 // Until 2.204 the engine asked Hugging Face at every model load whether there was a new version, and fetched it at once: the
-// first question after a maker's re-upload downloaded 33 GB with nothing said (seen 2026-12-29 with Unsloth's Qwen 4, engines
-// b12970 and b13499, Windows and Linux). Now models.ini says offline = 1 for all models (engine.start), so loading only uses
+// first question after that downloaded 33 GB with nothing said (seen 2026-12-29, engines b12970 and b13499). On Linux only files
+// that changed are fetched (versions share them through links). On Windows a version holds the files themselves, so there a mere
+// edit of the model's text page was enough: Unsloth's Qwen 4 IQ4_XS had not changed since 7 December. Now models.ini says offline = 1 for all models (engine.start), so loading only uses
 // what is there; a download the user asks for in Setup still works with it. As --offline or LLAMA_ARG_OFFLINE it would not.
 //
 // refs/main moves to the new version BEFORE its files are there. A download that was stopped half way therefore hides the
