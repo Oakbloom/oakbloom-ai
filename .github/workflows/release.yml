@@ -69,7 +69,7 @@ jobs:
           {
             echo "${subject:-Oakbloom $VER}"
             echo
-            echo "**Already using Oakbloom?** It updates itself: open Setup → Engine, download it there and choose Update and restart."
+            echo "**Already using Oakbloom?** It updates itself: open Setup → About & updates, download it there and choose Update and restart."
             echo
             echo "**New install:** run OakbloomSetup-$VER.exe (attached below once it is built, a few minutes after this release appears), or follow the README."
           } > notes.md

@@ -329,6 +329,7 @@ function makeTools({ web = true, wsAsleep = false, workspace = null, memory = nu
   const wake = () => { if (asleep) { asleep = false; version++; } };
   const keep = defs => (lean ? defs.filter(d => !LEAN_DROP.has(d.function.name)) : defs);
   return {
+    round: () => { if (pictures && pictures.round) pictures.round(); },     // a new round of the model's steps begins
     definitions: () => keep([...(web ? DEFS : []), ...(withDocs ? docs.DEFS : []), ...(withPics ? docs.PIC_DEFS : []), ...(workspace && !asleep ? workspace.definitions() : []), ...(asleep ? [USE_WORKSPACE] : []), ...(folder && folder.writeBytes && folder.documents !== false ? [office.DEF] : []), ...(memory ? memory.DEFS : []), ...(past ? past.DEFS : []), ...(folders ? folders.DEFS : []), ...(pictures ? pictures.definitions() : []), ...(connectors ? connectors.DEFS : []), ...(parts ? parts.DEFS : []), ...(suggest ? suggest.DEFS : []), ...(browser ? browser.DEFS : [])]),
     // Saved facts about the user, read once per answer for the system prompt (null when memory is off).
     memories: () => (memory ? memory.promptLines() : null),

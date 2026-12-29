@@ -821,7 +821,13 @@ def call_tool(name, a):
         return {'done': len(out), 'results': out} if S.clean else {'done': len(out), **made([str(r['command']) for r in out]), **({'notes': notes} if notes else {})}   # the built part's sizes can be read in a batch too
     if name == 'find_commands':
         q = str(a.get('query') or '').lower()
-        return {k: v for k, v in COMMANDS.items() if q in k.lower() or not q}
+        found = {k: v for k, v in COMMANDS.items() if q in k.lower() or not q}
+        # 2.209: what was added to the built part can be taken away again. (Seen: "take the new hole away again", a search for "remove"
+        # answered {}, and the model began to plug the hole.)
+        steps = [x[0] for x in S.added()['steps'] if x[0] in ADDED_SOLID] if S.clean and 'addsteps' not in os.environ.get('OAK_OFF', '') else []
+        if steps and (not q or any(w in q or q in w for w in ('added.remove', 'remove', 'delete', 'undo', 'take away', 'hole', 'solid'))):
+            found = {'added.remove': '{step} takes an added hole, cut or shape away again; added so far: ' + ', '.join(f'{i + 1} {n}' for i, n in enumerate(steps)), **found}
+        return found or {'none': f'no command has "{q}" in its name', 'commands': list(COMMANDS)}
     if name == 'inspect_design':
         if S.clean:                                          # the part Oakbloom built from the scan is what is open: its file and sizes
             stem = os.path.splitext(S.clean)[0]

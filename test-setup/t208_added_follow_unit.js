@@ -54,6 +54,7 @@ def seen(s):                                               # the hole's wall, th
 out['s1'] = seen(vol())
 steps = lambda: [l for l in open('part.py', encoding='utf-8').read().split('\\n') if l.startswith("    ['")]
 out['kept'] = steps()
+out['find'] = [call('find_commands', {'query': q}) for q in ('remove', 'delete', 'loft', 'xyz')]
 out['longer'] = cmd('parameters.change', {'changes': {'size_x': '72 mm'}})
 out['s2'] = seen(vol())
 out['wider'] = cmd('parameters.change', {'changes': {'size_y': '44 mm'}})
@@ -78,6 +79,8 @@ ok(!r.hole.ERR && !r.boss.ERR && !r.slot.ERR, 'a hole, a boss and a slot are add
 const a = r.s1, b = r.s2, c = r.s3;
 ok(/added\.remove \{"step": 1\} takes it away again/.test(r.hole.added), 'the answer names the command that takes the step away again (the model plugged a hole instead of removing it): ' + r.hole.added);
 ok(a.hole_x && a.boss && a.slot_y !== null && a.valid && a.solids === 1, 'all three are on the part: ' + JSON.stringify(a));
+ok(r.find[0]['added.remove'] && /1 hole/.test(r.find[0]['added.remove']) && r.find[1]['added.remove'], '"remove" finds how an added hole is taken away: ' + JSON.stringify(r.find));
+ok(!r.find[2]['added.remove'] && r.find[2]['solid.loft'] && r.find[3].none && r.find[3].commands.length > 5, 'other searches as before, and one that finds nothing names the commands');
 ok(r.kept.filter(l => /\{'on': \[\d+, \d+, /.test(l)).length === 3, 'each is kept with the wall it sits on: ' + JSON.stringify(r.kept));
 ok(!r.longer.ERR && Math.abs((b.box[1] - b.box[0]) - 72) < 0.05 && b.valid && b.solids === 1, 'the part is made 10 mm longer: ' + JSON.stringify(r.longer).slice(0, 300));
 { const moved = b.box[1] - a.box[1];

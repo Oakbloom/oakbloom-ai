@@ -1767,6 +1767,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     const tried = [];                                       // 2.194: this round's steps, for head
     let onlySetup = true, onlyLooked = !!tools.computer;   // 2.188, 2.190
     const done = [];   // 2.58: this round's results, for prog
+    if (tools.round) tools.round();
     for (let call of calls) {
       let args = {};
       try { args = call.arguments ? JSON.parse(call.arguments) : {}; } catch { args = null; }

@@ -508,11 +508,14 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
   function tools({ chatPictures = () => [], video = true } = {}) {
     const m = maker(), e = editor(), v = video ? filmer() : null;
     if (!m && !v) return null;
+    let then = null;                                       // the chat's pictures as they were when the model wrote this round of steps
     return {
+      round: () => { then = null; },
       definitions: () => [...(m ? [DEF_MAKE] : []), ...(e ? [DEF_EDIT] : []), ...(v ? [videoDef(MODELS[v])] : [])],
       has: name => (name === 'make_picture' && !!m) || (name === 'edit_picture' && !!e) || (name === 'make_video' && !!v),
       label: (name, a) => (name === 'make_video' ? `Making a video: ${String((a && a.prompt) || '').slice(0, 80)}` : name === 'make_picture' ? `Making a picture: ${String((a && a.prompt) || '').slice(0, 80)}` : `Changing a picture: ${String((a && a.instruction) || '').slice(0, 80)}`),
       async execute(name, a, signal, onProgress) {
+        if (name === 'make_picture') then = null;             // a number after a new picture counts that one too
         const bad = (text, summary) => ({ ok: false, text: `Error: ${text}`, summary, sources: [] });
         let ref = null;
         if (name === 'make_video') {
@@ -540,7 +543,10 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
           } else {
             const prompt = String((a && a.instruction) || '').trim().slice(0, 3000);
             if (!prompt) return bad('the instruction was empty.', 'empty instruction');
-            const list = chatPictures(), n = Math.max(1, parseInt(a.picture, 10) || 1);
+            // 2.209: "three versions of it", asked for in one go: each says picture 1, and after the first one that was the first version
+            // (seen: the autumn picture had the winter's snow and the night's stars). A number means what it meant when it was written.
+            const now = chatPictures(); if (!then || !then.length) then = now;
+            const list = a.picture ? then : now, n = Math.max(1, parseInt(a.picture, 10) || 1);
             if (!list.length) return bad('there is no picture in this chat yet. Ask the user to attach one, or make one with make_picture.', 'no picture in the chat');
             const src = list[n - 1];
             if (!src) return bad(`there ${list.length === 1 ? 'is only 1 picture' : `are only ${list.length} pictures`} in this chat.`, 'no such picture');

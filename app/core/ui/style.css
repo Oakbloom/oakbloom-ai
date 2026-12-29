@@ -583,7 +583,8 @@ header .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; 
   aside, #ask, .hint, #gone, .talk-bar, .actions, .act, .menu-btn, header button, .setup, .welcome, .msg .bar, .msg .speed, .code-bar .copy, .code-bar .fold { display: none !important; }
   html, body, #main, #log { height: auto !important; overflow: visible !important; background: #fff !important; color: #111; }
   body { display: block !important; }
-  #main { display: block !important; margin: 0 !important; }
+  #main { display: block !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+  #main > header { border: 0 !important; box-shadow: none !important; }
   /* 2.206: WebKit (the window on Linux) can't split a flex box over pages: lines were cut at the page's foot and an empty page came last. */
   #log { display: block !important; padding-bottom: 0; }
   #log > .msg { margin-bottom: 18px; }

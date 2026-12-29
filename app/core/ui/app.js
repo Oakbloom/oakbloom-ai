@@ -530,6 +530,8 @@ function ownPlayer(a) {
   at.addEventListener('input', () => { held = true; show(); });
   at.addEventListener('change', () => { if (Number.isFinite(a.duration)) a.currentTime = at.value / 1000 * a.duration; held = false; show(); });
   for (const e of ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended', 'seeked']) a.addEventListener(e, show);
+  // The length of an MP3 is known a little later, and WebKitGTK does not always say so.
+  let looks = 0; const ask = setInterval(() => { if (Number.isFinite(a.duration) || ++looks > 40) { clearInterval(ask); show(); } }, 250);
   show(); box.append(play, at, time, a); return box;
 }
 function previewCard(spec, title, opts = {}) {
@@ -2895,7 +2897,7 @@ addEventListener('beforeprint', () => { applyTheme('light'); paperName(true); })
 addEventListener('afterprint', () => { applyTheme(theme); paperName(false); });
 // 2.208: the PDF is named after the page's title, and every chat became "Oakbloom AI.pdf".
 const APP_TITLE = document.title;
-function paperName(on) { document.title = (on && state.current && state.current.title) || APP_TITLE; }
+function paperName(on) { document.title = (on && state.current && String(state.current.title || '').replace(/\s*…$/, '')) || APP_TITLE; }   // "….pdf" became "..pdf"
 
 // The theme button cycles System → Light → Dark.
 function showThemeButton() {
