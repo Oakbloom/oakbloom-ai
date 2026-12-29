@@ -199,6 +199,7 @@ jobs:
           node test-setup/t203_slow_read_unit.js
           node test-setup/t203_first_unit.js
           node test-setup/t204_wayback_unit.js
+          node test-setup/t206_offline_unit.js
           node test-setup/t204_docpics_unit.js
           node test-setup/t204_callfix_unit.js
           node test-setup/t204_cad_stop_unit.js

@@ -548,7 +548,7 @@ function modelFile(id) {
   const m = /^([\w.\-]+)\/([\w.\-]+)(?::([\w.\-]+))?$/.exec(id);
   if (!m) return null;
   try {
-    const dir = path.join(engine.HF_CACHE, `models--${m[1]}--${m[2]}`, 'snapshots');
+    const repo = path.join(engine.HF_CACHE, `models--${m[1]}--${m[2]}`), dir = require('./lib/hubcache').current(repo) || path.join(repo, 'snapshots');   // 2.204: the version in use
     const q = m[3] ? new RegExp(`(^|[-_./])${m[3].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9_])`, 'i') : null;
     const files = fs.readdirSync(dir, { recursive: true }).map(String)
       .filter(f => /\.gguf$/i.test(f) && !/mmproj/i.test(f) && !setup.isSidecar(f) && (!q || q.test(f)) && !/-0000[2-9]-of-|-000[1-9]\d-of-/i.test(f))
@@ -1266,6 +1266,8 @@ const upgrade = require('./lib/upgrade').make({ setup, dataDir: DATA, log: t => 
 // The models on this computer, also when the engine is not running: every id Oakbloom knows of that has files.
 const modelsOnDisk = () => [...new Set([...Object.keys(setup.iniSections(setup.readIni())), ...setup.MODELS.flatMap(m => [m.id, m.uncensored.id]), ...setup.ALTS.flatMap(a => [a.id, ...(a.uncensored ? [a.uncensored.id] : [])]), ...installed.load().models, readSettings().model])].filter(id => id && id !== '*' && modelBytes(id) > 0);
 const llamaUp = async () => (await llamaModels()).ok;
+// 2.204: a download that was stopped must not hide the version that is already whole (lib/hubcache.js).
+const downloadModel = (...a) => setup.downloadModel(LLAMA, ...a).catch(e => { engine.tidyModels(); throw e; });
 // Settings for all models that depend on what this engine knows (2.28): written into [*] before the engine
 // starts, never over a value the user set. Also takes out the old Qwen4-only memory rule once, so the engine
 // sizes that model itself like any other (only when the engine can do that: it knows --fit-ctx).
@@ -1550,7 +1552,7 @@ async function setupRoute(req, res, p, M) {
           send({ type: 'status', text: 'Downloading the model…' });
           let last = 0;
           installed.recordModel(id);                      // downloaded by Oakbloom (a model already there is never downloaded)
-          await setup.downloadModel(LLAMA, id, signal, pr => {
+          await downloadModel(id, signal, pr => {
             if (Date.now() - last < 500) return; last = Date.now();
             send({ type: 'progress', done: pr.done, total: pr.total, text: 'Downloading the model…' });
           }, undefined, tier.sidecars);
@@ -1996,7 +1998,7 @@ async function api(req, res, url) {
         send({ type: 'status', text: 'Downloading the natural voice…' });
         let last = 0;
         installed.recordModel(engine.VOICE_MODEL);
-        await setup.downloadModel(LLAMA, engine.VOICE_MODEL, signal, pr => {
+        await downloadModel(engine.VOICE_MODEL, signal, pr => {
           if (Date.now() - last < 500) return; last = Date.now();
           send({ type: 'progress', done: pr.done, total: pr.total, text: 'Downloading the natural voice…' });
         });
