@@ -43,12 +43,14 @@ function look(dirs, home = os.homedir(), links = 1) {
   return { files, folders, names, dirs };
 }
 
+// The command itself puts things in the trash. Windows: also as a click on Delete (InvokeVerb, whose word depends on the language of Windows).
+const TRASHES = WIN ? /RecycleBin|InvokeVerb|Namespace\(\s*(?:10|0xa)\s*\)[^\n]*MoveHere/i : /\bgio\s+trash\b|\btrash-put\b|\btrash\s/;
 const DELETES = WIN ? /\b(remove-item|rm|ri|del|erase|rd|rmdir|unlink|rmtree|removedirs|os\.remove)\b/i : /\brm\b|\bunlink\b|\s-delete\b|\bos\.remove|\brmtree\b/;
 // Before a command: what is there, and a second name for every file a deleting command could take away.
 const OWN = /\bundo-\d{14}-[0-9a-f]{4}\.(?:sh|ps1)\b/g;
 async function before(command, cwd, { home = os.homedir(), store }) {
   if (command.match(OWN)) return null;           // Oakbloom's own undo is not undone again
-  if (!(WIN ? /\b(move-item|rename-item|copy-item|remove-item|mv|mi|rni|ren|move|rename|rm|ri|del|erase|rd|rmdir|python3?|py|node|powershell|pwsh|cmd|exiftool|shutil)\b|RecycleBin|\.(ps1|py|bat|cmd)\b/i : /\b(mv|rename|prename|mmv|exiftool|detox|rm|unlink|cp|rsync|install|gio|trash|python3?|perl|node|find|bash|sh|shutil|convert|magick|mogrify)\b|\.sh\b/).test(command)) return null;
+  if (!(WIN ? /\b(move-item|rename-item|copy-item|remove-item|mv|mi|rni|ren|move|rename|rm|ri|del|erase|rd|rmdir|python3?|py|node|powershell|pwsh|cmd|exiftool|shutil)\b|RecycleBin|InvokeVerb|MoveHere|\.(ps1|py|bat|cmd)\b/i : /\b(mv|rename|prename|mmv|exiftool|detox|rm|unlink|cp|rsync|install|gio|trash|python3?|perl|node|find|bash|sh|shutil|convert|magick|mogrify)\b|\.sh\b/).test(command)) return null;
   const was = look(foldersOf(command, cwd, home), home); was.began = Date.now(); was.home = home; was.store = store; was.command = command; was.cwd = cwd;
   // A second name also before programs that may do anything (exiftool, a script): seen: photos written anew under other names and times, the
   // old ones gone. On Windows it takes longer, so only before exiftool there.
@@ -96,6 +98,17 @@ function inTrash(p, home) {
   return best && best.name;
 }
 
+// What to take out of the trash for these files: [name there, place, files in it]. A folder that went in whole is one thing there.
+function trashed(files, home) {
+  const out = new Map();
+  for (const p of files) {
+    let at = p, name = inTrash(p, home);
+    for (let up = path.dirname(p); !name && up !== path.dirname(up) && !fs.existsSync(up); up = path.dirname(up)) if ((name = inTrash(up, home))) at = up;
+    const e = out.get(at); if (e) e[2]++; else out.set(at, [name || path.basename(p), at, 1]);
+  }
+  return [...out.values()];
+}
+
 const winUndo = (moved, made, deleted) => `\ufeff# Puts back ${moved.length} files that Oakbloom renamed or moved, and ${deleted.length} from the Recycle Bin.
 $n = 0; $left = 0
 function out($a) { if (Test-Path -LiteralPath $a) { Move-Item -LiteralPath $a -Destination "$a.oakbloom-undo" } else { "Not there any more: $a" } }
@@ -110,12 +123,16 @@ if (${deleted.length}) { foreach ($i in (New-Object -ComObject Shell.Application
   $d = [string]$i.ExtendedProperty('System.Recycle.DeletedFrom'); $e = @{ item = $i; at = $i.ExtendedProperty('System.Recycle.DateDeleted') }
   foreach ($k in @("$d\\$($i.Name)", "$d\\$($i.Name)$([IO.Path]::GetExtension($i.Path))") | Select-Object -Unique) { if (-not $there[$k] -or $there[$k].at -lt $e.at) { $there[$k] = $e } }
 } }
+$whole = New-Object System.Collections.ArrayList
 function restore($p) {
+  foreach ($w in $whole) { if ($p.StartsWith("$w\\")) { [void]$asked.Add($p); return } }
   if (Test-Path -LiteralPath $p) { "Left in the Recycle Bin, there is a file with that name again: $p"; $script:left++; return }
   $i = $there[$p]
+  # Seen: a folder deleted whole is one thing in the Recycle Bin, and the files in it are not there by name.
+  $up = $p; while (-not $i -and ($up = [IO.Path]::GetDirectoryName($up)) -and -not (Test-Path -LiteralPath $up)) { $i = $there[$up] }
   if (-not $i) { "Not in the Recycle Bin any more: $p"; $script:left++; return }
-  [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p))
-  $i.item.InvokeVerb('undelete')
+  [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($up))
+  $i.item.InvokeVerb('undelete'); if ($up -ne $p) { [void]$whole.Add($up) }
   [void]$asked.Add($p)
 }
 # Windows does it in its own time: all are asked for first, and then waited for together.
@@ -163,7 +180,7 @@ async function after(was, since, cwd = was && was.cwd) {
     const lines = [], many = n => (n === 1 ? 'file' : `${n} files`), bin = WIN ? 'recycle bin' : 'trash';
     const mine = gone.filter(([l, f]) => l && fs.existsSync(l) && fs.statSync(l).nlink === 1 && !(f.born > since)); let deleted = [];
     if (mine.length && mine.length <= (was.deletes ? MAX_TRASH : MAX_LINKS)) { if (WIN) { const r = await toBin(mine); deleted = r.deleted; if (r.kept.length) lines.push(`Not deleted: ${many(r.kept.length)} could not be put in the recycle bin and ${r.kept.length === 1 ? 'is' : 'are'} still in place${r.kept.length > 3 ? '' : ` (${r.kept.join(', ')})`}. Tell the user so.`); } else for (const [l, f] of mine) try { if (toTrash(l, f, was.home)) deleted.push(f.p); } catch (e) { console.log(`[wayback] ${e.message}`); } }
-    const own = !deleted.length && !was.links && gone.length && gone.length <= MAX_TRASH && /\bgio\s+trash\b|\btrash-put\b|RecycleBin/i.test(was.command); if (own) deleted = gone.map(([, f]) => f.p);
+    const own = !deleted.length && !was.links && gone.length && gone.length <= MAX_TRASH && TRASHES.test(was.command); if (own) deleted = gone.map(([, f]) => f.p);
     if (deleted.length && !was.deletes && !own) lines.push(`${deleted.length === 1 ? '1 file is' : `${deleted.length} files are`} no longer in ${path.dirname(deleted[0])}, and Oakbloom did not find ${deleted.length === 1 ? 'it' : 'them'} under another name (${deleted.slice(0, 3).map(p => path.basename(p)).join(', ')}${deleted.length > 3 ? ', …' : ''}). It kept the ${deleted.length === 1 ? 'original' : 'originals'} in the ${bin}.`);
     else if (deleted.length) lines.push(`The deleted ${many(deleted.length)} ${deleted.length === 1 ? 'is' : 'are'} in the ${bin}${own ? '' : `: Oakbloom put ${deleted.length === 1 ? 'it' : 'them'} there`}. Emptying the ${bin} deletes for good, also what else is in it.`);
     // Pictures worked on by a pattern (seen: "convert *.png ... small/" made one file "-0", and four were told as done): what is there now.
@@ -180,9 +197,9 @@ async function after(was, since, cwd = was && was.cwd) {
       const T = path.join(process.env.XDG_DATA_HOME || path.join(was.home, '.local/share'), 'Trash');
       fs.writeFileSync(file, WIN ? winUndo(moved, made, deleted) : `#!/bin/bash\n# Puts back ${moved.length} files that Oakbloom renamed or moved, and ${deleted.length} from the trash.\nn=0; left=0\nout() { if [ -e "$1" ]; then mv -n -- "$1" "$1.oakbloom-undo"; else echo "Not there any more: $1"; fi; }\n` +
         `back() { [ -e "$1.oakbloom-undo" ] || { left=$((left+1)); return; }; mkdir -p -- "$(dirname -- "$2")"; if [ -e "$2" ]; then mv -n -- "$1.oakbloom-undo" "$1"; echo "Left where it is, the old name is taken: $1"; left=$((left+1)); else mv -n -- "$1.oakbloom-undo" "$2" && n=$((n+1)); fi; }\n` +
-        `restore() { if [ ! -e "$T/files/$1" ]; then echo "Not in the trash any more: $2"; left=$((left+1)); elif [ -e "$2" ]; then echo "Left in the trash, there is a file with that name again: $2"; left=$((left+1)); else mkdir -p -- "$(dirname -- "$2")"; mv -n -- "$T/files/$1" "$2" && rm -f -- "$T/info/$1.trashinfo" && n=$((n+1)); fi; }\nT=${q(T)}\n` +
-        moved.map(([a]) => `out ${q(a)}\n`).join('') + moved.map(([a, b]) => `back ${q(a)} ${q(b)}\n`).join('') + deleted.map(p => `restore ${q(inTrash(p, was.home) || path.basename(p))} ${q(p)}\n`).join('') + made.map(d => `[ -d ${q(d)} ] && rmdir --ignore-fail-on-non-empty -- ${q(d)}\n`).join('') + 'echo "Put back: $n. Left: $left."; [ "$left" = 0 ]\n', { mode: 0o700 });
-      const did = [moved.length ? `the ${many(moved.length)} this step renamed or moved` : '', deleted.length ? `the ${many(deleted.length)} it deleted` : ''].filter(Boolean).join(' and '), n = moved.length + deleted.length;
+        `restore() { if [ ! -e "$T/files/$1" ]; then echo "Not in the trash any more: $2"; left=$((left+$3)); elif [ -e "$2" ]; then echo "Left in the trash, there is a file with that name again: $2"; left=$((left+$3)); else mkdir -p -- "$(dirname -- "$2")"; mv -n -- "$T/files/$1" "$2" && rm -f -- "$T/info/$1.trashinfo" && n=$((n+$3)); fi; }\nT=${q(T)}\n` +
+        moved.map(([a]) => `out ${q(a)}\n`).join('') + moved.map(([a, b]) => `back ${q(a)} ${q(b)}\n`).join('') + trashed(deleted, was.home).map(([name, p, n]) => `restore ${q(name)} ${q(p)} ${n}\n`).join('') + made.map(d => `[ -d ${q(d)} ] && rmdir --ignore-fail-on-non-empty -- ${q(d)}\n`).join('') + 'echo "Put back: $n. Left: $left."; [ "$left" = 0 ]\n', { mode: 0o700 });
+      const did = [moved.length ? `the ${many(moved.length)} this step renamed or moved${made.length ? ' (it also removes the new folders, once empty)' : ''}` : '', deleted.length ? `the ${many(deleted.length)} it deleted` : ''].filter(Boolean).join(' and '), n = moved.length + deleted.length;
       lines.push(`Undo for ${did.replace(/^the (.*?) it deleted$/, 'the $1 this step deleted')}, made by Oakbloom: ${WIN ? `powershell -ExecutionPolicy Bypass -File "${file}"` : `bash ${/^[\w./-]+$/.test(file) ? file : q(file)}`}${moved.length ? `\nTheir names now${moved.length > NAMED ? ` (${NAMED} of ${moved.length})` : ''}: ${moved.slice(0, NAMED).map(([a, b]) => `${path.basename(b)} -> ${path.relative(path.dirname(b), a)}`).join('; ')}. Tell the user these, not what the command was meant to give.` : ''}\nTell the user this command, not one of your own, and run it yourself when they ask you to put the ${n === 1 ? 'file' : 'files'} back.`);
     }
     // Seen: "mv" without the folder put the photos in the home folder, and the user read that they were where they had been.

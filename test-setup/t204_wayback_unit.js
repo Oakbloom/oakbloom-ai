@@ -23,6 +23,13 @@ if (process.platform === 'win32') {
       assert(/The deleted 2 files are in the recycle bin/.test(said) && m, said); assert(!fs.existsSync(path.join(D, 'a b.txt')) && !fs.existsSync(path.join(D, 'sub', 'x.txt')), 'still deleted');
       const out = ps(m[1], T); assert(/Put back: 2\. Left: 0\./.test(out), out); assert.strictEqual(all(), old, c); assert(/Left: 2\./.test((() => { try { return ps(m[1], T); } catch (e) { return String(e.stdout); } })()), 'nothing is written over');
     }
+    // a folder deleted whole, the way a click on Delete does it, and with the command that names the recycle bin (seen on a laptop: no undo at all)
+    for (const [n, c] of ["$s = New-Object -ComObject Shell.Application; $s.Namespace(\"$pwd\").ParseName('Old').InvokeVerb('delete'); Start-Sleep -Seconds 2", "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory(\"$pwd\\Old\", 'OnlyErrorDialogs', 'SendToRecycleBin')"].entries()) {
+      reset(); const O = path.join(D, 'Old'); fs.mkdirSync(path.join(O, 'in'), { recursive: true }); for (const f of ['1.txt', '2.txt', 'in/3.txt']) fs.writeFileSync(path.join(O, f), f + n);
+      const old = all(), said = await run(c); if (fs.existsSync(O)) { console.log(`not deleted here, so not tried: ${c.slice(0, 60)}`); assert(n === 0); continue; }
+      const m = /made by Oakbloom: (powershell .*)\n/.exec(said); assert(/The deleted 3 files are in the recycle bin\./.test(said) && m, said);
+      const out = ps(m[1], T); assert(/Put back: 3\. Left: 0\./.test(out), out); assert.strictEqual(all(), old, c);
+    }
     // 200 at once, with long names: more than a command line holds
     reset(); const many = path.join(D, 'many'); fs.mkdirSync(many); for (let i = 0; i < 200; i++) fs.writeFileSync(path.join(many, `${'a rather long name å '.repeat(4)}${i}.txt`), String(i));
     { const said = await run('Remove-Item many -Recurse'), m = /made by Oakbloom: (powershell .*)\n/.exec(said); assert(/The deleted 200 files are in the recycle bin/.test(said) && m, said); assert(!fs.existsSync(many), 'deleted');
@@ -57,6 +64,9 @@ const trash = () => { try { return fs.readdirSync(path.join(HOME, '.local/share/
   { const k = []; W.chain(k, 'mv', b(1, true, 'DSC_1.png -> _DSC_1.png'), true); assert(!/went on/.test(W.chain(k, 'mv', b(2, false, '_DSC_1.png -> 2026-07-14_DSC_1.png'), true)));
     const j = []; W.chain(j, 'mv', b(1, true, 'DSC_1.png -> _DSC_1.png'), true); assert(/went on/.test(W.chain(j, 'mv', b(2, false, '_DSC_1.png -> 2026-07-14__DSC_1.png'), true))); }
   W.chain(l, 'bash /u/undo-20261229000002-abcd.sh; bash /u/undo-20261229000001-abcd.sh', '', true); assert.strictEqual(l.length, 0); assert.strictEqual(W.chain(l, 'mv a b', b(3), true), ''); assert(!/went on/.test(W.chain(l, 'mv c d', b(4), true))); }
+// a folder that a command put in the trash whole: one thing there, and back with all that is in it
+{ let ok = true; reset(); put('Pictures/Old/1.txt'); put('Pictures/Old/2.txt'); put('Pictures/Old/in/3.txt'); const old = all(D); let said = ''; try { said = await run('gio trash Old "a b.txt"'); } catch (e) { ok = false; console.log(`gio trash does not work here, not tried: ${String(e.message).split('\n')[1]}`); }
+  if (ok) { assert(/The deleted 4 files are in the trash\./.test(said), said); const out = undo(said); assert(/Put back: 4\. Left: 0\./.test(out), out); assert.strictEqual(all(D), old); assert(!trash().length); } }
 // a pattern that was not filled in is called wrong
 { const H = fs.mkdtempSync(path.join(os.tmpdir(), 't204p-')); for (const n of ['a.png', '50% off.txt']) fs.writeFileSync(path.join(H, n), n);
   for (const [c, bad] of [["mkdir '%(' && mv a.png '%(/D_a.png'", true], ["mv '%(/D_a.png' a.png; mv '50% off.txt' 'half% off.txt'", false], ['mv a.png b.png', false], ['mv b.png :DateTimeOriginal', true], ['mv :DateTimeOriginal "2026:07:14 11:15:00+02:00_b.png"', true], ['mv 2026* "Meeting 10:30.png"', false], ['mv Meeting* 2026-07-14_.14', true], ['mv 2026* a.png; mv a.png a.PNG', false]]) { const w = await W.before(c, H, { home: H, store: path.join(H, '.undo') }); execFileSync('bash', ['-c', c], { cwd: H }); const said = await W.after(w, Date.now() + 1e6); assert.strictEqual(/This went wrong: a new name has a piece of the pattern in it/.test(said), bad, c + said); }

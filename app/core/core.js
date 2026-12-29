@@ -518,6 +518,7 @@ async function llamaModels() {
   catch (e) { return { ok: false, error: String(e && e.message || e), models: [] }; }
 }
 
+let memFullSaid = 0;   // when the user was last told that the memory is almost full
 function makeTitle(text) {
   let t = String(text).replace(/\s+/g, ' ').trim();
   if (t.length > 48) t = t.slice(0, 47).replace(/\s+\S*$/, '') + '…';
@@ -965,7 +966,8 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const catalogOf = c => { const id = toolOf(c); return (id && regCatalog().find(x => x.id === id)) || null; };
     // 2.100: said before the model starts when the memory is already full (it would crawl, then stop as "silent").
     const memFull = require('./lib/llama').memoryFull();
-    if (memFull) emit({ type: 'status', text: `The computer's memory is almost full (${memFull}). Close other programs, or this answer will be very slow…` });
+    // 2.204: once in half an hour: the model itself fills most of a 32 GB laptop, and every answer there began with this line though none was slow.
+    if (memFull && Date.now() - memFullSaid > 30 * 60000) { memFullSaid = Date.now(); emit({ type: 'status', text: `The computer's memory is almost full (${memFull}). If answers are slow, close other programs…` }); }
     const hasPart = cadChat(chatId);
     // 2.182: what the user wrote and which programs they were already offered here (lib/programs.js).
     const aboutPrograms = () => { const all = store.messages(chatId), mine = all.filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || ''));
