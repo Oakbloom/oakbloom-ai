@@ -43,6 +43,13 @@ const BOX = 'make a box in SolidCraft, 10x10x50mm with two holes that intesrsect
   await pg.waitForFunction(() => document.querySelectorAll('.msg.user').length === 2, null, { timeout: 280000 }); await idle(pg);
   assert(/CadQuery is added\. Use CadQuery for what I asked\./.test(await pg.locator('.msg.user').last().innerText())); assert(/Going on with it/.test(await card.first().innerText())); assert.strictEqual(await pg.inputValue('#input'), 'half a thought'); await shot(pg, 'cad-after-light');
   assert(/CadQuery: 4 tools/.test(fs.readFileSync(path.join(T, 'core.log'), 'utf8')), 'the model has CadQuery\'s tools');
+  // 2.202: the question before a CAD step says in plain words what is made; beside an open 3D view the step's line can still be read
+  await pg.click('#new'); await pg.fill('#input', 'pc test: use CadQuery\n' + JSON.stringify(['cadquery__batch', { commands: [{ command: 'file.new', params: {} }, { command: 'sketch.create', params: { name: 'base', plane: 'XY' } }, { command: 'sketch.rectangle.center', params: { sketch: 'base', center: [0, 0], corner: [20, 15] } }, { command: 'solid.extrude', params: { sketch: 'base', distance: 5, operation: 'new' } }, { command: 'solid.hole', params: { position: [0, 0, 0], diameter: 4 } }, { command: 'file.export_stl', params: { path: 'plate with a hole.stl' } }] }])); await pg.keyboard.press('Enter');
+  const ask = pg.locator('.approve-card:not(.suggest-card)'); await ask.waitFor(); assert.deepStrictEqual(await ask.locator('li').allInnerTexts(), ['Start a new, empty part', 'Make a block of 40 × 30 × 5 mm', 'Drill a hole, 4 mm across, all the way through', 'Save the part as plate with a hole.stl']); await shot(pg, 'ask-light');
+  await ask.getByText('Allow', { exact: true }).click(); await pg.locator('.step.done .open-part, .step.done .open-ws').first().waitFor(); await idle(pg); await shot(pg, 'step-light'); t = await pg.locator('.step .lbl').last().innerText(); assert.strictEqual(t, 'CadQuery: make a block of 40 × 30 × 5 mm, and 3 more');
+  await pg.setViewportSize({ width: 1211, height: 760 }); await pg.getByText('View in 3D').first().click(); await pg.waitForTimeout(1500); await shot(pg, 'step-3d-light');
+  const line = await pg.locator('.step summary').last().evaluate(e => ({ name: e.querySelector('.lbl').getBoundingClientRect().width, buttons: [...e.querySelectorAll('button')].map(b => b.getBoundingClientRect().height), over: e.scrollWidth > e.clientWidth + 1 }));
+  assert(line.name > 100 && line.buttons.every(h => h < 40) && !line.over, JSON.stringify(line));
   assert.deepStrictEqual(errs, []);
   await b.close(); console.log('the offers in the window: all passed'); end(0);
 })().catch(e => { console.error(e); end(1); });

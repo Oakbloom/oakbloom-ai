@@ -239,11 +239,36 @@ function withTotals(rows, { wrong, made, asTyped } = {}) {
     });
   });
 }
+// The number Excel sees in a typed cell (see cell above).
+const typedNumber = v => {
+  if (v && typeof v === 'object' && !v.formula) return typedNumber(v.value);
+  const n = numOf(v); if (n != null) return n;
+  const s = typeof v === 'string' ? v.trim() : '', d = excelDate(s), pct = /^(-?\d+(?:[.,]\d+)?)\s?%$/.exec(s);
+  return d ? d.serial : pct ? parseFloat(pct[1].replace(',', '.')) / 100 : null;
+};
+// 2.203: what the formulas come to (lib/formulas.js): written into the file, for programs that only show it, and told to the model.
+// The rows as they are written, with [{ cell, value | error, total }] for the formulas.
+function counted(list) {
+  const rows = list.map(s => rowsOf(s)), at = require('./formulas').calculator(list.map((s, i) => ({ name: s.name, rows: rows[i] })), typedNumber), found = [];
+  const out = rows.map((rs, si) => rs.map((r, ri) => r.map((v, ci) => {
+    const f = v && typeof v === 'object' ? v.formula : typeof v === 'string' && /^=./.test(v) ? v : null; if (!f) return v;
+    const x = at(si, ri, ci); if (x === null) return v;
+    if (r !== list[si].rows[ri] && numOf((list[si].rows[ri] || [])[ci]) != null) return { ...v, value: x };       // a total Oakbloom made a formula of: its number is known
+    found.push({ cell: (list.length > 1 ? `${list[si].name}!` : '') + colName(ci) + (ri + 1), ...(typeof x === 'number' ? { value: x } : x), total: isTotal(r) });
+    return typeof x === 'number' ? { ...(typeof v === 'object' ? v : {}), formula: f, value: x } : v;
+  })));
+  return { rows: out, found };
+}
+// The same in words, for the model.
+function valuesNote(all, mend) {
+  const bad = all.filter(x => x.error), good = all.filter(x => !x.error), said = [...good.filter(x => x.total), ...good.filter(x => !x.total)].slice(0, 12);
+  return [said.length ? `The formulas give ${said.map(x => `${x.cell} = ${+x.value.toFixed(4)}`).join(', ')}${good.length > said.length ? ' and so on' : ''}.` : '',
+    bad.length ? `Excel will show an error: ${bad.slice(0, 5).map(x => `${x.cell}, ${x.error}`).join('; ')}. ${mend}` : ''].filter(Boolean).join(' ');
+}
 const rowsOf = (sheet, how) => withTotals((sheet.rows || []).slice(0, 100000).map(r => (Array.isArray(r) ? r : [r])), { asTyped: sheet.asTyped, ...how });
 const hasHeader = (sheet, rows) => sheet.header !== false && rows.length > 1 && rows[0].every(v => typeof v === 'string' && !v.startsWith('='));
 const filterEnd = rows => (rows.length > 2 && isTotal(rows[rows.length - 1]) ? rows.length - 1 : Math.max(1, rows.length));   // 2.129: a total row stays at the bottom when the list is sorted
-function sheetXml(sheet) {
-  const rows = rowsOf(sheet);
+function sheetXml(sheet, rows) {
   const cols = Math.min(16384, Math.max(1, ...rows.map(r => r.length)));
   const head = hasHeader(sheet, rows);
   const widths = Array.from({ length: cols }, (_, c) => Math.min(60, Math.max(8, ...rows.slice(0, 500).map(r => {
@@ -273,6 +298,7 @@ function makeXlsx(sheets) {
   if (!Array.isArray(sheets) || !sheets.length) throw new Error('give at least one sheet with rows');
   const used = new Set();
   const list = sheets.slice(0, 50).map((s, i) => ({ ...s, name: sheetName(s.name, i, used) }));
+  const done = counted(list);
   const files = [
     ['[Content_Types].xml', XML + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
       '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
@@ -308,7 +334,7 @@ function makeXlsx(sheets) {
       '<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
       '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs>' +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
-    ...list.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s)]),
+    ...list.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s, done.rows[i])]),
   ];
   return zip(files);
 }
@@ -363,9 +389,11 @@ function build(args) {
     const wrong = [], made = []; for (const s of sheets) rowsOf(s, { wrong, made });
     const changed = made.length ? `Totals written as formulas: ${made.slice(0, 5).join(', ')}${made.length > 5 ? ' and more' : ''}.` : '';
     const check = wrong.length ? `Check the total${wrong.length > 1 ? 's' : ''}: ${wrong.slice(0, 5).map(w => `${w.cell} says ${w.n}, but the numbers above it add up to ${w.sum} (${w.formula})`).join('; ')}. If it is meant to be their sum, create the file again with the formula.` : '';
-    const note = [changed, check].filter(Boolean).join('\n');
+    const all = counted(sheets.slice(0, 50).map((s, i) => ({ ...s, name: s.name || `Sheet${i + 1}` }))).found;
+    const values = valuesNote(all, 'Make the file again with that mended.');
+    const note = [changed, check, values].filter(Boolean).join('\n');
     return { buffer, kind: 'excel', note, summary: `Excel workbook, ${sheets.length} sheet${sheets.length > 1 ? 's' : ''}, ${cells.toLocaleString('en-GB')} rows` };
   } catch (e) { return { error: e.message }; }
 }
 
-module.exports = { makeDocx, makeXlsx, build, DEF, zip, crc32 };
+module.exports = { makeDocx, makeXlsx, build, DEF, zip, crc32, valuesNote };

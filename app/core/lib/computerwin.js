@@ -15,12 +15,15 @@ const MAX = 30000;                                                              
 
 // Runs the command from $env:OAK_CMD. No double quotes in it: it goes over a command line. Wide enough that tables are not
 // cut; the folder the command ends in is where the next one starts; the exit code is the last program's, or 1.
+// (2.203: what a program writes to its error stream is an "error" to PowerShell 5.1 as soon as 2>&1 is there: green tests of Python
+// ended with 1, in red. Its own exit code counts, and its lines are shown as it wrote them.)
 const WRAP = `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=New-Object Text.UTF8Encoding $false; $OutputEncoding=[Console]::OutputEncoding;
 $oak=@{c=$env:OAK_CMD;p=$env:OAK_PWD;ok=$false}; Set-Location -LiteralPath $env:OAK_CWD -ErrorAction SilentlyContinue;
-Remove-Item Env:OAK_CMD,Env:OAK_PWD,Env:OAK_CWD -ErrorAction SilentlyContinue; $global:LASTEXITCODE=0;
-try { . ([scriptblock]::Create($oak.c+[char]10+'$oak.ok=$?')) | Out-String -Stream -Width 240 | ForEach-Object { [Console]::Out.WriteLine($_.TrimEnd()) } }
+Remove-Item Env:OAK_CMD,Env:OAK_PWD,Env:OAK_CWD -ErrorAction SilentlyContinue; $global:LASTEXITCODE=0; $Error.Clear();
+try { . ([scriptblock]::Create($oak.c+[char]10+'$oak.ok=$?')) | ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord] -and $_.FullyQualifiedErrorId -like 'NativeCommandError*') { $_.Exception.Message } else { $_ } } | Out-String -Stream -Width 240 | ForEach-Object { [Console]::Out.WriteLine($_.TrimEnd()) } }
 catch { [Console]::Error.WriteLine(($_ | Out-String).Trim()) }
 finally { if ($oak.p) { try { [IO.File]::WriteAllText($oak.p,(Get-Location -PSProvider FileSystem).ProviderPath) } catch {} } }
+if (-not $oak.ok -and $LASTEXITCODE -eq 0 -and $Error.Count) { $oak.ok = -not @($Error | Where-Object { $_.FullyQualifiedErrorId -notlike 'NativeCommandError*' }).Count }
 if ($oak.ok) { exit 0 }; if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1`;
 
 // The administrator's side: started through Windows' question, it gets the command over a pipe, runs it and sends back what

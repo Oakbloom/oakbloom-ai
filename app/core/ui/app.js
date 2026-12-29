@@ -55,7 +55,7 @@ if (!LINUX) {
 }
 // 2.109: in Oakbloom's own window on Windows 11 (window.ps1) the page draws the title bar, and is see-through over
 // Windows' backdrop where it has no background of its own. The window says when the backdrop really works
-// ("mica": true); the page tells the window its theme and the background chosen in Setup → About.
+// ("mica": true); the page tells the window its theme and the background chosen in Setup → General.
 const OAKWIN = !LINUX && !!(window.chrome && window.chrome.webview);
 const tellWindow = m => { if (OAKWIN) try { window.chrome.webview.postMessage(m); } catch { /* an older WebView2 */ } };
 if (OAKWIN) {
@@ -75,7 +75,7 @@ const fromWindow = f => { if (OAKWIN) window.chrome.webview.addEventListener('me
 if (GNOMEWIN) {   // the header bar follows Oakbloom's own light or dark choice, not only the desktop's
   const root = document.documentElement, say = () => sayToWindow('theme:' + (root.dataset.theme || 'system'));
   new MutationObserver(say).observe(root, { attributes: true, attributeFilter: ['data-theme'] }); say();
-  fromWindow(d => { if (d.top) root.style.setProperty('--top', `${d.top}px`); if (d.menuButton) document.getElementById('menu').click(); });
+  fromWindow(d => { if (d.top) root.style.setProperty('--top', `${d.top}px`); if (d.menuButton) document.getElementById(document.body.classList.contains('in-setup') ? 'setup-menu' : 'menu').click(); });
   const side = () => { const r = document.getElementById('side').getBoundingClientRect(); sayToWindow(`side:${window.innerWidth > 760 ? Math.round(r.width) : 0}`); };
   window.addEventListener('resize', side); side();
 }
@@ -96,6 +96,11 @@ function speedLine(s) {
   if (s.totalSeconds) parts.push(`${s.totalSeconds} s total`);
   if (s.rounds > 1) parts.push(`${s.rounds} rounds`);
   return parts.join(' · ');
+}
+// 2.203: with little room (the 3D view open beside the chat) only the speed and the total show; the rest shows when you point at it.
+function showSpeed(node, line) {
+  node.title = line;
+  node.replaceChildren(...line.split(' · ').filter(Boolean).map((t, i) => el('span', /^(wrote|read) |rounds$/.test(t) ? 'more' : null, (i ? ' · ' : '') + t)));
 }
 // 2.37: 3D and CAD files a message can carry (saved in the Parts folder; the model gets their path).
 const CAD_EXT = /\.(stl|step|stp|3mf|obj|iges|igs|ply|glb|gltf|dxf)$/i;
@@ -210,6 +215,7 @@ function makeTurn() {
       turn.steps.set(ev.id, s);
       turn.text = null; turn.textSrc = '';        // text after a tool step starts a new block
     }
+    const buttons = () => { let g = s.querySelector('.step-acts'); if (!g) { g = el('span', 'step-acts'); s.querySelector('summary').append(g); } return g; };   // they stay together on a line
     if (ev.label) s.querySelector('.lbl').textContent = ev.label;
     if (ev.status) s.className = 'step ' + ev.status;
     if (ev.progress && ev.progress.line) s.querySelector('.res').textContent = ev.progress.line;   // 2.174: a long command's newest line
@@ -229,7 +235,7 @@ function makeTurn() {
       const b = el('button', 'open-ws', 'Show in folder'); b.type = 'button'; b.title = `Show ${nameOf(made)} in ${whereOf(made)}`;
       b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); b.blur(); openWorkspace(b, null, made); });
       if (made !== ev.file) s.querySelector('.res').textContent += ` · ${made.split('/').pop()}`;   // which file the buttons are for
-      s.querySelector('summary').append(b);
+      buttons().append(b);
       // A PDF can be opened directly (pages and pictures have their own card below).
       if (onPc(made) ? OPENABLE.test(made) : !VIEW_HERE.test(made) && OPENABLE.test(made) && (made !== ev.file || /\.pdf$/i.test(made))) {
         const o = el('button', 'open-ws', 'Open'); o.type = 'button'; o.title = `Open ${nameOf(made)}`;
@@ -239,7 +245,7 @@ function makeTurn() {
           flashButton(o, r.opened ? 'Opened' : 'Could not open');
           if (!r.opened && r.error) flashHint(r.error);
         });
-        s.querySelector('summary').insertBefore(o, b);
+        b.before(o);
       }
     }
     // 2.59.2: a CAD program's export into the Parts folder (STEP, STL, .sc): Show in folder on the step line.
@@ -247,14 +253,14 @@ function makeTurn() {
     if (s._partFile && ev.status === 'done' && !s.querySelector('.open-parts')) {
       const b = el('button', 'open-ws open-parts', 'Show in folder'); b.type = 'button'; b.title = `Show ${s._partFile} in the Parts folder`;
       b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); b.blur(); openPartFile(s._partFile, b); });
-      if (Part3D.VIEW.test(s._partFile)) s.querySelector('summary').append(Part3D.button(s._partFile, { isBuilt: true }));
-      s.querySelector('summary').append(b);
+      if (Part3D.VIEW.test(s._partFile)) buttons().append(Part3D.button(s._partFile, { isBuilt: true }));
+      buttons().append(b);
     }
     // 2.143: a part or scan that was looked at, measured or compared can be turned by hand too.
     if (ev.args && PART_STEPS.test(ev.name)) s._look = ev.args;
     if (s._look && ev.status === 'done' && !s.querySelector('.open-part')) {
       const { path: file, model, scan } = s._look, f = String(model || file || '');
-      if (Part3D.VIEW.test(f)) s.querySelector('summary').append(Part3D.button(f, { scan: model ? String(scan || '') : '', cls: 'open-ws open-part', isBuilt: !!model }));
+      if (Part3D.VIEW.test(f)) buttons().append(Part3D.button(f, { scan: model ? String(scan || '') : '', cls: 'open-ws open-part', isBuilt: !!model }));
     }
     // 2.22: Word and Excel files the model made: a card with Open (in Word/Excel) and Show in folder.
     if (ev.file && ev.status === 'done' && ev.name === 'create_document') {
@@ -329,7 +335,8 @@ function makeTurn() {
     const q = el('div', 'approve-q');
     if (ev.computer) { const ic = el('span', 'chip-ico'); ic.innerHTML = TOOL_ICONS.pc; q.append(ic, el('span', null, ev.title)); }
     else q.append(lineIcon(ev.web ? 'globe' : 'puzzle'), el('span', null, ev.web ? (ev.once ? 'Allow this click? It may pay, order, sign in or delete.' : `Let the model click and write on ${ev.connector}?`) : `Allow ${ev.connector} to do this?`));
-    const what = el('div', 'approve-what', ev.label || ev.tool);
+    const plain = ev.plain || [], what = plain.length > 1 ? el('ul', 'approve-what approve-list') : el('div', 'approve-what', plain[0] || ev.label || ev.tool);   // 2.202: what it does, in plain words
+    if (plain.length > 1) what.append(...plain.map(t => el('li', null, t)));
     const args = Object.keys(ev.args || {}).length ? JSON.stringify(ev.args, null, 1) : '';
     if (ev.computer) {   // 2.174: the whole command, or the lines that change, and what it can break
       card.classList.add('pc-ask'); card.append(q);
@@ -382,10 +389,10 @@ function makeTurn() {
   turn.stopLive = () => {
     if (!speed.classList.contains('live')) return;
     const l = turn.lastLive;
-    speed.textContent = l ? `${l.tokensPerSecond} tok/s · wrote ${l.tokens}` : '';
+    showSpeed(speed, l ? `${l.tokensPerSecond} tok/s · wrote ${l.tokens}` : '');
     speed.classList.remove('live');
   };
-  turn.setSpeed = (s, live) => { if (live) turn.lastLive = s; speed.textContent = live ? `Writing… ${s.tokensPerSecond} tok/s · ${s.tokens} so far` : speedLine(s); speed.classList.toggle('live', !!live); };
+  turn.setSpeed = (s, live) => { if (live) turn.lastLive = s; if (live) { speed.removeAttribute('title'); speed.textContent = `Writing… ${s.tokensPerSecond} tok/s · ${s.tokens} so far`; } else showSpeed(speed, speedLine(s)); speed.classList.toggle('live', !!live); };
   turn.setStatus('');
   return turn;
 }
@@ -539,6 +546,13 @@ function previewCard(spec, title, opts = {}) {
     if (!r.opened && r.error) flashHint(r.error);
   });
   if (spec.file) btn('Show in folder', `Show ${nameOf(spec.file)} in ${whereOf(spec.file)}`, b => openWorkspace(b, null, spec.file));
+  // 2.203: a page or drawing that is only in the answer can be kept as a file too.
+  if (!spec.file && opts.save) btn('Save', 'Save it as a file in your Downloads folder', b => {
+    const text = spec.html || spec.svg, called = /<title[^>]*>([^<]{1,200})<\/title>/i.exec(text);
+    const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type: page ? 'text/html' : 'image/svg+xml' }));
+    a.download = `${safeFileName(called ? called[1] : title)}.${page ? 'html' : 'svg'}`; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000); flashButton(b, 'Saved');
+  });
   if (opts.extra) btns.append(opts.extra);
   card.reload = load;
   load();
@@ -555,7 +569,7 @@ function showBlockPreviews(node) {
     fold.addEventListener('click', () => { const open = code.classList.toggle('unfolded'); fold.textContent = open ? 'Hide code' : 'Show code'; });
     code.classList.add('folded');
     code.querySelector('.code-bar').insertBefore(fold, code.querySelector('.code-bar .copy'));
-    code.before(previewCard(svg ? { svg: text } : { html: text }, svg ? 'Drawing' : 'Page'));
+    code.before(previewCard(svg ? { svg: text } : { html: text }, svg ? 'Drawing' : 'Page', { save: true }));
   }
 }
 
@@ -730,7 +744,7 @@ $('files-btn').addEventListener('click', () => { if (!$('panel').hidden && $('pa
 $('panel-back').addEventListener('click', () => showFiles());
 function closePanel() { leavePanel(); $('panel').hidden = true; delete $('panel').dataset.mode; $('panel-back').hidden = true; $('panel-body').textContent = ''; document.body.classList.remove('with-panel'); }
 $('panel-close').addEventListener('click', closePanel);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('panel').hidden && $('panel').dataset.mode !== 'browser' && $('viewer').hidden) closePanel(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('panel').hidden && $('panel').dataset.mode !== 'browser' && $('viewer').hidden && $('setup').hidden) closePanel(); });
 
 // ---------- actions under messages ----------
 const ICONS = {
@@ -820,7 +834,7 @@ function refreshActions() {
 }
 
 // ---------- read aloud ----------
-// With the natural voice installed (Setup → Voice & speech), the answer is read by LFM3-Audio on this computer, a few
+// With the natural voice installed (Setup → Voice), the answer is read by LFM3-Audio on this computer, a few
 // sentences at a time: the next piece is made while the current one plays. Otherwise Windows' own voices.
 let speaking = null;
 const voiceState = { installed: false };
@@ -1048,9 +1062,14 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') $('viewer').
 
 // ---------- log / scrolling ----------
 const log = $('log');
-let stick = true;
-log.addEventListener('scroll', () => { stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80; });
-function keepScrolled() { if (stick) log.scrollTop = log.scrollHeight; }
+// The log stays at its end until you scroll up. 2.203: only a move upwards lets go of the end: a picture that got its height
+// just after the chat opened looked like a scroll away from it, and the chat stood above its end.
+let stick = true, lastTop = 0;
+const atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+log.addEventListener('scroll', () => { if (atEnd()) stick = true; else if (log.scrollTop < lastTop) stick = false; lastTop = log.scrollTop; });
+function keepScrolled() { if (stick) { log.scrollTop = log.scrollHeight; lastTop = log.scrollTop; } }
+log.addEventListener('load', keepScrolled, true);   // every picture and page in the chat, once it has its height
+new ResizeObserver(keepScrolled).observe(log);      // the window or the message box changed its size
 function clearLog() { forgetFiles(); Part3D.forget(); log.querySelectorAll('.msg').forEach(n => n.remove()); $('empty').hidden = false; }
 
 log.addEventListener('click', e => {
@@ -1119,7 +1138,7 @@ function renderChat(messages, chat) {
   for (const c of cards) if (newest && c.compareDocumentPosition(newest) & Node.DOCUMENT_POSITION_FOLLOWING) c.answered();   // answered by a later message
   if (turn) turn.flush();
   refreshActions();
-  log.scrollTop = log.scrollHeight; stick = true;
+  stick = true; keepScrolled();
 }
 // 2.40: the model suggests a tool (2.72: a built-in one, or one from the MCP Registry). Only the user adds it, with the button here; the clicked
 // button turns into the download's progress. The card also shows when the chat is opened again.
@@ -1146,7 +1165,7 @@ function suggestCard(sg) {
     if (newer()) return done(`${sg.name} is added. It works from your next message.`, true);
     done(`${sg.name} is added.`, true); const b = el('button', 'btn-main', `Go on with ${sg.name}`); b.type = 'button'; b.addEventListener('click', send); row.append(b);
   };
-  no.addEventListener('click', () => { if (!sg.goOn || newer()) done(`Not added. You can add ${sg.name} later in Setup → Connectors.`, false); else if (say(sg.says ? sg.says.no : 'Go on without it.')) done('Going on without it.', false); });
+  no.addEventListener('click', () => { if (!sg.goOn || newer()) done(`Not added. You can add ${sg.name} later in Setup → Tools & programs.`, false); else if (say(sg.says ? sg.says.no : 'Go on without it.')) done('Going on without it.', false); });
   add.addEventListener('click', async () => {
     no.remove();
     const here = inlineJob(add); here.set('Starting…', null);
@@ -1410,12 +1429,13 @@ async function loadChats() {
   if (q && !state.chats.length) nav.append(el('div', 'nohits', 'No chats found'));
   for (const id of [...selected]) if (!state.chats.some(c => c.id === id)) selected.delete(id);
   showProjectLabel();
+  $('projects-n').textContent = projects.length || '';
+  $('projects').setAttribute('aria-expanded', String(!!projects.length && !q && !isFolded('Projects')));
   if (q) { for (const c of state.chats) appendChat(nav, c, q); updateSelectBar(); return; }
 
-  // Projects: folders at the top; each opens to show its chats (the one holding the open chat starts open).
-  if (projects.length) {
-    nav.append(groupHeading('Projects', projects.length));
-    if (!isFolded('Projects')) for (const pr of projects) {
+  // Projects: the row above the list opens them here; each opens to show its chats (the one holding the open chat starts open).
+  if (projects.length && !isFolded('Projects')) {
+    for (const pr of projects) {
       const inside = state.chats.filter(c => c.project === pr.id);
       const key = 'proj:' + pr.id;
       const holdsCurrent = state.current && inside.some(c => c.id === state.current.id);
@@ -1524,6 +1544,7 @@ function chatMenu(anchor, row, c) {
     if (c.project) item('No project', () => move(null));
     item('+ New project…', () => { closeChatMenu(); newProjectDialog(move); });
   });
+  item('Select several…', () => { closeChatMenu(); setSelecting(true, c.id); });   // 2.202: was a button of its own above the list
   item('Export as Markdown', () => { closeChatMenu(); exportMarkdown(c.id); });
   item('Print or save as PDF', async () => { closeChatMenu(); await printChat(c.id); });
   const line = el('div', 'cm-line'); line.setAttribute('role', 'separator'); m.append(line);
@@ -1593,6 +1614,7 @@ async function createProject(name) {
   return pr;
 }
 $('new-project').addEventListener('click', () => newProjectDialog());
+$('projects').addEventListener('click', () => { if ((state.projects || []).length) { $('search').value = ''; toggleFold('Projects'); } else newProjectDialog(); });
 // 2.129: a new project is made when it is saved (or when a file is added to it), not when the window opens. Closed without
 // Save, nothing stays. `then` gets the id of the saved project.
 let projectDraft = null;
@@ -1684,10 +1706,9 @@ $('pd-file').addEventListener('change', async () => {
 });
 
 // Select: tick several chats and delete them together.
-function setSelecting(on) {
-  selecting = on; selected.clear();
-  $('select-mode').hidden = $('new-project').hidden = on;   // Done, in the bar below, ends it
-  $('select-bar').hidden = !on;
+function setSelecting(on, first) {
+  selecting = on; selected.clear(); if (on && first) selected.add(first);   // Done, in the bar below, ends it
+  $('select-bar').hidden = !on; updateSelectBar();
   loadChats();
 }
 function updateSelectBar() {
@@ -1696,7 +1717,6 @@ function updateSelectBar() {
   const del = $('sel-del'); del.disabled = !selected.size;
   del.classList.remove('confirm'); del.textContent = 'Delete';
 }
-$('select-mode').addEventListener('click', () => setSelecting(!selecting));
 // Short titles for older chats: the model names each selected chat, one after the other.
 $('sel-title').addEventListener('click', async () => {
   const ids = [...selected]; const model = $('model').value;
@@ -1801,7 +1821,7 @@ async function loadModels() {
     // 2.30.1: a new install has no engine yet; offer to install it instead of "Start".
     if (r.notInstalled) {
       foot.className = 'foot bad'; foot.textContent = 'No engine'; foot.title = 'The engine is not installed yet';
-      const b = el('button', 'start-llama', 'Install'); b.type = 'button'; b.title = 'Install the engine (Setup → Engine)';
+      const b = el('button', 'start-llama', 'Install'); b.type = 'button'; b.title = 'Install the engine (Setup → Model)';
       b.addEventListener('click', e => { e.stopPropagation(); openSetup('engine'); });
       foot.append(b);
       return;
@@ -2194,10 +2214,10 @@ function setBusy(b, background) {
 }
 $('new').addEventListener('click', () => { document.body.classList.remove('side-open'); leaveSetup(); newChat(); });
 // Narrow windows: the menu button shows the chat list over the chat; choosing a chat or clicking outside closes it.
-$('menu').addEventListener('click', e => { e.stopPropagation(); document.body.classList.toggle('side-open'); });
+for (const id of ['menu', 'setup-menu']) $(id).addEventListener('click', e => { e.stopPropagation(); document.body.classList.toggle('side-open'); });
 document.addEventListener('click', e => {
   if (!document.body.classList.contains('side-open')) return;
-  if (!e.target.closest('aside#side') || e.target.closest('.chat:not(.project) .name')) document.body.classList.remove('side-open');
+  if (!e.target.closest('aside#side') || e.target.closest('.chat:not(.project) .name, #side-setup button')) document.body.classList.remove('side-open');
 });
 $('stop').addEventListener('click', () => { if (state.current) { state.stopped = state.current.id; api(`/api/chats/${state.current.id}/stop`, { method: 'POST' }); } });
 
@@ -2406,16 +2426,16 @@ function startEdit(node) {
 let searchTimer = 0;
 $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadChats, 200); });
 $('search').addEventListener('keydown', e => { if (e.key === 'Escape') { $('search').value = ''; loadChats(); input.focus(); } });
-// 2.129: keyboard shortcuts (listed in Setup → About, which Ctrl+/ opens).
+// 2.129: keyboard shortcuts (listed in Setup → General, which Ctrl+/ opens).
 document.addEventListener('keydown', e => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
   const k = e.key.toLowerCase();
-  const go = k === 'k' && !e.shiftKey ? () => { leaveSetup(); $('search').focus(); $('search').select(); }
+  const go = k === 'k' && !e.shiftKey ? () => { leaveSetup(); if (innerWidth <= 760) document.body.classList.add('side-open'); $('search').focus(); $('search').select(); }
     : k === 'o' && e.shiftKey ? () => { document.body.classList.remove('side-open'); leaveSetup(); newChat(); }
     : k === ',' ? () => { if ($('setup').hidden) openSetup(); else closeSetup(); }
     : k === 'u' && !e.shiftKey ? () => { leaveSetup(); $('file').click(); }
     : k === '.' ? () => { if (!$('stop').hidden) $('stop').click(); }
-    : k === '/' ? () => { openSetup('about'); $('keys-card').scrollIntoView({ block: 'nearest' }); } : null;
+    : k === '/' ? () => { openSetup('general'); $('keys-card').scrollIntoView({ block: 'nearest' }); } : null;
   if (go) { e.preventDefault(); go(); }
 });
 // Arrow up in an empty message box: edit the last message.
@@ -2656,7 +2676,7 @@ async function startTalk() {
   finally { talk.asking = false; }
   talk.on = true; $('talk').classList.add('on'); $('talk').title = 'End talk mode (Esc)';
   $('talk-bar').hidden = false;
-  if (!voiceState.installed) flashHint('Tip: download the natural voice in "Setup" → Voice & speech for a much better voice.');
+  if (!voiceState.installed) flashHint('Tip: download the natural voice in "Setup" → Voice for a much better voice.');
   else if (!voiceState.running) api('/api/voice/warm', { method: 'POST' }).then(() => { voiceState.running = true; }).catch(() => {});   // ready before the first answer
   talkLoop();
 }
@@ -2828,27 +2848,29 @@ function showThemeButton() {
   const label = { system: `Theme: same as ${OS_NAME}`, light: 'Theme: light', dark: 'Theme: dark' }[theme];
   b.title = label + ' (click to change)'; b.setAttribute('aria-label', label);
 }
+function setTheme(t) { theme = t; try { localStorage.setItem('oak.theme', theme); } catch {} applyTheme(theme); showThemeButton(); showTheme(); }
+// 2.202: the same choice in Setup → General.
+function showTheme() { for (const b of $('theme-pick').children) { b.classList.toggle('on', b.dataset.theme === theme); b.setAttribute('aria-pressed', String(b.dataset.theme === theme)); } }
+$('theme-pick').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTheme(b.dataset.theme); });
 $('theme').addEventListener('click', () => {
-  theme = { system: 'light', light: 'dark', dark: 'system' }[theme] || 'system';
-  try { localStorage.setItem('oak.theme', theme); } catch {}
-  applyTheme(theme); showThemeButton();
+  setTheme({ system: 'light', light: 'dark', dark: 'system' }[theme] || 'system');
   flashHint({ system: `Theme: same as ${OS_NAME}.`, light: 'Theme: light.', dark: 'Theme: dark.' }[theme]);
 });
 showThemeButton();
 
-// 2.24: after an update, say once (per update) how it went; Setup → Engine keeps the details.
+// 2.24: after an update, say once (per update) how it went; Setup → About & updates keeps the details.
 const updateNews = (tries = 0) => getJson('/api/update').then(u => {
   // Right after an update the updater is still writing down how it went: ask again for up to 30 seconds.
   if (u.finishing && tries < 20) { setTimeout(() => updateNews(tries + 1), 1500); return; }
   const g = u.github && u.github.last;
   if (g && g.newer && !u.staged) {   // 2.27: a newer release on GitHub, said once per version
     let seenGh = ''; try { seenGh = localStorage.getItem('oak.ghSeen') || ''; } catch {}
-    if (seenGh !== g.version) { try { localStorage.setItem('oak.ghSeen', g.version); } catch {} setTimeout(() => flashHint(`Oakbloom ${g.version} is available. Setup → Engine → Download.`), 1500); }
+    if (seenGh !== g.version) { try { localStorage.setItem('oak.ghSeen', g.version); } catch {} setTimeout(() => flashHint(`Oakbloom ${g.version} is available. Setup → About & updates → Download.`), 1500); }
   }
   if (!u.last) return;
   let seen = ''; try { seen = localStorage.getItem('oak.updateSeen') || ''; } catch {}
   if (seen === u.last.at) return;
   try { localStorage.setItem('oak.updateSeen', u.last.at); } catch {}
-  setTimeout(() => flashHint(u.last.ok ? `Updated to Oakbloom ${u.last.version}.` : `${u.last.message.replace(/[^.!?]$/, '$&.')} Details: Setup → Engine.`, u.last.ok ? 8000 : 20000), 1200);   // a failure takes longer to read
+  setTimeout(() => flashHint(u.last.ok ? `Updated to Oakbloom ${u.last.version}.` : `${u.last.message.replace(/[^.!?]$/, '$&.')} Details: Setup → About & updates.`, u.last.ok ? 8000 : 20000), 1200);   // a failure takes longer to read
 }).catch(() => {});
 updateNews();

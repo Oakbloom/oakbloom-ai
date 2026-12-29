@@ -2,6 +2,7 @@
 'use strict';
 const thinkOff = require('./thinking').off;
 const ctx = require('./ctx');
+const { plainLines } = require('./plainsteps');
 const LINUX = process.platform === 'linux';   // 2.75: Linux names its own things in the help text (same length)
 const path = require('path');
 const BP = require('./bestpart');
@@ -69,27 +70,31 @@ const SYSTEM = require('./platform').systemName();
 // What the model knows about the app itself. 2.48: with tools it is read on request (oakbloom_help) instead of being sent in
 // every chat (about 570 tokens); without tools it stays in the instructions.
 // 2.112.3: only in oakbloom_help. A chat with everything off gets the text below in its instructions, and should not pay for this.
-const ABOUT_BROWSER = 'The Browser button at the top right ' + (LINUX ? '' : 'of a chat (in Oakbloom\'s own window on Windows 11) ') + 'opens a browser next to the chat that the user and you both can use; it has its own sign-ins, cleared in Setup → About. ';
-// 2.120: and for the voices under Setup → Voice & speech.
-const ABOUT_SPEECH = 'When asked in a chat ("make a sound file of this", "put a voice over the video"), Oakbloom makes sound files of a text and puts a voice over a video, with the natural voice, or with the user\'s own voice from a recording of 10 seconds (Setup → Voice & speech → Your own voice, Chatterbox, an extra download of 1.2 GB). ';
+const ABOUT_BROWSER = 'The Browser button at the top right ' + (LINUX ? '' : 'of a chat (in Oakbloom\'s own window on Windows 11) ') + 'opens a browser next to the chat that the user and you both can use; it has its own sign-ins, cleared in Setup → General. ';
+// 2.120: and for the voices under Setup → Voice.
+const ABOUT_SPEECH = 'When asked in a chat ("make a sound file of this", "put a voice over the video"), Oakbloom makes sound files of a text and puts a voice over a video, with the natural voice, or with the user\'s own voice from a recording of 10 seconds (Setup → Voice → Your own voice, Chatterbox, an extra download of 1.2 GB). ';
 // 2.115: the same for the models under Setup → Pictures & video.
 const ABOUT_PICTURES = 'Setup → Pictures & video has models that make pictures, change pictures and make short videos (LTX-2.5: 5, 15 or 30 seconds with sound, 30 GB, needs 64 GB of memory; Wan 2.2: 5 seconds, silent and slower, 24 GB, needs 32 GB of memory; both need a graphics card with 12 GB; Setup chooses between them); once downloaded, the user just asks for one in a chat. ';
 // 2.174: and for working on the computer itself.
 const ABOUT_COMPUTER = LINUX || process.platform === 'win32' ? 'To install programs or drivers, change settings or find faults on the computer itself, the user turns on Tools → This computer in a chat (you then run commands there, and they allow each change), or types oakbloom in a terminal. ' : '';
+// 2.203: asked "where do I change the workspace folder?" and "how do I add a connector?", it did not know, or asked which kind.
+const ABOUT_SETUP = 'Setup → General: theme, keep running when the window is closed, keyboard shortcuts (Ctrl+/). Setup → Model: also the engine, this computer\'s parts, and where the models are saved. ' +
+  'Setup → Files & folders → Change folder moves the folder where files are saved, with its files. Setup → Tools & programs: connectors (MCP: other programs and services you can then use) are added, switched on and off and removed there, and tools like CadQuery; the user can also ask for one in a chat. It also lets other programs use Oakbloom\'s model. ' +
+  'Setup → About & updates: the version, and updates from GitHub or from a file. ';
 const ABOUT_MODELS = 'Qwen 4 (the standard one), Gemma 4 (faster, simpler; the standard one on graphics cards under 8 GB) and Muse Glimmer 1.5 (strong at code and jobs with many steps, needs a graphics card with 24 GB), each also in an uncensored version. ';
 const ABOUT =
     'About Oakbloom AI: ' +
       'The left side lists chats (Pinned, by day, and Projects: folders with their own instructions and files). "Setup" at the bottom left installs the engine and downloads models: ' +
       'Setup → Model has the models to choose from: ' + ABOUT_MODELS + 'The chosen one answers from the next message on, in open chats too. ' +
       'The message box: + attaches pictures, sound recordings, PDF, Word, Excel and PowerPoint files (or paste a screenshot with Ctrl+V); Tools turns on Web (search the internet) and Research (deeper research over many searches), and sets Thinking for this chat: Default (the model\'s own setting), Less, More or Off; ' +
-      'the microphone turns speech into text with small listening models (Whisper, Setup → Voice & speech). ' +
-      'The speaker icon under an answer reads it aloud: with the natural voice (Setup → Voice & speech tab: LFM3-Audio from Liquid AI, Swedish and English; it has two voices, Female and Male) or else with ' + (LINUX ? 'the system\'s' : 'Windows\'') + ' more robotic voices. ' +
-      'The waveform button next to the microphone starts talk mode: the user talks, Oakbloom writes it down, you answer, and your answer is read aloud. You cannot change how you sound yourself; point the user to the Voice & speech tab in Setup for the voice. ' +
+      'the microphone turns speech into text with small listening models (Whisper, Setup → Voice). ' +
+      'The speaker icon under an answer reads it aloud: with the natural voice (Setup → Voice: LFM3-Audio from Liquid AI, Swedish and English; it has two voices, Female and Male) or else with ' + (LINUX ? 'the system\'s' : 'Windows\'') + ' more robotic voices. ' +
+      'The waveform button next to the microphone starts talk mode: the user talks, Oakbloom writes it down, you answer, and your answer is read aloud. You cannot change how you sound yourself; point the user to Setup → Voice. ' +
       'Word, Excel, PowerPoint and PDF files you make with create_document appear in the chat with an Open button and are saved in the workspace folder (' + (LINUX ? 'Documents/Oakbloom/Workspace' : 'Documents\\Oakbloom\\Workspace') + '; in a project\'s chats the project\'s own folder, Projects in the Oakbloom folder). ' +
-      'Jobs that need a terminal (git, npm, pip) need the Full workspace: Setup → Workspace → Full workspace, a sealed Linux ' + (LINUX ? 'container' : 'computer inside Windows') + '. ' +
-      ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH +
+      'Jobs that need a terminal (git, npm, pip) need the Full workspace: Setup → Files & folders → Full workspace, a sealed Linux ' + (LINUX ? 'container' : 'computer inside Windows') + '. ' +
+      ABOUT_SETUP + ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH +
       'You can also search the user\'s earlier chats when they refer to one (this can be switched off in Setup → Memory). ' +
-      'The user can let you read their own folders (Setup → Workspace → Your folders); you can never change files there. ' +
+      'The user can let you read their own folders (Setup → Files & folders → Your folders); you can never change files there. ' +
       'Memory (facts you remember about the user) can be seen and edited in "Setup" → Memory; there the user can also write their own instructions for how you answer in every chat. Everything runs on this computer; only web searches go to the internet.';
 // 2.199: the same for a chat in the terminal, which has none of the window's buttons (seen: "how do I change model" was answered with
 // "Setup, bottom left"). Read instead of ABOUT, and shorter.
@@ -104,14 +109,14 @@ const ABOUT_TERMINAL =
       'Everything runs on this computer; only web searches go to the internet.';
 // 2.194: only a chat that can open the file is told (one made up a logo of its own).
 const LOGO = path.join(__dirname, '..', LINUX ? 'ai.oakbloom.Oakbloom.svg' : 'oakbloom.ico');
-const APP_HELP = { type: 'function', function: { name: 'oakbloom_help', description: 'How Oakbloom AI (this app) works: its settings, buttons, models, voice, memory and files. Call it before you answer a question about the app.', parameters: { type: 'object', properties: {} } } };
+const APP_HELP = { type: 'function', function: { name: 'oakbloom_help', description: 'How Oakbloom AI (this app) works: settings, buttons, models, connectors, voice, memory, files. Call it before you answer about the app.', parameters: { type: 'object', properties: {} } } };
 function systemPrompt(tools, now = new Date(), files = null, memories = null, research = false, model = '', project = null, talk = false, summary = null, instructions = '', connectorNotes = null, computerRules = null, said = '', terminal = false) {
   const who = modelIdentity(model);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const date = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const byTool = tools.some(t => t.function.name === 'oakbloom_help');
   // 2.49: with the tool, its own description says when to call it, and its result says to answer only from it.
-  const HELP_LINE = byTool ? null : '(Use this when the user asks how the app works; do not search the web for it.) ' + ABOUT.replace(ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH, '');
+  const HELP_LINE = byTool ? null : '(Use this when the user asks how the app works; do not search the web for it.) ' + ABOUT.replace(ABOUT_SETUP + ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH, '');
   const hasLook = tools.some(t => t.function.name === 'look_at_page');
   const lines = [
     `You are ${who.name}${who.maker ? `, an open AI model by ${who.maker}` : ''}${who.uncensored ? ' (an uncensored version, changed by someone else)' : ''}, a helpful assistant running on the user's own computer${computerRules || !SYSTEM ? '' : ` (${SYSTEM})`} in the app Oakbloom AI. Oakbloom is the app, not your name: if asked who you are, say ${who.name}${who.maker ? ` by ${who.maker}` : ''}, running in Oakbloom AI.`,
@@ -135,7 +140,7 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
         : 'You cannot change an existing picture: to change one you made, call make_picture again with a full prompt; for pictures the user attached, say that editing needs the FLUX.2 klein model from "Setup" → Pictures & video. ') +
       (terminal ? 'The picture is saved as a file; say where. ' : 'The picture is shown in the chat by itself. ') + 'Make one picture per request unless the user asks for more, and never say that you made a picture without calling the tool.');
   else if (tools.length && !(computerRules && !require('./pictures').wantsPicture(said))) lines.push(
-    'You cannot make photos or artwork yet. If the user asks for a photo, painting or other realistic picture, say that Oakbloom can make them with a picture model ' +
+    'You cannot make photos or artwork yet. If the user asks for a picture, photo or painting of something (not a chart: make that as a picture file with a program), always say that Oakbloom can make them with a picture model ' +
       'that the user can download ' + (terminal ? 'in its window (oakbloom window), under Setup → Pictures & video.' : 'under "Setup" → Pictures & video; you can offer an svg drawing.'));
   if (names.has('search_document')) {
     lines.push('Large attached documents (marked [doc:id]) are not in the chat in full, only their start. To answer about one, search it with search_document ' +
@@ -268,7 +273,11 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
 // Attached text files go in front of the message, each wrapped so the model knows where it starts and ends.
 function withFiles(content, files) {
   if (!files || !files.length) return content;
-  const blocks = files.map(f => `<file name="${String(f.name).replace(/"/g, "'")}">\n${f.text}\n</file>`);
+  // at (2.203): where the file itself is, for the steps that work with it (lib/attached.js).
+  const blocks = files.map(f => `<file name="${String(f.name).replace(/"/g, "'")}"${f.at ? ` saved_at="${f.at}"` : ''}>\n${f.short || f.text}\n</file>`);
+  // A model rebuilt the user's workbook with create_document: right numbers, but the user's own formats and other sheets were gone.
+  const kinds = [...new Set(files.filter(f => f.at).map(f => ({ x: 'openpyxl', d: 'python-docx', p: 'python-pptx' }[(/\.([xdp])(?:ls|oc|pt)[xm]$/i.exec(f.name) || [])[1]?.toLowerCase()])).filter(Boolean))];
+  if (kinds.length) blocks.push(`(To change ${files.length > 1 ? 'such a file' : 'this file'}, change the saved one with run_python and ${kinds.join(', ')} and save it under a new name: its look stays. create_document only makes new, plain files.)`);
   const only = 'The user sent only the attached file' + (files.length > 1 ? 's' : '') + ', with no message. Work out what they most likely want ' +
     '(for example a review or a summary). Answer in English, unless the file itself is written in another language.';
   return blocks.join('\n\n') + (content ? `\n\n${content}` : `\n\n${only}`);
@@ -285,7 +294,8 @@ const MAX_SHOTS = 2;
 function touchedHere(rows, p) {
   const norm = x => String(x || '').trim().replace(/\\/g, '/').replace(/^~\/Workspace\/?/i, '').replace(/^\/?workspace\/?/i, '').replace(/^\.\//, '').toLowerCase();
   const want = norm(p);
-  return rows.some(r => r.role === 'tool' && r.data && r.data.ok && !r.data.notWritten && ['write_file', 'edit_file', 'read_file', 'create_document'].includes(r.data.name) && norm(r.data.args && r.data.args.path) === want);
+  return rows.some(r => r.role === 'tool' && r.data && r.data.ok && !r.data.notWritten && ((['write_file', 'edit_file', 'read_file', 'create_document'].includes(r.data.name) && norm(r.data.args && r.data.args.path) === want)
+    || (Array.isArray(r.data.files) && r.data.files.some(f => typeof f === 'string' && norm(f) === want))));   // 2.203: made by a script of this chat
 }
 
 function maxLooks(model) {
@@ -1008,12 +1018,28 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   // The parts Oakbloom builds are already in the part's own axes (round 297: turned once more, they lay on their side).
   const partShot = (stl, text) => shot(() => { const p3 = require('./parts3d'); return p3.render([{ tri: p3.readMesh(stl), color: [110, 150, 205] }], { size: 640 }); }, text);
   const pct = sc => (sc ? `${Math.round(sc.w05)}\u00a0% of the scan within 0.5\u00a0mm` : 'not compared');
+  // 2.202: one clock and one status line for the whole of Oakbloom's own build. The line is sent again every 30 s, so
+  // its minutes move in every step (the longest ones, flat levels and the pieces, stood still for up to 20 minutes and
+  // the job looked dead), and the minutes no longer start again at 0 when the pieces follow another build.
+  let jobT0 = 0, jobLine = null, jobNote = '';
+  const sayStage = () => emit({ type: 'status', text: `Oakbloom is building the part: ${jobLine}${jobNote} (${Math.round((Date.now() - jobT0) / 60000)} min so far)…` });
+  const stage = t => { jobLine = t; sayStage(); };
   const buildPieces = async scan => {
     const data = require('./parts3d').sketchesOf(scan), call = cadCall();
     if (!data || !call) return null;
+    jobT0 = Date.now(); jobLine = null; jobNote = '';
+    const jobTick = setInterval(() => { if (jobLine && !signal.aborted) sayStage(); }, +process.env.OAK_STAGE_MS || 30000);
     // 2.70: the build can take over 5 minutes (round 269: 5-6.5 on the race bracket); the engine would put the model to
     // sleep and the next call would load it and read the whole chat again (65-82 s). Keep it awake while building.
-    const awake = llama.keepAwake && !OFF.has('awake') ? setInterval(() => llama.keepAwake(model), 90000) : null;
+    // 2.202: not when the PC's memory is nearly full. The build runs on the processor and needs memory of its own; a
+    // model held awake beside it (about 18 GB on a 32 GB laptop) left 1.5 GB free and a 5 minute step took over 20.
+    // The engine then puts the model to sleep after its usual idle time and loads it again for the answer.
+    let toldTight = false;
+    const awake = llama.keepAwake && !OFF.has('awake') ? setInterval(() => {
+      const os = require('node:os');
+      if (!OFF.has('awaketight') && BP.memoryTight(os.freemem(), os.totalmem())) { if (!toldTight) { toldTight = true; console.log(`[best] ${String(chatId).slice(0, 8)}: memory is nearly full (${Math.round(os.freemem() / 2 ** 20)} MB free): the model is not kept awake during the build`); } return; }
+      llama.keepAwake(model);
+    }, 90000) : null;
     try {
       try { await call('design.use', { design: null }); } catch {}   // a new build: the part of an earlier one is no longer the one in work
       const b = await buildBest(scan, data, call);
@@ -1024,7 +1050,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       inWork = b && (b.method === 'levels' || b.method === 'skin') && b.design ? b.design : undefined;
       try { await call('design.use', { design: inWork || null }); } catch {}
       return b;
-    } finally { if (awake) clearInterval(awake); }
+    } finally { if (awake) clearInterval(awake); clearInterval(jobTick); jobLine = null; }
   };
   // 2.84: two ways to build, and the closer one stays. Pieces from the sketches (above all for prismatic, machined
   // parts; editable, named sizes) and the skin (oak_skin.py: the scan's whole top and whole bottom as one smooth surface
@@ -1043,7 +1069,6 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     let scExe = null; try { scExe = connectors && connectors.program ? connectors.program(/^solidcraft-cli$/i) : null; } catch {}
     const withSc = scExe ? { solidcraft: scExe } : {};
     const ask = async (c, q) => { try { const r = await call(c, q); return BP.failed(r) ? { err: String(r && r.text).replace(/\s+/g, ' ').slice(0, 160) } : BP.readJson(r); } catch (e) { return { err: e.message }; } };
-    const t0 = Date.now(), stage = t => emit({ type: 'status', text: `Oakbloom is building the part: ${t} (${Math.round((Date.now() - t0) / 60000)} min so far)…` });
     stage('looking at what kind of part it is');
     const pick = await ask('scan.pick', { scan, ...(frame ? { frame } : {}) });
     if (!pick || pick.err) { console.log(`[skin] ${id}: no picker (${pick ? pick.err : 'no answer'}); pieces only`); return buildPiecesNow(scan, data, call); }
@@ -1055,8 +1080,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       // each hole from the side is a cut through the two big surfaces (10-20 s): the line is sent again so its minutes move (round 286)
       const line = 'a smooth skin over the scan' + (pick.side_holes ? `, with ${pick.side_holes === 1 ? 'a hole' : pick.side_holes + ' holes'} from the side` : '');
       stage(line);
-      const tick = setInterval(() => stage(line), 30000);
-      let info; try { info = await ask('scan.skin', { scan, step, stl, design, ...(frame ? { frame } : {}) }); } finally { clearInterval(tick); }
+      const info = await ask('scan.skin', { scan, step, stl, design, ...(frame ? { frame } : {}) });
       if (!info || info.err || !info.valid) { console.log(`[skin] ${id}: not built (${info ? info.err || 'not one valid solid' : 'no answer'})`); return null; }
       stage('comparing the skin with the scan');
       // compared here without the chat's memory of earlier compares: this is Oakbloom choosing between its own two builds
@@ -1085,17 +1109,21 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       let c = null, score = null; try { c = p3.compare(stl, scan); score = c.score ? { ...c.score, scan, model: stl } : null; if (score) c.score = score; } catch {}
       // 2.99: built along one direction but not close (openings from the side that are not round stay filled): from
       // its sides as well, and the closer one stays under the same file names.
+      let shownFirst = false;
       if (score && !info.sides && BP.sidesWorthTrying(score, info) && !signal.aborted && !offs.includes('sides') && !offs.includes('sides2')) {
+        shownFirst = true;
         const fs = require('fs'), alt = k => BP.nameFor(dir, scan, 'sides', k), files = [[alt('step'), step], [alt('stl'), stl], [alt('py'), design]];
+        // 2.202: the first version is shown and named while the second is built (it lay in the Parts folder with no word)
+        partShot(stl, `A first version: flat levels and walls, as real faces (${info.faces} faces): ${pct(score)}`);
+        jobNote = firstNote(score, step);
         stage('the part from its three sides as well');
-        const tick2 = setInterval(() => stage('the part from its three sides as well'), 30000);
-        let s3; try { s3 = await ask('scan.sides', { scan, step: alt('step'), stl: alt('stl'), design: alt('py'), ...withSc, ...(frame ? { frame } : {}) }); } finally { clearInterval(tick2); }
+        const s3 = await ask('scan.sides', { scan, step: alt('step'), stl: alt('stl'), design: alt('py'), ...withSc, ...(frame ? { frame } : {}) });
         let c3 = null, sc3 = null;
         if (s3 && !s3.err && s3.valid) { try { c3 = p3.compare(alt('stl'), scan); sc3 = c3.score ? { ...c3.score, scan, model: stl } : null; } catch {} }
         const win = BP.sidesBetter(sc3, score, s3 && info ? { sides: s3.faces, levels: info.faces, patch: info.simple_area < 99.5 && s3.simple_area >= 99.5, slopes: info.slopes || 0 } : null);
         console.log(`[levels] ${id}: along one direction ${Math.round(score.w05)}/${Math.round(score.b05 || 0)} % within 0.5 mm (scan to part / part to scan), ${info.faces} faces; from its sides ${sc3 ? `${Math.round(sc3.w05)}/${Math.round(sc3.b05 || 0)} %, ${s3.faces} faces` : `not built (${s3 ? s3.err || 'not one valid solid' : 'no answer'})`}: ${win ? 'the sides build stays' : 'the levels build stays'}`);
+        jobNote = '';
         if (win) {
-          partShot(stl, `Flat levels and walls, as real faces (${info.faces} faces): ${pct(score)}`);
           try {
             for (const [from, to] of files) { if (to === design) { const a = path.basename(from, '.py'), b2 = path.basename(to, '.py'); fs.writeFileSync(to, fs.readFileSync(from, 'utf8').split(a).join(b2)); fs.unlinkSync(from); } else fs.renameSync(from, to); }
             // 2.134: the sides build's feature list takes the place of the levels build's
@@ -1110,10 +1138,13 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       // replaced is removed.
       const flist = design.replace(/\.py$/, '-features.json');
       if (!info.features || info.features.file !== flist) { try { require('fs').unlinkSync(flist); } catch {} }
-      partShot(stl, `${info.sides ? 'The part from its sides' : 'Flat levels and walls'}, as real faces (${Number(info.faces).toLocaleString('en-GB')} faces): ${pct(score)}`);
+      if (!shownFirst || info.sides) partShot(stl, `${info.sides ? 'The part from its sides' : 'Flat levels and walls'}, as real faces (${Number(info.faces).toLocaleString('en-GB')} faces): ${pct(score)}`);
       console.log(`[levels] ${id}: built in ${info.seconds} s, ${info.levels.join('+')} levels, ${info.regions} regions, ${info.faces} faces, ${(info.round_holes || []).length} round holes, ${(info.side_holes || []).length} from the side, ${(info.rounds || []).reduce((n, r) => n + r.edges, 0)} rounded edges${(info.drafts || []).length ? `, draft ${info.drafts.map(d => d.deg + '° on ' + d.walls).join(', ')}` : ''}; ${score ? `${Math.round(score.w03)}/${Math.round(score.w05)} % of the scan within 0.3/0.5 mm` : 'no compare'}`);
       return score ? { ran: 0, failed: [], edges: 0, slabs: 0, step, stl, compare: c, score, design: info.design || null, names: info.names || [], program: cadName(), method: 'levels', levels: info } : null;
     };
+    // for the user's status line only: no model text
+    // (2.203: after the build from the sides it is the second, better version that is ready, and the line says so)
+    function firstNote(sc, file, second) { return sc ? `; ${second ? 'a better version' : 'first version'} ready: ${Math.round(sc.w05)} % within 0.5 mm, ${path.basename(file)}` : ''; }
     const drop = b => { for (const x of b ? [b.step, b.stl, b.design, b.design && b.method === 'skin' && b.design.replace(/\.py$/, '.npz'), b.levels && b.levels.features && b.levels.features.file] : []) { try { if (x) require('fs').unlinkSync(x); } catch {} } };
     const L = await levels();
     if (L && BP.levelsDone(L.score)) {
@@ -1121,7 +1152,11 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       appFiles.add(L.step); if (L.design) appFiles.add(L.design); if (L.levels && L.levels.features) appFiles.add(L.levels.features.file);
       return L;
     }
+    // 2.203: Stop pressed during the own build: nothing more is built, shown as built or written to the log as built
+    if (signal.aborted) { console.log(`[levels] ${id}: stopped by the user; nothing more is built`); if (L) { appFiles.add(L.step); if (L.design) appFiles.add(L.design); } return L || null; }
+    if (L) jobNote = firstNote(L.score, L.step, !!(L.levels && L.levels.sides));
     const other = await buildOther();
+    jobNote = '';
     if (!L) return other;
     const kind = other && other.method === 'skin' ? 'skin' : 'pieces';
     let faces = null;
@@ -1163,7 +1198,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   };
   const buildPiecesNow = async (scan, data, call) => {
     // 2.81: say which stage the build is at (a cast cover took 13 minutes with nothing new on screen)
-    const t0 = Date.now(), stage = t => emit({ type: 'status', text: `Oakbloom is building the part: ${t} (${Math.round((Date.now() - t0) / 60000)} min so far)…` });
+    if (signal.aborted) return null;                        // (2.203: stopped: no stage line, no commands, no "built" in the log)
     let cmds = BP.commands(data, { named: !String(process.env.OAK_OFF || '').split(',').includes('named') });
     stage(`${cmds.filter(c => c.command === 'solid.extrude').length} pieces and cuts`);
     await call('file.new', {});
@@ -1275,8 +1310,30 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   let ownLooks = 0;                        // 2.188: pages Oakbloom opened itself, because the model was about to answer without
   const head = headway.make();             // 2.194: does the job get anywhere? Then it has more steps, else it is asked to finish
   let more = 0, stale = false, early = tools.early && !continuesText(rowsNow()) ? await tools.early().catch(() => null) : null;
+  // 2.203: a scan job in plain words ("make a CAD part from the scan bracket.stl in my Parts folder", or with the scan
+  // attached): Oakbloom reads the scan's outlines itself as the first step of the answer, as if the model had asked, and
+  // its own build follows from that. Not when the user named another program for the job, and not once a part of
+  // this chat's scan has been traced or built (lib/scanask.js; no words for the model).
+  let scanFirst = null;
+  if (!early && appFirst() && !OFF.has('scanask') && toolNames.includes('part_sketches') && !research && !talk) {
+    try {
+      const all = store.messages(chatId), mine = all.filter(r => r.role === 'user' && !(r.data && r.data.hidden));
+      const lastU = mine[mine.length - 1];
+      const filesOf = r => (r.data && Array.isArray(r.data.files) ? r.data.files.map(f => String((f && f.name) || '')) : []);
+      const before = all.some(r => (r.role === 'tool' && r.data && (r.data.name === 'part_sketches' || /^This step was not run\. A part is built from a scan/.test(String(r.content || '')))) || (r.role === 'assistant' && r.data && Array.isArray(r.data.partFiles) && r.data.partFiles.length));
+      const other = !!(connectors && connectors.namedAny && connectors.namedAny()) && !/cad[- ]?query/i.test(String((lastU || {}).content || ''));
+      if (lastU && all[all.length - 1] === lastU && !before && !other) {
+        const j = require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: mine.slice(0, -1).flatMap(filesOf), parts: tools.partsList ? tools.partsList() : [] });
+        if (j) { scanFirst = j; console.log(`[first] ${String(chatId).slice(0, 8)}: a scan job in plain words; Oakbloom reads ${j.file} itself as the first step`); }
+      }
+    } catch {}
+  }
   const nos = new Map();                   // 2.174: what the user said no to in this answer (This computer)
   const seen = new Map();                  // 2.39.2: tool call + arguments → its result, to notice repeated steps
+  // 2.203: how many new steps have changed something so far. A step is only "the same again" when nothing changed since (seen: a part saved
+  // again under the same name after it was mended was held back as already done). A change made twice counts once, so a loop is still noticed.
+  let changes = 0;
+  const changing = name => /^(write_file|edit_file|create_document|run_\w+)$/.test(name) || !!(connectors && connectors.has(name) && !(connectors.looksOnly && connectors.looksOnly(name)));
   // 2.47: Oakbloom's own part tools too (seen on a test PC: the same feature search 7 times in a row, each with its picture).
   const guarded = name => (connectors && connectors.has(name)) || PART_TOOLS.test(name);
   const alike = new Map();                 // 2.39.2: the same kind of step with only the numbers changed → how often
@@ -1403,7 +1460,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     let looped = false, sinceCheck = 0, overthought = false;
     const hurryNow = hurry; hurry = false;
     // 2.188: the install the user just said yes to on its card is run as it was shown there; the model starts with its result.
-    const first = rounds === 1 && early ? { name: 'find_tool', args: { query: early.query || (early.install || early.suggest).name } } : rounds === 1 && !finalRound && tools.computer && tools.computer.first || (endLook ? { name: 'look_at_page', args: { file: tools.computer.unseen } } : null);
+    const first = rounds === 1 && early ? { name: 'find_tool', args: { query: early.query || (early.install || early.suggest).name } } : rounds === 1 && !finalRound && scanFirst ? { name: 'part_sketches', args: { path: connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir ? path.join(connectorNotes[0].partsDir, scanFirst.file) : scanFirst.file } } : rounds === 1 && !finalRound && tools.computer && tools.computer.first || (endLook ? { name: 'look_at_page', args: { file: tools.computer.unseen } } : null);
     try {
       last = first ? { content: '', thinking: '', toolCalls: [{ id: require('crypto').randomUUID(), name: first.name, arguments: JSON.stringify(first.args) }], finishReason: 'tool_calls', stats: {} } : await llama.streamChat({
         model, messages, tools: bare ? [] : toolDefs, signal: round.signal,
@@ -1685,10 +1742,13 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (!refused && args !== null && !namedJob && toolNames.includes('suggest_tool') && !/cadquery/i.test(cadName() || '') &&
           (call.name === 'part_sketches' || (connectors && connectors.has(call.name) && /__(call_command|batch)$/.test(call.name)))) {
         const all = store.messages(chatId);
-        const hasScan = all.some(r => r.role === 'user' && r.data && Array.isArray(r.data.files) && r.data.files.some(f => /\.(stl|obj)$/i.test(String(f.name || ''))));
+        const hasScan = all.some(r => r.role === 'user' && r.data && Array.isArray(r.data.files) && r.data.files.some(f => /\.(stl|obj)$/i.test(String(f.name || '')))) || !!scanFirst;
         const offered = all.some(r => r.role === 'tool' && r.data && r.data.suggest && r.data.suggest.id === 'cadquery');
         const sd = ((fullByName && fullByName.get('suggest_tool')) || allDefs.find(d => d.function.name === 'suggest_tool') || {}).function;
         const open = sd && sd.parameters && sd.parameters.properties && sd.parameters.properties.id && (sd.parameters.properties.id.enum || []).includes('cadquery');
+        // 2.203: the card is on the screen since a step of this same answer: nothing is started in another program meanwhile
+        if (hasScan && offered && open && rowsNow().slice(rowsNow().map(r => r.role).lastIndexOf('user') + 1).some(r => r.role === 'tool' && r.data && r.data.suggest && r.data.suggest.id === 'cadquery'))
+          refused = { ok: false, notWritten: true, summary: 'not run', text: 'This step was not run: the "Add CadQuery" card is shown to the user. Tell them in one or two sentences to press Add, and stop there.' };
         if (hasScan && !offered && open) {
           const r = await tools.execute('suggest_tool', { id: 'cadquery', reason: 'Oakbloom builds a clean, editable part from a scan with CadQuery.' }, signal).catch(() => null);
           if (r && r.suggest) {
@@ -1725,7 +1785,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           refused = { ok: false, summary: 'arguments do not fit', text: `Error: ${call.name} was not run, because its arguments do not fit: ${c.bad.join('; ')}.\n\nThe arguments of ${call.name}:\n${(schemaText(fullByName.get(call.name).function.parameters) || '  (none)').slice(0, 3000)}` };
         }
       }
-      if (!refused && prev && prev.same && guarded(call.name)) refused = { ok: true, notWritten: true, summary: 'already done',
+      if (!refused && prev && prev.same && prev.at === changes && guarded(call.name)) refused = { ok: true, notWritten: true, summary: 'already done',
         text: `Not run again: you have already done exactly this step twice in this answer, with the same result:\n${prev.text.slice(0, 600)}${prev.text.length > 600 ? "\n[…]" : ""}\nUse that result and go on to the next step of your plan (for a scan: start building the part).` };
       if (!refused && args !== null && connectors && connectors.has(call.name)) {
         const mine = overScan(call.name, args, store.messages(chatId), connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir);
@@ -1733,7 +1793,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       }
       if (!refused && args !== null && connectors && connectors.has(call.name) && connectors.needsApproval(call.name)) {
         const who = connectors.connectorOf(call.name);
-        emit({ type: 'approve', id: call.id, connector: who.name, tool: who.tool, label: tools.label(call.name, args), args });
+        emit({ type: 'approve', id: call.id, connector: who.name, tool: who.tool, label: tools.label(call.name, args), plain: plainLines(who.tool, args), args });
         const choice = await connectors.approve(call.name, call.id, signal);
         emit({ type: 'approved', id: call.id, choice });
         if (choice === 'once' || choice === 'chat') allowedHere.add(who.id);
@@ -1804,13 +1864,14 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (key && !refused && call.name !== 'read_result') {
         // 2.112: a picture of the browser has the same words each time: what it shows counts too. 2.197: every picture (seen: a
         // render saved again under the same name was held back as "the same result", and the model called it done unseen).
-        const raw = String(result.text || '') + (result.image ? require('node:crypto').createHash('sha1').update(result.image).digest('hex') : ''), same = !!prev && prev.text === raw;
+        const raw = String(result.text || '') + (result.image ? require('node:crypto').createHash('sha1').update(result.image).digest('hex') : ''), same = !!prev && prev.at === changes && prev.text === raw;
         // 2.45: a long result that is exactly the same as before is not sent again in full (seen: a CAD tool's command list
         // read again and again until the chat was full, on a laptop gear run).
         if (same && String(result.text).length > 1500) result.text = String(result.text).slice(0, 500) + '\n[… the rest is exactly the same as the earlier result of this same step in this answer, so it is left out to save room.]';
         if (same) result.text += '\n(You already did exactly this step earlier in this answer and got the same result. Do not repeat it: go on to the next step of your plan.)';
         if (same && result.image) result = { ...result, image: undefined };   // 2.47: the same picture is not sent a second time
-        seen.set(key, { text: raw, same });   // the tool's own answer, so a third identical step is noticed too
+        if (!prev && result.ok !== false && changing(call.name)) changes++;
+        seen.set(key, { text: raw, same, at: changes });   // the tool's own answer, so a third identical step is noticed too
         // 2.39.2: models also re-measure the same spot with slightly different numbers. From the 6th such step a note
         // asks them to move on; nothing is refused, since building can need many similar steps.
         if (connectors && connectors.has(call.name)) {
@@ -1860,6 +1921,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           emit({ type: 'step', id: call.id, name: call.name, status: 'running', progress: 'building the pieces…' });
           const b = await buildPieces(result.scan).catch(() => null);
           emit({ type: 'status', text: '' });
+          // 2.203: Stop pressed during the own build: the step says so (it showed "done, 9 pieces along z" for a job that built nothing)
+          if (signal.aborted && !(b && b.step)) { result.summary = 'stopped'; result.text += '\n\nThe user pressed Stop while Oakbloom was building the part from these sketches: no part was built.'; }
           if (b && b.step && b.compare) {
             shot(() => b.compare.image, `Kept${b.method === 'levels' ? ' (real faces, easiest to change)' : b.method === 'skin' ? ' (the skin)' : ' (the pieces)'}, against the scan: green on it, yellow close, orange off, red far`);
             usedConnector = true; builtDesign = b;
@@ -1899,7 +1962,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     }
     prog.round(done);
     if (early) {                                             // 2.194: the card says it all; the model is not asked
-      const p = early.install || early.suggest, text = offertext.beside(p, early.cad, offertext.swedish(asked()));
+      const p = early.install || early.suggest, text = offertext.beside(p, early.cad, offertext.swedish(asked()), early.without);
       emit({ type: 'text', text });
       store.addMessage(chatId, 'assistant', text, { stats: totals(), model });
       console.log(`[programs] ${String(chatId).slice(0, 8)}: ${p.name} offered before the first step`);

@@ -15,7 +15,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const openEngine = async () => {
     await pg.goto(B + '/#k=' + K); await wait(1500);
     if (await pg.locator('#welcome:not([hidden])').count()) await pg.evaluate("document.getElementById('welcome').hidden = true");
-    await pg.click('#open-setup'); await wait(600); await pg.click('#setup-tabs button[data-tab=engine]'); await wait(800);
+    await pg.click('#open-setup'); await wait(600); await pg.click('#setup-tabs button[data-tab=about]'); await wait(800);
     await pg.locator('#gh-update').scrollIntoViewIfNeeded();
   };
   await pg.request.post(B + '/api/update/discard', { headers: H });

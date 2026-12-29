@@ -40,11 +40,21 @@ const BOX = 'make a box in SolidCraft, 10x10x50mm with two holes that intesrsect
   assert.deepStrictEqual(await p.early(about(BOX)), { cad: 'SolidCraft' });
   assert(calls.every(c => /application\(\)| -C |^flatpak search/.test(c)), 'only the lists that are already here: ' + calls);
   assert.strictEqual(await p.early(about(BOX, { cadOpen: false })), null, 'added, or offered before'); assert.deepStrictEqual(await p.cad(about(BOX, { cadOpen: false, cadReady: true })), { cad: 'SolidCraft' }, 'CadQuery is there: switched on for the job'); assert.strictEqual(await p.early(about(BOX, { connected: ['SolidCraft'] })), null, 'a connected program does it');
+  { const q = make({ win: false, has: n => n === 'solidcraft', dirs: [path.join(T, 'menu')], exec: async () => ({ code: 1, out: '' }) }), r = await q.early(about(BOX)); assert(r.install.installed && r.install.name === 'SolidCraft' && r.install.start === 'solidcraft' && !r.install.command, 'a command without a menu entry'); assert.strictEqual(q.cadMissing('SolidCraft', about(BOX)), ''); }
+  // 2.203: a tool for a CAD program that is not here (a search, or a registry tool's name and title)
+  for (const [t, want] of [['SolidCraft', 'SolidCraft'], ['solidcraft mcp server', 'SolidCraft'], ['io.github.someone/solidcraft-mcp SolidCraft Tools', 'SolidCraft'], ['CAD tool for Solid Works or Fusion 360', 'SolidWorks'], ['cadquery', ''], ['krita', ''], ['weather', ''], ['', '']]) assert.strictEqual(p.cadMissing(t, about(BOX)), want, t);
+  assert.strictEqual(p.cadMissing('solidcraft', about('add the SolidCraft connector')), '', 'they asked for the connector itself');
   assert.strictEqual((await p.early(about('make a box in freecad'))).install.command, 'sudo dnf install -y freecad', 'one the system has is installed instead');
   assert.deepStrictEqual(await p.early(about('make a box with cadquery')), { cad: '' }); assert.deepStrictEqual(await p.early(about('install CadQuery')), { cad: '' });
   let r = await p.early(about(HELP, { said: BOX + '\n' + HELP })); assert(r.install.turnOn && r.install.name === 'SolidCraft' && !r.install.command && !r.install.installed); assert.deepStrictEqual(r.install.keys, ['solidcraft']);
   assert.strictEqual(await p.early(about(HELP, { worked: true })), null, 'may be meant for the workspace this chat works in');
   r = await p.early(about('please install FreeCAD', { worked: true })); assert(r.install.only && r.install.command === 'sudo dnf install -y freecad');
+  // 2.202: a no to working in the CAD program that is here
+  const no = (last, o) => about(last, { said: `${BOX}\n${last}`, offered: ['solidcraft'], ...o });
+  for (const t of ['Go on without it.', 'Fortsätt utan det.']) assert.deepStrictEqual(await p.early(no(t)), { cad: 'SolidCraft', without: true }, t);
+  assert.strictEqual(await p.early(no('Go on without it.', { offered: [] })), null, 'the no was to another card'); assert.strictEqual(await p.early(no('Go on without it.', { cadOpen: false })), null);
+  assert.deepStrictEqual(await p.cad(no('Go on without it.', { cadOpen: false, cadReady: true })), { cad: 'SolidCraft', without: true });
+  { const { beside, swedish } = L('offertext'), c = { id: 'cadquery', name: 'CadQuery', size: 'about 1.3 GB' }; for (const sv of [false, true]) { const t = beside(c, 'SolidCraft', sv, true); assert(swedish(t) === sv && !/not find|hittade/.test(t), t); } }
   let have = (await p.early(about('install Krita'))).install; assert(have.already && have.installed && have.name === 'Krita', 'it is there, and that is said: ' + JSON.stringify(have));
   assert(/already installed/.test(L('offertext').beside(have, undefined, false)) && /redan installerat/.test(L('offertext').beside(have, undefined, true)));
   let q = await p.offer('krita', { said: 'How do I make a hole in Krita?', last: 'How do I make a hole in Krita?' }); assert(q.ok && !q.install && /answer that yourself/.test(q.text), 'a question is answered, no card');

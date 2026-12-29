@@ -111,7 +111,7 @@ if (OWNWIN) (() => {
     if (p.id) say({ id: p.id, result: p.result, error: p.error });
     if (p.download) { downloads.set(p.download.id, p.download); showDownloads(); }
     if (p.note) { flashHint(p.note); sync(); }      // the box shows the page again, not the refused address
-    if (p.cleared) { if (isOpen) close(); lastUrl = ''; const b = $('web-clear'); b.disabled = false; b.textContent = 'Cleared'; setTimeout(() => { b.textContent = 'Clear sign-ins and history'; }, 2500); }
+    if (p.cleared) { if (isOpen) close(); lastUrl = ''; const b = $('web-clear'); b.disabled = false; b.textContent = 'Cleared'; setTimeout(() => { b.textContent = 'Clear'; }, 2500); }
     if (p.gone && isOpen) { close(); flashHint('The browser stopped. Open it again with the Browser button.'); }
   });
   tell({ do: 'hello' });

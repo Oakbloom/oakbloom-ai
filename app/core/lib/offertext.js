@@ -7,9 +7,13 @@ const SV = W('och|att|det|som|för|på|med|inte|ett|jag|mig|dig|mitt|kan|vill|sk
 const NEAR = /[æø]|(?<!\p{L})(?:jeg|ikke|hvordan|af|og|ich|und|der|que|para|avec|vous)(?!\p{L})/iu;      // Danish, Norwegian and others share small words with it
 const swedish = t => { const s = String(t || '').slice(0, 2000), n = re => (s.match(re) || []).length; return n(SV) > n(EN) && !NEAR.test(s); };
 
-// The answer beside the card. p: the card (programs.js, toolbox.js); cad: the CAD program that was asked for, if the card is CadQuery's.
-function beside(p, cad, sv) {
+const NO = ['Go on without it.', 'Fortsätt utan det.'], goesWithout = t => NO.includes(String(t || '').trim());      // the button's message, see buttons()
+// The answer beside the card. without: they said no to working in that program on this computer. p: the card (programs.js, toolbox.js); cad: the CAD program that was asked for, if the card is CadQuery's.
+function beside(p, cad, sv, without = false) {
   const size = String(p.size || '').replace(/ \(.*/, '');
+  if (cad && without) return sv
+    ? `Då gör jag delen själv med CadQuery i stället, och du kan öppna STEP-filen i ${cad}. Knappen på kortet lägger till CadQuery (${size.replace('about', 'ungefär').replace('.', ',')}, en gång) och fortsätter sedan med jobbet.`
+    : `Then I make the part myself with CadQuery instead, and you can open its STEP file in ${cad}. The button on the card adds CadQuery (${size}, once) and then goes on with the job.`;
   if (cad !== undefined) return sv
     ? `${cad ? `Jag hittade inte ${cad} på den här datorn, så jag kan inte arbeta i det. Jag kan göra delen själv med CadQuery i stället, och du kan öppna STEP-filen i ${cad}. ` : ''}Knappen på kortet lägger till CadQuery (${size.replace('about', 'ungefär').replace('.', ',')}, en gång) och fortsätter sedan med jobbet.`
     : `${cad ? `I did not find ${cad} on this computer, so I cannot work in it. I can make the part myself with CadQuery instead, and you can open its STEP file in ${cad}. ` : ''}The button on the card adds CadQuery (${size}, once) and then goes on with the job.`;
@@ -28,11 +32,11 @@ function beside(p, cad, sv) {
 
 // The messages the buttons send in the user's name: { go, no }.
 function buttons(p, sv) {
-  const no = sv ? 'Fortsätt utan det.' : 'Go on without it.', starts = String(p.start || '').includes(' ') ? p.start : '';
+  const no = NO[sv ? 1 : 0], starts = String(p.start || '').includes(' ') ? p.start : '';
   if (p.id) return { no, go: sv ? `${p.name} är tillagt. Använd ${p.name} till det jag bad om.` : `${p.name} is added. Use ${p.name} for what I asked.` };
   if (p.already) return { no, go: sv ? `Visa att ${p.name} fungerar på den här datorn, och säg hur jag startar det.` : `Check that ${p.name} works on this computer, and tell me how to start it.` };
   if (p.installed) return { no, go: sv ? `Använd ${p.name} på den här datorn till det jag bad om.${starts ? ` Det startas med: ${starts}` : ''}` : `Use ${p.name} on this computer for what I asked.${starts ? ` It starts with: ${starts}` : ''}` };
   if (p.turnOn) return { no, go: sv ? `Installera ${p.name} på den här datorn. Ta först reda på hur tillverkaren själv installerar det här.` : `Install ${p.name} on this computer. First look up its maker's own way to install it here.` };
   return { no, go: sv ? `Ja, installera ${p.name} med det här kommandot${p.only ? '' : ' och använd det sedan till det jag bad om'}: ${p.command}` : `Yes, install ${p.name} with this command${p.only ? '' : ', then use it for what I asked'}: ${p.command}` };
 }
-module.exports = { swedish, beside, buttons };
+module.exports = { goesWithout, swedish, beside, buttons };

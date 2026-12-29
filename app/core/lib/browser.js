@@ -177,7 +177,7 @@ function make({ log = () => {}, check = checkUrl } = {}) {
       r.lines.forEach((l, i) => { if (l.toLowerCase().includes(w)) for (let k = Math.max(0, i - 2); k <= Math.min(r.lines.length - 1, i + 2); k++) hit.add(k); });
       if (!hit.size) return { ok: true, sources, summary: 'not found', text: `${head}\n"${find}" is not on this page.` };
       let text = '', prev = -1; for (const i of [...hit].sort((a, b) => a - b)) { if (prev >= 0 && i > prev + 1) text += '…\n'; text += r.lines[i].slice(0, 1000) + '\n'; prev = i; if (text.length > PART) { text += '… (more matches are left out)\n'; break; } }
-      return { ok: true, sources, summary: `lines with "${find.slice(0, 30)}"`, text: `${head}\n${text.trim()}` };
+      return { ok: true, sources, summary: `lines with "${require('./plainsteps').cut(find, 40)}"`, text: `${head}\n${text.trim()}` };
     }
     if (changes && old && bare(old.url) === bare(r.url)) {
       const had = new Map(); for (const l of old.lines) had.set(l, (had.get(l) || 0) + 1);
@@ -195,7 +195,7 @@ function make({ log = () => {}, check = checkUrl } = {}) {
     }
     const lost = GONE.test(r.title) && new URL(r.url).pathname !== '/' ? `\nThis address does not seem to exist. The site's front page is ${new URL(r.url).origin}/ .\n` : '';
     const all = parts(lines), k = Math.min(all.length, Math.max(1, Math.floor(Number(part)) || 1));
-    return { ok: true, sources, summary: (r.title || siteOf(r.url)).slice(0, 80), text: `${head}${lost}\n${all[k - 1].join('\n')}${all.length > 1 ? `\n\n(Part ${k} of ${all.length}. Other parts: browser_read with part, or find a word.)` : ''}` };
+    return { ok: true, sources, summary: require('./plainsteps').cut(r.title || siteOf(r.url), 80), text: `${head}${lost}\n${all[k - 1].join('\n')}${all.length > 1 ? `\n\n(Part ${k} of ${all.length}. Other parts: browser_read with part, or find a word.)` : ''}` };
   }
 
   async function show() {

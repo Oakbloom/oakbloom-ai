@@ -1,4 +1,4 @@
-// Oakbloom Core - 2.27/2.29: updates from Oakbloom's GitHub repo (Setup → Engine → Oakbloom version).
+// Oakbloom Core - 2.27/2.29: updates from Oakbloom's GitHub repo (Setup → About & updates → Version).
 // The repo is public, so checks need no sign-in (GitHub allows 60 such API calls an hour per address; Oakbloom checks
 // every few hours). They can be switched off (cfg.auto = false).
 // 2.193.1: the optional token is gone. One saved by an earlier version is removed from data/github.json at the start: it

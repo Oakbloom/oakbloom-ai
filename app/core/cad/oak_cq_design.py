@@ -227,7 +227,7 @@ class Design:
             tool = _valid(lambda tol: tool.intersect(other, tol=tol), 'ramp')
             if tool.Volume() <= 1e-6:
                 raise CadError(f'nothing of sketch {sketch!r} lies within sketch {within[0]!r}')
-        hint = " (on XZ the sketch's y points down: y = 5 is at z = -5)" if s['plane'] == 'XZ' else ''
+        hint = " (on XZ the sketch's y points down: y = 5 is at z = -5; a point as [x, y, z] is its place in the part)" if s['plane'] == 'XZ' else ''
         if self.strict and operation == 'cut' and self.bodies:
             self._partly(tools, tool, n * (distance if direction == 'negative' else -distance) if through_all and direction != 'symmetric' else None, hint)
         self.apply(tool, operation, hint)

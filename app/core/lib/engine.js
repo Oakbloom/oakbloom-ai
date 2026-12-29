@@ -298,6 +298,7 @@ async function start(onStatus = () => {}) {
     const log = openLog('engine.log');
     fs.writeSync(log, `\n==== ${new Date().toISOString()} starting ${state.exe} ${args.join(' ')}\n`);
     const child = spawn(state.exe, args, platform.bgOptions({ cwd: path.dirname(state.exe), env, stdio: ['ignore', log, log] }));
+    platform.fullSpeed();
     state.child = child;
     const startedAt = Date.now();
     try { fs.writeFileSync(state.pidFile, String(child.pid)); } catch {}
@@ -370,6 +371,7 @@ function startVoice() {
     const log = openLog('voice.log');
     fs.writeSync(log, `\n==== ${new Date().toISOString()} starting voice ${args.join(' ')}\n`);
     const child = spawn(state.exe, args, platform.bgOptions({ cwd: path.dirname(state.exe), env, stdio: ['ignore', log, log] }));
+    platform.fullSpeed();
     voice.child = child;
     try { fs.writeFileSync(voice.pidFile, String(child.pid)); } catch {}
     child.on('exit', () => { try { fs.closeSync(log); } catch {} if (voice.child === child) voice.child = null; });

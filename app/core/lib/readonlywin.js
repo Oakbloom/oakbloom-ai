@@ -93,9 +93,9 @@ function mayRead(p, cwd, home) {
 const mayList = p => !/^[\\/]{2}|::|^[A-Za-z]{2,}:/.test(p) || /^HK(LM|CU):\\/i.test(p) || /^(HKLM|HKCU):$/i.test(p);
 
 // ---------- PowerShell's own commands ----------
-const NAME = /^(name|displayname|path|literalpath|filter|include|exclude|recurse|depth|force|file|directory|hidden|class|classname|namespace|property|expandproperty|excludeproperty|first|last|skip|unique|descending|autosize|wrap|maxevents|filterhashtable|logname|listlog|listprovider|providername|newest|entrytype|instanceid|source|after|before|status|presentonly|friendlyname|id|tail|totalcount|head|raw|encoding|pattern|simplematch|context|casesensitive|list|quiet|notmatch|allmatches|addressfamily|interfacealias|interfaceindex|state|localport|remoteport|localaddress|physical|includehidden|driveletter|disknumber|number|uniqueid|type|width|stream|groupby|hidetableheaders|count|sum|average|maximum|minimum|line|word|character|erroraction|warningaction|oldest|module|all|allusers|packagetypefilter|taskname|taskpath|psprovider|isvalid|pathtype|leaf|parent|resolve|childpath|format|uformat|date|culture|keyname|devicename|online|compress|notypeinformation|delimiter|exact|commandtype|syntax|displayroot|physicaldisk|profile|dnsonly|type|errorid|ea|n|l|asstring|noelement|inputobject|referenceobject|differenceobject|includeequal|value|contains|eq|ne|like|match|gt|lt|ge|le|notlike|not|month|year|day|hour|minute|second|useculture|autoconfiguration)$/i;
+const NAME = /^(algorithm|name|displayname|path|literalpath|filter|include|exclude|recurse|depth|force|file|directory|hidden|class|classname|namespace|property|expandproperty|excludeproperty|first|last|skip|unique|descending|autosize|wrap|maxevents|filterhashtable|logname|listlog|listprovider|providername|newest|entrytype|instanceid|source|after|before|status|presentonly|friendlyname|id|tail|totalcount|head|raw|encoding|pattern|simplematch|context|casesensitive|list|quiet|notmatch|allmatches|addressfamily|interfacealias|interfaceindex|state|localport|remoteport|localaddress|physical|includehidden|driveletter|disknumber|number|uniqueid|type|width|stream|groupby|hidetableheaders|count|sum|average|maximum|minimum|line|word|character|erroraction|warningaction|oldest|module|all|allusers|packagetypefilter|taskname|taskpath|psprovider|isvalid|pathtype|leaf|parent|resolve|childpath|format|uformat|date|culture|keyname|devicename|online|compress|notypeinformation|delimiter|exact|commandtype|syntax|displayroot|physicaldisk|profile|dnsonly|type|errorid|ea|n|l|asstring|noelement|inputobject|referenceobject|differenceobject|includeequal|value|contains|eq|ne|like|match|gt|lt|ge|le|notlike|not|month|year|day|hour|minute|second|useculture|autoconfiguration)$/i;
 const flag = w => !w.quoted && !w.block && !w.table && /^-[A-Za-z]/.test(w.t);
-const VALUED = /^-(filter|include|exclude|depth|property|expandproperty|first|last|skip|tail|totalcount|head|encoding|pattern|context|erroraction|warningaction|ea|format|width|name|count|delimiter)$/i;
+const VALUED = /^-(algorithm|filter|include|exclude|depth|property|expandproperty|first|last|skip|tail|totalcount|head|encoding|pattern|context|erroraction|warningaction|ea|format|width|name|count|delimiter)$/i;
 const flags = a => a.every(w => !flag(w) || NAME.test(w.t.slice(1)));
 const look = (a, cwd) => flags(a) && a.every(w => w.block || w.table || flag(w) || mayList(w.t));
 const shape = a => flags(a);
@@ -160,9 +160,69 @@ function looksOnce([name, ...a], at) {
   n = n === 'sc.exe' || n === 'where.exe' ? n : n.replace(/\.exe$/, '');
   return Object.prototype.hasOwnProperty.call(PROG, n) && PROG[n] && PROG[n](a) ? at : null;
 }
+// 2.203: a sum with dates ("how many days until…"): every piece must be one of these, so no other command, file or .NET call fits in.
+// A word alone would be a command's name: the only ones are Get-Date, New-TimeSpan, Select-Object and Write-Output with their own switches.
+const SUM = [/\s+|;/y, /'[^'\u2018-\u201b\r\n]*'/y, /\d+(?:\.\d+)?(?![\w.])/y, /\$(?!(?:env|function|variable|global|script|using|private|local)\b)[A-Za-z]\w*(?![\w:?])/iy, /\$(?=\()/y, /[()=,]/y, /[*/%+-](?![A-Za-z])/y,
+  /(?:Get-Date|New-TimeSpan|Write-Output|Select-Object)(?![\w:.\\/-])/iy, /-(?:Date|Format|Year|Month|Day|Hour|Minute|Second|Start|End|Days|Hours|Minutes|ExpandProperty)(?![\w-])/iy, /\|(?=\s*Select-Object\s+-ExpandProperty\s+(?:Days|TotalDays|TotalHours|DayOfWeek|Date)\s*(?:$|[;\n]))/iy, /(?<=-ExpandProperty\s+)(?:Days|TotalDays|TotalHours|DayOfWeek|Date)\b/iy,
+  /\[(?:datetime|timespan|int|double|math|string)\]/iy, /::(?:Parse|ParseExact|Today|Now|Round|Floor|Ceiling|Abs|DaysInMonth|IsLeapYear|new)\b/iy, /\.(?:Days|TotalDays|Hours|TotalHours|Minutes|TotalMinutes|Date|DayOfWeek|DayOfYear|Year|Month|Day|Hour|Minute|AddDays|AddHours|AddMinutes|AddMonths|AddYears|Subtract|ToString|value__)\b/iy];
+function onlySums(command) {
+  const s = String(command || ''); if (s.length > 2000 || !/Get-Date|\[datetime\]/i.test(s)) return false;
+  const walk = t => {
+    for (let i = 0; i < t.length;) {
+      if (t[i] === '"') {                                                                          // "… $($x.Days) …"
+        let j = i + 1;
+        for (; t[j] !== '"'; j++) {
+          if (j >= t.length || /[`\r\n\u201c-\u201e]/.test(t[j])) return false; if (t[j] !== '$') continue;
+          if (t[j + 1] !== '(') { const m = /^\$[A-Za-z]\w*(?![\w:?])/.exec(t.slice(j)); if (!m) return false; j += m[0].length - 1; continue; }
+          const m = /^\$\(((?:[^()"`]|\((?:[^()"`]|\([^()"`]*\))*\))*)\)/.exec(t.slice(j)); if (!m || !walk(m[1])) return false; j += m[0].length - 1;
+        }
+        i = j + 1; if (/[\w$'"]/.test(t[i] || '')) return false; continue;
+      }
+      const hit = SUM.find(re => { re.lastIndex = i; return re.test(t); }); if (!hit) return false; i = hit.lastIndex;
+    }
+    return true;
+  };
+  return walk(s);
+}
+// 2.203: "show me each of these files": Get-ChildItem of one folder's files, and for each its name and its text, nothing else. The files
+// are looked up here, now: each must be one that may be read.
+const EACH = /^\s*(?:Get-ChildItem|gci|ls|dir)((?:\s+(?:-File|-Path|-Filter|'[^'$`\u2018-\u201b]+'|"[^"$`\u201c-\u201e]+"|[\w.*\\:-]+))*)\s*\|\s*(?:Sort-Object(?:\s+Name)?\s*\|\s*)?(?:ForEach-Object|foreach|%)\s*\{([^{}]*)\}\s*;?\s*$/i;
+const ITS = String.raw`\$_\.(?:Name|BaseName|FullName|Length|LastWriteTime|Extension)`;
+const SHOWN = new RegExp(String.raw`^\s*(?:(?:Write-Output\s+|Write-Host\s+)?(?:"(?:[^"$\x60\u201c-\u201e]|\$_(?![\w.:])|\$\(${ITS}\))*"|'[^'\u2018-\u201b]*'|${ITS})|(?:Get-Content|cat|gc|type)(?:\s+(?:-Raw|-Path|-LiteralPath|-Encoding\s+\w+|-TotalCount\s+\d+|\$_(?:\.FullName)?|\$_\.Name|"\$\(\$_\.FullName\)")(?![\w.]))+)\s*$`, 'i');
+function showsEach(command, cwd) {
+  const m = EACH.exec(String(command || '')); if (!m || /[\u2018-\u201e]/.test(command)) return false;
+  const said = m[2].split(/[;\n]/).filter(x => x.trim()); if (!said.length || !said.every(x => SHOWN.test(x))) return false;
+  const words = (m[1].match(/'[^']+'|"[^"]+"|\S+/g) || []).map(w => w.replace(/^(['"])(.*)\1$/, '$2')); let at = null, filter = null;
+  for (let i = 0; i < words.length; i++) {
+    if (/^-file$/i.test(words[i])) continue; if (/^-filter$/i.test(words[i])) { if (filter !== null) return false; filter = words[++i] || ''; continue; } if (/^-path$/i.test(words[i])) i++;
+    if (at !== null || !words[i] || /^-/.test(words[i])) return false; at = words[i];
+  }
+  at = at === null ? '.' : at;
+  if (/[*?]/.test(at)) { if (filter !== null) return false; const k = at.lastIndexOf('\\'); filter = at.slice(k + 1); at = k < 0 ? '.' : at.slice(0, k + 1); }
+  if (/[*?[\]]/.test(at) || (filter !== null && !/^[\w .*-]+$/.test(filter)) || !mayRead(at, cwd)) return false;
+  const like = filter === null ? /./ : new RegExp(`^${filter.replace(/[.]/g, '\\.').replace(/\*/g, '.*')}$`, 'i'), dir = path.resolve(cwd, at);
+  let names; try { names = fs.readdirSync(dir); } catch { return false; }
+  return names.length <= 2000 && names.filter(n => like.test(n)).every(n => mayRead(path.join(dir, n), cwd));
+}
+// 2.203: "$folders = @('…', '…'); Get-ChildItem $folders": the texts are put where the name stands, and that is judged. The name must be
+// the model's own and set once; inside quotes nothing is put in, so a name there is asked about as before.
+const TEXT = String.raw`(?:'[^'\u2018-\u201b\r\n]*'|"[^"\x60\u201c-\u201e\r\n]*")`, SET = new RegExp(String.raw`^\s*\$([A-Za-z]\w*)\s*=\s*(?:@\(\s*(${TEXT}(?:\s*,\s*${TEXT})*)\s*\)|(${TEXT}(?:\s*,\s*${TEXT})*))\s*(?:;|\r?\n)`);
+function filledIn(command) {
+  let s = String(command || '');
+  for (let n = 0; n < 5; n++) {
+    const m = SET.exec(s); if (!m) return s;
+    const k = m[1].toLowerCase(); if (/^(?:home|env|true|false|null|input|args|this|pwd|host|error|profile|\w*preference|ps\w+)$/.test(k)) return s;
+    let out = '';
+    for (const p of s.slice(m[0].length).match(new RegExp(`${TEXT}|\\$\\w+|[\\s\\S]`, 'g')) || []) out += p.toLowerCase() === '$' + k ? `\0` : p;
+    if (/\0\s*(?:[-+*/%]?=|\+\+|--)|\0[\w:.[({'"$]|[\w:.\])}'"$@&]\0/.test(out)) return s;                         // set again, a part of it, or joined to something
+    s = out.replace(/\0/g, () => m[2] || m[3]);
+  }
+  return s;
+}
 // Does this command only look? cwd: the folder it runs in.
 function onlyLooks(command, cwd = os.homedir()) {
-  const cmds = split(command);
+  if (onlySums(command) || (!/^[\\/]{2}/.test(cwd) && showsEach(command, cwd))) return true;
+  const cmds = split(filledIn(command));
   if (!cmds || !cmds.length || /^[\\/]{2}/.test(cwd)) return false;
   let at = cwd;
   return cmds.every(c => (at = looksOnce(c, at)) !== null);

@@ -20,6 +20,7 @@ def fresh():
     for n in os.listdir(HOME):
         if not n.startswith(".") : p = os.path.join(HOME, n); shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
     shutil.rmtree(HOME + "/.local/share/Trash", ignore_errors=True)
+    for d in (".local/share/applications", ".local/share/flatpak", ".local/bin"): shutil.rmtree(os.path.join(HOME, d), ignore_errors=True)   # what an earlier job installed
     for d in ("Workspace", "Projects"): os.makedirs(HOME + "/Documents/Oakbloom/" + d)
     subprocess.run([NODE, HERE + "/files.js", HOME], check=True)
 def api(method, p, body=None, raw=False):
@@ -86,6 +87,7 @@ def attach(names):
         b = open(os.path.join(HOME, n), "rb").read()
         if n.endswith(".png"): out["images"].append("data:image/png;base64," + base64.b64encode(b).decode())
         elif re.search(r"\.(pdf|docx|xlsx|pptx)$", n): out["files"].append({"name": n, "text": api("POST", "/api/extract", {"name": n, "data": base64.b64encode(b).decode()})["text"]})
+        elif n.endswith(".stl"): r = api("POST", "/api/cadfile", {"name": os.path.basename(n), "data": base64.b64encode(b).decode()}); out["files"].append({"name": r["name"], "text": r["text"]})
         else: out["files"].append({"name": n, "text": b.decode()})
     return out
 def window_say(c, text, files, end, extra={}):
@@ -115,7 +117,7 @@ def add_tool(b):
             e = json.loads(l[6:])
             if e["type"] == "error": raise RuntimeError(f"the tool was not added: {e['message']}")
 def press(c):
-    if c.job["press"] == "no": p = c.cards[-1][1]; c.cards.clear(); return (p.get("says") or {}).get("no", "Go on without it."), {}
+    if c.job["press"] == "no" or (c.job["press"] == "no, yes" and len(c.offers) == 1): p = c.cards[-1][1]; c.cards.clear(); return (p.get("says") or {}).get("no", "Go on without it."), {}
     """The first button of the newest card, and the message it sends (suggestCard and installCard in ui/app.js)."""
     kind, p = c.cards.pop(); c.cards.clear(); extra = {}
     if kind == "suggest":
@@ -129,12 +131,18 @@ def press(c):
     if p.get("turnOn"): return f"Install {p['name']} on this computer. First look up its maker's own way to install it here.", extra
     return f"Yes, install {p['name']} with this command{'' if p.get('only') else ', then use it for what I asked'}: {p['command']}", {"install": p["command"]}
 
+def whole(ms):
+    """The answer as the user reads it: also what was written between the steps. Empty when nothing came after the last step."""
+    last = max((i for i, m in enumerate(ms) if m["role"] == "user"), default=-1)
+    said = [m["content"] or "" for m in ms[last + 1:] if m["role"] in ("assistant", "error")]
+    return "\n\n".join(x for x in said if x.strip()) if said and said[-1].strip() else ""
+
 # What no answer may have, whatever was asked.
 def smells(c):
     t = c.answer; s = []
     if not t.strip(): s.append("no answer")
     if re.search(r"</?(think|tool_call|function)\b|\"(name|arguments)\"\s*:|\[sent \d|\[Automatic message", t): s.append("raw signs of the machinery in the answer")
-    if c.where == "terminal" and re.search(r"\b(click|button|top right|bottom left|side panel|Setup\s*(→|>)|Tools\s*(→|>))", t, re.I): s.append("describes the window in a terminal")
+    if c.where == "terminal" and c.job["id"] != "find" and re.search(r"\b(button on the card|button (below|above|under)|shown in the chat|Open button|top right|bottom left|side panel|Setup\s*(→|>)|Tools\s*(→|>))", t, re.I): s.append("describes the window in a terminal")
     if c.where == "terminal" and re.search(r"<(div|br|table)", t): s.append("HTML in a terminal")
     if re.search(r"\[(your|name|address|date|phone)[^\]]*\]", t, re.I) and c.job["id"] not in ("letter", "shorter"): s.append("placeholders")
     if c.where != "window" and re.search(r"(you can|please|just) (run|type|enter|use)( the following| this)?( command)?s?:?\s*\n*```", t, re.I): s.append("hands the user a command it could have run")
@@ -148,6 +156,11 @@ def run(j, where):
     old = {x["id"] for x in api("GET", "/api/chats")}
     if where == "terminal": term = Term(c)
     else: c.chat = api("POST", "/api/chats", {})["id"]
+    apps = HOME + "/.local/share/applications"; entry = apps + "/everyday.desktop"; os.makedirs(apps, exist_ok=True)
+    changed = bool(j["menu"]) or os.path.exists(entry)
+    if os.path.exists(entry): os.remove(entry)
+    if j["menu"]: open(entry, "w").write(f"[Desktop Entry]\nType=Application\nName={j['menu']}\nExec={j['menu'].lower()}\n")
+    if changed: time.sleep(61)                                 # the Core reads the menu once a minute
     if j["needs"]: cad(j["needs"] == "cad")
     marks = []
     asks = list(j["ask"]); presses = 0; i = -1
@@ -163,7 +176,7 @@ def run(j, where):
         why = term.say(q, j["secs"]) if term else window_say(c, q, j["files"] if i == 0 and where == "window" else [], at + (j["stop"] if i == 0 and j["stop"] else j["secs"]), extra)
         if term and not c.chat: c.chat = next((x["id"] for x in api("GET", "/api/chats") if x["id"] not in old), None)
         ms = api("GET", f"/api/chats/{c.chat}")["messages"] if c.chat else []
-        c.answers.append(next((m["content"] or "" for m in reversed(ms) if m["role"] in ("assistant", "error")), "")); marks.append((q, time.time() - at)); c.log += json.dumps(ms, ensure_ascii=False)
+        c.answers.append(whole(ms)); marks.append((q, time.time() - at)); c.log += json.dumps(ms, ensure_ascii=False)
         if why and not (i == 0 and j["stop"]): break
         if j["press"] and c.cards and presses < 3 and not term:
             presses += 1; q, extra = press(c)

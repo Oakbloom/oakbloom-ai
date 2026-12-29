@@ -562,4 +562,7 @@ function farWorse(a, b) {
 // How long the lofts may run (seconds) and when they are first checked.
 const LOFT_S = Number(process.env.OAK_LOFT_S) || 420, LOFT_CHECK_S = 180, LOFT_EVERY_S = 180;   // first check at 3 min: the race bracket's lofts (about 1-2 min on the test PC) are not checked at all
 
-module.exports = { skinWins, wantsSkin, levelsWin, sidesBetter, sidesWorthTrying, levelsDone, levelsKept, sidesKept, readJson, farWorse, LOFT_S, LOFT_CHECK_S, LOFT_EVERY_S, commands, failedSketches, recuts, retries, checks, checksNote, fillCommands, loftCommands, edgeCommands, runEdges, notWorse, run, failed, nameFor, progress, to3d, GAIN, MORE_ROUNDS, MAX_ROUNDS, FAIL_RUN, SAME_ERROR };
+// 2.202: is the PC's memory nearly full (under 8 % of it free, and at least under 2 GB)? Then the model is not held
+// awake while Oakbloom builds a part on the processor.
+const memoryTight = (free, total) => Number.isFinite(free) && Number.isFinite(total) && total > 0 && free < Math.max(2 * 2 ** 30, 0.08 * total);
+module.exports = { memoryTight, skinWins, wantsSkin, levelsWin, sidesBetter, sidesWorthTrying, levelsDone, levelsKept, sidesKept, readJson, farWorse, LOFT_S, LOFT_CHECK_S, LOFT_EVERY_S, commands, failedSketches, recuts, retries, checks, checksNote, fillCommands, loftCommands, edgeCommands, runEdges, notWorse, run, failed, nameFor, progress, to3d, GAIN, MORE_ROUNDS, MAX_ROUNDS, FAIL_RUN, SAME_ERROR };

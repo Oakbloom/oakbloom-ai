@@ -6,6 +6,11 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 
+// 2.203: a sum of numbers and dates, $(( ($(date -d 2027-06-01 +%s) - $(date +%s)) / 86400 )): how long it is. 0: not one.
+// Only digits, signs and "date ... +%s" may stand in it: a name in a sum can start a command.
+const SUM = /^\$\(\((?:[\d\s+\-*\/%()]|\$\(date(?: -u)?(?: (?:-d ?|--date=)(?:[\w:+-]+|"[\w :+-]+"|'[\w :+-]+'))?(?: -u)? ["']?\+%s["']?\))*?\)\)(?!\))/;
+const sumAt = (s, i) => { const m = s[i] === '$' && s[i + 1] === '(' && SUM.exec(s.slice(i, i + 600)); return m ? m[0].length : 0; };
+
 // Splits a command line into simple commands of plain words. null: something in it (a variable, a substitution, a file
 // written with >, a loop, a job in the background) that this file does not follow.
 function split(text) {
@@ -21,6 +26,9 @@ function split(text) {
     if (c === '"') {
       add(''); w.quoted = true; i++;
       while (i < s.length && s[i] !== '"') {
+        const home = /^\$(HOME(?![A-Za-z0-9_])|\{HOME\})/.exec(s.slice(i, i + 8));   // 2.203: "$HOME/My files"
+        if (home) { w.t += os.homedir(); i += home[0].length; continue; }
+        const sum = sumAt(s, i); if (sum) { w.t += '0'; w.glob = true; i += sum; continue; }                          // glob: what it becomes is not known here
         if (s[i] === '`' || s[i] === '$') return null;
         if (s[i] === '\\' && /["\\$`]/.test(s[i + 1] || '')) i++;
         w.t += s[i++];
@@ -30,6 +38,7 @@ function split(text) {
     }
     if (c === '\\') { if (i + 1 >= s.length) return null; add(s[i + 1]); w.quoted = true; i += 2; continue; }
     if (c === '$' && /^\$HOME(?![A-Za-z0-9_])/.test(s.slice(i)) && w === null) { add(os.homedir()); i += 5; continue; }
+    const sum = sumAt(s, i); if (sum) { add('0', true); i += sum; continue; }
     if (/[$`(){}<!]/.test(c)) return null;
     if (c === '#' && w === null) { while (i < s.length && s[i] !== '\n') i++; continue; }
     if (c === '>' || ((c === '1' || c === '2') && s[i + 1] === '>' && w === null)) {
@@ -106,9 +115,10 @@ const OK = {
   ls: () => true, stat: () => true, df: () => true, du: without(/^--f/), tree: only(/^(-[adfilpsughDFCnLrtUvxJXPIAS]+|--(noreport|dirsfirst|filesfirst|filelimit|du|prune|sort|matchdirs|ignore-case|inodes|device|timefmt)(=.*)?)$/), lsmod: none, lscpu: () => true, lsmem: () => true, lsblk: () => true, findmnt: () => true,
   lspci: only(/^(-[vknmtxbDP]+|-[vknmtxbDP]*[sd].*)$/), lsusb: () => true, modinfo: () => true, ps: a => !a.some(w => /e/.test(w.t) && !flag(w) && /^[a-z]+$/.test(w.t)), sensors: only(/^(-[fuAj]+|--(fahrenheit|no-adapter))$/), lshw: only(/^-(short|businfo|html|json|xml|numeric|quiet|sanitize|class|C|c|disable|enable|notime)$/), getenforce: none, sestatus: () => true, getent: first('hosts', 'passwd', 'group', 'services'),
   file: both(only(/^(-[bihLkNnrp0]+|--(brief|mime|mime-type|mime-encoding|dereference|no-dereference|keep-going|raw))$/), reads()), wc: both(only(/^(-[clmwL]+|--(bytes|chars|lines|words|max-line-length|total=\w+))$/), reads()), cat: reads(), tac: reads(), nl: reads(), md5sum: reads(), sha256sum: reads(), head, tail: head, grep, egrep: grep, fgrep: grep, zcat: reads(),
+  cmp: both(only(/^(-[bls]+|--(print-bytes|verbose|silent|quiet))$/), reads()), diff: both(only(/^(-[ubwBiqsy]+|--(brief|unified|side-by-side|colou?r|report-identical-files))$/), reads()),
   cut: a => words(a).every(t => t.length <= 1 || /^[\d,-]+$/.test(t)), tr: () => true, column: a => a.every(flag), sort: a => a.every(w => /^(-[bdfghinrsuVk0-9,.]+|\d+(,\d+)?)$/.test(w.t)), uniq: a => a.every(flag), rev: none,
   sed: (a, cwd) => a.length >= 2 && a[0].t === '-n' && /^\d+(,(\d+|\$))?p$/.test(a[1].t) && reads()(a.slice(2), cwd),
-  date: a => a.every(w => w.t.startsWith('+') || /^(-u|--utc|-R|-I\w*|--iso-8601.*)$/.test(w.t)),
+  date: a => a.every((w, i) => w.t.startsWith('+') || /^(-u|--utc|-R|-I\w*|--iso-8601.*|-d.*|--date(=.*)?)$/.test(w.t) || (i > 0 && !flag(w) && /^(-d|--date)$/.test(a[i - 1].t))),
   find: without(/^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls|files0-from)$/),
   ss: only(/^(-[HOnraloempiSstudwx046zZTb]+|--(numeric|resolve|all|listening|options|extended|memory|processes|info|summary|tcp|udp|raw|unix|ipv4|ipv6|no-header|oneline))$/), vainfo: () => true, vulkaninfo: only(/^--summary$/), glxinfo: only(/^-B$/), clinfo: only(/^-l$/),
   'nvidia-smi': a => a.every(w => /^(-L|-q|--query-[a-z-]+=.*|--format=.*)$/.test(w.t)),
@@ -141,7 +151,42 @@ OK.dnf = OK.dnf5 = a => {
   return /^(info|list|search|repoquery|provides|repolist|repoinfo|check-upgrade|check-update|updateinfo|advisory)$/.test(w[0] || '') || (/^(history|group|module|copr)$/.test(w[0] || '') && /^(list|info)$/.test(w[1] || ''));
 };
 
-const NAMES = new Set(['ls', 'stat', 'find', 'du', 'df', 'tree', 'readlink', 'realpath', 'basename', 'dirname', 'which', 'whereis', 'echo', 'printf', 'findmnt', 'rpm', 'dnf', 'dnf5', 'command', 'type']);
+// 2.203: git, asked what there is: status, log, diff and the like. A project's own settings can name programs that these start
+// (fsmonitor, filters, an external diff), so its .git/config may hold nothing but plain lines. The user's own ~/.gitconfig is theirs.
+const LOG = '-\\d+|-n\\d*|--max-count=\\d+|--oneline|--graph|--decorate(?:=\\w+)?|--all|--abbrev-commit|--no-merges|--merges|--follow|--reverse|--date=[\\w:-]+|--(?:since|until|after|before|author|grep)=.*|--(?:format|pretty)(?:=.*)?',
+  DIFF = '--stat|--shortstat|--numstat|--name-only|--name-status|--cached|--staged|--no-color|--color=never|--word-diff|-w|-b|-U\\d+|-p|--patch|--summary';
+const opts = (...x) => new RegExp(`^(?:${x.join('|')}|--)$`);
+const GIT = {
+  status: [opts('-s', '-b', '-sb', '-uno', '-uall', '--short', '--branch', '--long', '--porcelain(?:=v[12])?', '--untracked-files(?:=\\w+)?', '--ignored')], log: [opts(LOG, DIFF)], show: [opts(LOG, DIFF)], diff: [opts(DIFF)],
+  shortlog: [opts('-s', '-n', '-e', '-sn', '-sne', '--all'), 1], blame: [opts('-w', '-L\\d+,\\d+')], 'ls-files': [opts('-m', '-o', '-s', '--modified', '--others', '--cached', '--exclude-standard')],
+  'rev-parse': [opts('--show-toplevel', '--abbrev-ref', '--short', '--is-inside-work-tree', '--git-dir', '--verify')], describe: [opts('--tags', '--always', '--dirty', '--long')],
+  branch: [opts('--show-current', '--list', '-a', '-r', '-v', '-vv', '--all'), 0], remote: [opts('-v', '--verbose'), 0], tag: [opts('-l', '--list'), 0],        // 0: with a name they make something
+};
+const CONFIG = /^\s*(?:[#;].*|\[(?:core|user|init|(?:remote|branch) "[^"\\]*")\]|(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|symlinks|precomposeunicode|name|email|defaultbranch|url|fetch|pushurl|remote|merge|rebase|autocrlf|eol)\s*=.*)?$/i;
+// Projects inside the project (mode 160000 in the list git keeps) are looked into with settings of their own.
+function holdsProjects(git) {
+  let b; try { b = fs.readFileSync(path.join(git, 'index')); } catch { return false; }        // nothing added yet
+  if (b.toString('latin1', 0, 4) !== 'DIRC' || b.readUInt32BE(4) > 3) return true;            // not followed here
+  for (let n = b.readUInt32BE(8), at = 12; n > 0; n--) {
+    if ((b.readUInt32BE(at + 24) & 0o170000) === 0o160000) return true;
+    const name = at + 62 + (b.readUInt16BE(at + 60) & 0x4000 ? 2 : 0), end = b.indexOf(0, name); if (end < 0) return true;
+    at += (end - at + 8) & ~7;
+  }
+  return false;
+}
+function gitLooks(a, cwd) {
+  let at = cwd, i = 0;
+  for (; i < a.length && flag(a[i]); i++) { if (a[i].t === '--no-pager') continue; if (a[i].t !== '-C' || !a[i + 1] || a[i + 1].glob) return false; at = path.resolve(at, a[++i].t); }
+  const [sub, ...rest] = a.slice(i), g = sub && !sub.quoted && Object.prototype.hasOwnProperty.call(GIT, sub.t) && GIT[sub.t]; if (!g || !mayRead(at, at)) return false;
+  let top = at; while (!fs.existsSync(path.join(top, '.git'))) { if (top === path.dirname(top)) return false; top = path.dirname(top); }
+  try { if (!fs.lstatSync(path.join(top, '.git')).isDirectory() || !fs.readFileSync(path.join(top, '.git', 'config'), 'utf8').split('\n').every(l => CONFIG.test(l))) return false; } catch { return false; }
+  try { if (fs.existsSync(path.join(top, '.git', 'hooks', 'post-index-change')) || holdsProjects(path.join(top, '.git'))) return false; } catch { return false; }
+  // Words are names inside the project: git diff also compares two files from anywhere.
+  return rest.every(w => (flag(w) ? g[0].test(w.t) : g[1] !== 0 && !/^\/|(^|[/:])\.\.(\/|$)/.test(w.t) && !SECRET.test(w.t.replace(/^[^:]*:/, ''))));
+}
+OK.git = gitLooks;
+
+const NAMES = new Set(['ls', 'stat', 'find', 'du', 'df', 'tree', 'readlink', 'realpath', 'basename', 'dirname', 'which', 'whereis', 'echo', 'printf', 'findmnt', 'rpm', 'dnf', 'dnf5', 'command', 'type', 'git']);
 
 // "blender --version": a program of the system itself, asked only for its version.
 const NOT_ASKED = /^(reboot|poweroff|halt|shutdown|init|telinit|runlevel)$/;

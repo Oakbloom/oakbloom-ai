@@ -11,7 +11,7 @@
  "lib/livepage.js": 2,
  "lib/mcp.js": 8,
  "lib/pictures.js": 4,
- "lib/platform.js": 8,
+ "lib/platform.js": 9,
  "lib/podman.js": 3,
  "lib/preview.js": 6,
  "lib/programs.js": 5,

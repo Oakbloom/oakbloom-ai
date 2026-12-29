@@ -31,7 +31,7 @@ const DOC = 'Text\n\n```python\ndef f(x):\n    return "a" + x  # one\n```\n\n| a
     assert.strictEqual(await stopped.evaluate(e => getComputedStyle(e).color), await pg.locator('#hint').evaluate(e => { const s = document.createElement('i'); s.className = 'quiet'; e.after(s); const c = getComputedStyle(s).color; s.remove(); return c; }), 'your own stop is not in red');
     assert(await pg.locator('.msg.ai .act-label', { hasText: 'Continue' }).count(), 'Continue is there'); assert(/not sent/.test(await pg.locator('#hint').innerText()));
     const q = await box('.msg.user .body'), a = await box('.msg.ai'); assert(a.y - (q.y + q.height) < 40, `an empty row under the question: ${a.y - q.y - q.height}`); await shot('stopped');
-    await pg.click('#new'); assert(/Runs on this computer/.test(await pg.locator('#hint').innerText()), 'the note stays in its own chat');
+    await pg.click('#new'); assert(/Runs on this computer/.test(await pg.locator('#hint').textContent()), 'the note stays in its own chat');
     // code, steps and files
     await pg.fill('#input', 'make word report about heat pumps'); await pg.keyboard.press('Enter'); await pg.locator('.doc-card').waitFor(); await pg.waitForFunction(() => document.getElementById('stop').hidden); await pg.locator('#files-btn').waitFor();
     assert.strictEqual((await box('#main > header')).height, high, 'the header changes its height with a button in it');
@@ -40,9 +40,9 @@ const DOC = 'Text\n\n```python\ndef f(x):\n    return "a" + x  # one\n```\n\n| a
     assert.strictEqual(code.text, 'def f(x):\n    return "a" + x  # one'); assert(code.colours >= 3, 'code has its colours'); await shot('code');
     // the flower is green in both looks
     const [r, g, bl] = (await pg.locator('.brand .leaf').evaluate(e => getComputedStyle(e).color)).match(/\d+/g).map(Number); assert(g > r && g > bl, 'the flower is green');
-    // a small window: one line under the box, Setup's sections in two rows, nothing wider than the window
+    // a small window: one line under the box, Setup's sections in the drawer, nothing wider than the window
     await pg.setViewportSize({ width: 480, height: 760 }); await pg.waitForTimeout(200); assert((await box('#hint')).height < 24, 'the line under the box breaks'); await shot('small');
-    await pg.evaluate(() => openSetup('models')); await pg.waitForTimeout(300); assert((await box('#setup-tabs')).height < 90, 'Setup\'s sections take too many rows'); await shot('small-setup');
+    await pg.evaluate(() => openSetup('models')); await pg.waitForTimeout(300); assert(await pg.locator('#setup-tabs').isHidden(), 'Setup\'s sections are in the drawer'); await shot('small-setup');
     assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); assert.deepStrictEqual(errs, []); await pg.context().close();
   }
   await b.close(); console.log('the even details: all passed'); end(0);

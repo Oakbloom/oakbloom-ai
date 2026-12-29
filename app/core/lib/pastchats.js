@@ -74,7 +74,7 @@ function make(store, chatId) {
         }
         const head = `Chat "${c.title}" (last used ${day(c.updated)}), messages ${from}–${i} of ${msgs.length}:` + (from === 1 && c.summary ? `\n(Summary of its early part: ${c.summary.slice(0, 2000)})` : '');
         const more = i < msgs.length ? `\n\n(${msgs.length - i} more messages: read_chat with from=${i + 1}.)` : '';
-        return { ok: true, text: `${head}\n\n${parts.join('\n\n')}${more}`, summary: `${c.title.slice(0, 60)}, ${i - from + 1} messages`, sources: [], chats: [{ id: c.id, title: c.title }] };
+        return { ok: true, text: `${head}\n\n${parts.join('\n\n')}${more}`, summary: `${require('./plainsteps').cut(c.title, 60)}, ${i - from + 1} messages`, sources: [], chats: [{ id: c.id, title: c.title }] };
       }
       return null;
     },

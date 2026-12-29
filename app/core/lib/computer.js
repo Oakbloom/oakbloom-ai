@@ -15,6 +15,7 @@
 //   - From the "oakbloom" command (terminal.js) the commands run in that terminal, not here: the Core sends them there.
 'use strict';
 const fs = require('node:fs');
+const { cut } = require('./plainsteps');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -468,7 +469,9 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       if (!looks) { copies = await keep(filesIn(p.shown, from), WIN ? WIN.keysIn(command) : []); note(`\n${stamp()}  ${title() || 'chat'}\n  in ${from}\n  ${admin ? '(administrator) ' : ''}$ ${p.shown.replace(/\n/g, '\n    ')}${p.inst ? '\n  (with the libraries it lacks)' : ''}${copies.kept.map(k => `\n  copy made first: ${k}`).join('')}${copies.not.map(k => `\n  no copy could be made of ${k}`).join('')}`); }
       let last = 0;
       // "| tail" would hide that the part before it failed.
-      const r = await start({ command: looks || WIN ? p.run : `set -o pipefail\n${p.run}`, cwd: from, secs, signal, looks, admin, onLine: l => { if (onProgress && Date.now() - last > 500) { last = Date.now(); onProgress({ line: l }); } } });
+      // 2.203: days between two dates, counted in seconds: a day is not 86400 of them when summer time begins in between (it came out one short).
+      const run = WIN || !/\b86400\b/.test(p.run) || /\d:\d/.test(p.run) ? p.run : p.run.replace(/\$\((?=date\b[^()`]*\+["']?%s)/g, '$(TZ=UTC0 ');
+      const r = await start({ command: looks || WIN ? run : `set -o pipefail\n${run}`, cwd: from, secs, signal, looks, admin, onLine: l => { if (onProgress && Date.now() - last > 500) { last = Date.now(); onProgress({ line: l }); } } });
       if (r.cwd) places.set(chatId, r.cwd);
       if (!looks) builtPages(had, began, [from, cwd()]);
       if (r.code === 141 && !looks && /\byes\b[^|;&]*\|/.test(p.run)) r.code = 0;                                // "yes |" is always cut off
@@ -580,10 +583,10 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
         if (r.error) return { ok: false, text: `Error: ${r.error}`, summary: 'not changed', sources: [] };
         const extra = await save(f, r.text, before, signal, onProgress); changedPage(f); if (!asked) quietly(f);
         return { ok: true, text: `Changed ${f} at line ${r.line}.${extra}${wrong(f, r.text)}`, summary: edit.summary(r), file: madeOne(f), sources: [] };
-      } catch (e) { return { ok: false, text: `Error: ${e.message}`, summary: e.message.slice(0, 120), sources: [] }; }
+      } catch (e) { return { ok: false, text: `Error: ${e.message}`, summary: cut(e.message, 120), sources: [] }; }
     }
-    const label = (name, a) => (name === 'run_command' ? `Running: ${visible(String(a.command || '').split('\n')[0]).slice(0, 90)}` : name === 'read_file' ? `Reading file: ${String(a.path || '').slice(0, 90)}` : name === 'search_files' ? `Searching files: ${visible(a.query).slice(0, 80)}`
-      : name === 'write_file' ? `Writing: ${String(a.path || '').slice(0, 90)}` : name === 'edit_file' ? `Editing: ${String(a.path || '').slice(0, 90)}` : name === 'look_at_page' ? preview.label(a) : null);
+    const label = (name, a) => (name === 'run_command' ? `Running: ${cut(visible(String(a.command || '').split('\n')[0]), 90)}` : name === 'read_file' ? `Reading file: ${cut(a.path, 90)}` : name === 'search_files' ? `Searching files: ${cut(visible(a.query), 80)}`
+      : name === 'write_file' ? `Writing: ${cut(a.path, 90)}` : name === 'edit_file' ? `Editing: ${cut(a.path, 90)}` : name === 'look_at_page' ? preview.label(a) : null);
     return { definitions: () => (pages ? [...DEFS, preview.OWN_DEF] : DEFS), wantPages,
       // The install the user said yes to on its card: Oakbloom runs it itself, before the model is asked anything.
       get first() { const c = expected.get(chatId); return c ? { name: 'run_command', args: { command: c } } : null; },

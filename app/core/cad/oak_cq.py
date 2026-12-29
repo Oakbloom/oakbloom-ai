@@ -92,6 +92,17 @@ class Session:
             raise CadError(f'{what} must be a point of {n} numbers, e.g. {[0] * n}')
         return [self.value(v, what) for v in p]
 
+    def flat(self, cmd, p):
+        """2.203: a sketch point given as its place in the part, [x, y, z], as the sketch's own [x, y]: on XZ the sketch's y points
+        down, and a hole at z 25 took several tries. Kept as [x, y], so saved scripts are the same as before."""
+        s = self.d.sketches.get(p.get('sketch') or p.get('name')) if cmd.startswith('sketch.') and isinstance(p.get('sketch') or p.get('name'), str) else None
+        if not s:
+            return p
+        down = lambda v: -v if isinstance(v, (int, float)) else f'-({v})'
+        two = {'XY': lambda q: [q[0], q[1]], 'XZ': lambda q: [q[0], down(q[2])], 'YZ': lambda q: [q[1], q[2]]}[s['plane']]
+        one = lambda q: two(q) if isinstance(q, (list, tuple)) and len(q) == 3 else q
+        return {k: one(v) if k in ('center', 'corner') else [one(q) for q in v] if k == 'points' and isinstance(v, (list, tuple)) else v for k, v in p.items()}
+
     def path(self, p):
         if not isinstance(p, str) or not p:
             raise CadError('give path: a full file path')
@@ -106,6 +117,7 @@ class Session:
         p = p or {}
         if not isinstance(p, dict):
             raise CadError('params must be an object')
+        p = self.flat(str(cmd), p)
         d = self.d
         sk = lambda: p.get('sketch') or p.get('name')
         if cmd == 'design.use':   # 2.93, Oakbloom only (not offered to the model): which design the size commands work on
@@ -204,6 +216,11 @@ class Session:
             dia = self.value(dia, 'diameter') if dia is not None else 2 * self.value(p.get('radius'), 'radius')
             d.circle(sk(), self.pt(p.get('center', [0, 0]), 2, 'center'), dia)
         elif cmd == 'sketch.rectangle.center':
+            if p.get('size') is not None:   # 2.203: the full width and height (a corner was taken for the size: a plate twice as big)
+                c, w = p.get('center') or [0, 0], p['size']
+                self.pt(c, 2, 'center'); self.pt(w, 2, 'size')
+                half = lambda a, b: a + b / 2 if not isinstance(a, str) and not isinstance(b, str) else f'({b}) / 2' if a == 0 else f'({a}) + ({b}) / 2'
+                p = {k: v for k, v in p.items() if k != 'size'} | {'corner': [half(a, b) for a, b in zip(c, w)]}
             d.rectangle(sk(), self.pt(p.get('center', [0, 0]), 2, 'center'), self.pt(p.get('corner'), 2, 'corner'))
         elif cmd in ('sketch.spline.fit_tolerance', 'sketch.spline.fit_point', 'sketch.spline'):
             pts = p.get('points')
@@ -305,7 +322,15 @@ class Session:
 
     def build_clean(self, script):
         import subprocess
-        r = subprocess.run([sys.executable, script], cwd=os.path.dirname(script), capture_output=True, text=True, timeout=900)
+        # 2.202: the script's own Python asks Windows for full speed too (the setting is not handed down to it), then
+        # runs the script as before
+        first = ('import os, runpy, sys\n'
+                 'sys.path.insert(0, sys.argv[1])\n'
+                 'try:\n    import oak_speed; oak_speed.full_speed()\nexcept Exception:\n    pass\n'
+                 'sys.path.pop(0); sys.modules.pop("oak_speed", None)\n'
+                 'sys.argv = sys.argv[2:]; sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[0])))\n'
+                 'runpy.run_path(sys.argv[0], run_name="__main__")\n')
+        r = subprocess.run([sys.executable, '-c', first, os.path.dirname(os.path.abspath(__file__)), script], cwd=os.path.dirname(script), capture_output=True, text=True, timeout=900)
         said = (r.stdout or '').strip().splitlines()[-1:] or ['']
         ok = r.returncode == 0 and 'valid True' in said[0]
         return ok, said[0] if r.returncode == 0 else (r.stderr or '').strip().splitlines()[-1:][0] if (r.stderr or '').strip() else 'it did not run'
@@ -463,7 +488,7 @@ COMMANDS = {
     'sketch.create': '{name, plane: "XY"|"XZ"|"YZ", offset?}',
     'sketch.line': '{sketch, points: [[x,y],...], closed?: true}',
     'sketch.circle.center': '{sketch, center: [x,y], diameter}',
-    'sketch.rectangle.center': '{sketch, center: [x,y], corner: [x,y]}',
+    'sketch.rectangle.center': '{sketch, center: [x,y], size: [width, height]}',
     'sketch.spline.fit_tolerance': '{sketch, points: [[x,y],...], tolerance?}',
     'solid.extrude': '{sketch, distance, operation: "new"|"join"|"cut", direction?: "negative"|"symmetric", through_all?: true, name?}',
     'solid.pattern.circular': '{features: [name], axis: "Z" | {origin: [x,y,z], dir: [x,y,z]}, count}',
@@ -501,7 +526,8 @@ def made(cmds):
     if S.clean or not S.d.bodies and not S.d.sketches:
         return {}
     if S.d.bodies and any(c.startswith('solid.') or c == 'parameters.change' for c in cmds):
-        return {'part': _sized(S.d.shape())}
+        whole = S.d.shape()
+        return {'part': _sized(whole), 'volume': f'{_n(whole.Volume())} mm3'}
     c, p = S.steps[-1] if S.steps else ('', {})
     if cmds and cmds[-1] == c == 'sketch.rectangle.center':
         pts = S.d.sketches[p.get('sketch') or p.get('name')]['items'][-1][1]['points']
@@ -545,6 +571,12 @@ def call_tool(name, a):
 
 def main():
     args = sys.argv[1:]
+    try:                                                    # 2.202: on Windows, not on the slow cores (oak_speed.py)
+        import oak_speed
+        if oak_speed.full_speed() is False:
+            sys.stderr.write('[oak_cq] Windows did not take the ask for full speed\n')
+    except Exception:
+        pass
     for i, x in enumerate(args):
         if x == '--allow-path' and i + 1 < len(args):
             ALLOWED.append(os.path.abspath(args[i + 1]))

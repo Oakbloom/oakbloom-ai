@@ -3,6 +3,7 @@
 //  - a chat's own step says that it made the file (a picture; a file in Workspace; a part), and the file was not there before;
 //  - nobody changed it since: a picture is still the same as the chat's own copy, any other file was last written during that step;
 //  - no other chat uses it.
+//  - 2.203: a file the user attached has a copy of Oakbloom's in "attached": it goes when it is still as it was attached.
 //  - 2.194: made in "This computer", it counts when it lies in the Oakbloom folder's Workspace or Projects and was new then.
 //  - 2.195: a file in a project's folder is used by another chat when that chat names it in full, or is in that project too:
 //    every project may have an index.html of its own.
@@ -32,7 +33,7 @@ const sameBytes = (a, b) => { try { return fs.statSync(a).size === fs.statSync(b
 // chats: each chat's messages, earlier versions too, oldest first. others(): the messages of all other chats, { role, content, data }
 // with data as text, and folder: its project's folder's name. made: lib/made.js; copyOf(id): the chat's own copy of a picture, video or sound file.
 // Returns full paths.
-function filesOf({ chats, others, workspace, projects = null, parts, made, copyOf }) {
+function filesOf({ chats, others, workspace, projects = null, parts, made, copyOf, original = null }) {
   const found = new Map();                       // full path -> what another chat would call it
   const attached = new Set();                    // the user's own 3D files
   const during = (ms, spans) => spans.some(([a, b]) => ms >= a && ms <= b);
@@ -44,6 +45,10 @@ function filesOf({ chats, others, workspace, projects = null, parts, made, copyO
     for (const r of rows) {
       const d = r.data || {}, at = time(r.at), span = [before || at, at + 1500];   // the message before this one was written when the step began
       if (r.role === 'user') { asked = at; for (const m of (String(r.content) + strings(d).join('\n')).matchAll(/3D\/CAD file from the user, saved by Oakbloom at: ([^\]\n]+)\]/g)) attached.add(path.resolve(m[1])); }
+      if (r.role === 'user' && original) for (const f of d.files || []) if (f.at && f.orig) {
+        const root = f.folder ? projects && path.resolve(projects, f.folder) : path.resolve(workspace), full = root && path.resolve(root, f.at);
+        if (full && fileIn(root, full) && sameBytes(full, original(f.orig))) found.set(full, `${f.folder ? f.folder + '/' : ''}attached/${path.basename(full)}`);
+      }
       for (const id of new Set((JSON.stringify(d.images || '')).match(MEDIA) || [])) {
         const p = made.pathOf(id), copy = p && copyOf(id);
         if (p && copy && sameBytes(p, copy.path) && fs.lstatSync(p).isFile()) found.set(p, id.split('.')[0]);

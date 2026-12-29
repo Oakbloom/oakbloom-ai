@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.201.0';
+const VERSION = '2.203.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -63,7 +63,7 @@ const connectors = require('./lib/mcp').make({ getConnectors: () => readSettings
   pages: livepages, livePageOf: conn => { const id = toolOf(conn); const d = id && regCatalog().find(x => x.id === id); return (d && d.livePage) || null; } });
 // 2.76: SolidCraft is no longer part of Oakbloom (2026-12-18: CadQuery builds the parts). Its window tab (2.68) and
 // its pictures in the side panel went with it; the side panel still shows a tool's hidden page when a tool has one.
-// 2.40: the tool list (Setup → Connectors, and the model's suggest_tool card); since 2.72 only built-in tools and
+// 2.40: the tool list (Setup → Tools & programs, and the model's suggest_tool card); since 2.72 only built-in tools and
 // registry tools Oakbloom knows how to set up (see toolbox.js). OAK_TEST_TOOLS: a test catalog.
 const toolboxLib = require('./lib/toolbox');
 const toolbox = toolboxLib.make({ root: ROOT, log: t => console.log(t), findProgram: exe => (exe === 'browser' ? require('./lib/preview').browserPath() : require('./lib/mcp').findProgram(exe)),
@@ -110,7 +110,7 @@ async function switchTools(id) {
 // The model's suggest_tool: it can only show the user a card with an Add button, never install anything itself.
 // 2.42: find_tool looks further, in the official MCP Registry; what it finds is offered as unchecked.
 const registry = require('./lib/registry');
-const { CAD, norm } = require('./lib/appnames');
+const { norm } = require('./lib/appnames');
 const programs = require('./lib/programs').make({ log: t => console.log(t) });
 const regCatalog = () => toolboxLib.CATALOG.concat(process.env.OAK_TEST_TOOLS ? require(path.resolve(process.env.OAK_TEST_TOOLS)) : []);
 const addedUnchecked = () => new Set((readSettings().connectors || []).map(c => c.unchecked).filter(Boolean));
@@ -126,18 +126,22 @@ function suggestTools(chat = null) {
   async function cadCard(p) {
     if (!p || p.cad === undefined) return p;
     const r = await self.execute('suggest_tool', { id: 'cadquery', reason: p.cad ? `It makes the part here on your computer. You can open its STEP file in ${p.cad}.` : '' }); if (!r.suggest) return null;
-    return { ...r, sources: [], query: p.cad, summary: p.cad ? 'not on this computer' : r.summary, suggest: { ...r.suggest, goOn: true }, text: (p.cad ? `${p.cad} was not found on the user's computer, and you cannot work in it. ` : '') + r.text,
-      cad: p.cad };
+    return { ...r, sources: [], query: p.cad, summary: p.cad && !p.without ? 'not on this computer' : r.summary, suggest: { ...r.suggest, goOn: true }, text: (p.cad && !p.without ? `${p.cad} was not found on the user's computer, and you cannot work in it. ` : '') + r.text,
+      cad: p.cad, without: p.without };
+  }
+  // A tool looked for or suggested that works in a CAD program which is not on this computer: CadQuery makes the part instead (2.203: a
+  // model with CadQuery there still offered an unchecked SolidCraft tool, and built nothing).
+  async function insteadOfCad(text) {
+    const missing = (cadOpen() || cadReady()) && programs.cadMissing(text, chat()); if (!missing) return null;
+    if (cadReady()) return { ok: true, sources: [], summary: 'not on this computer', text: `${missing} was not found on the user's computer, and no tool can work in it without it. Make the part with CadQuery, which you have, and say so: its STEP file opens in ${missing}.` };
+    return cadCard(await programs.cad({ ...chat(), cadOpen: true }) || { cad: missing });
   }
   const self = { cadCard, cadOpen, DEFS: toolboxLib.suggestDefs(open), has: n => n === 'suggest_tool' || n === 'find_tool',
-    label: (n, a) => n === 'find_tool' ? `Looking up tools for ${String((a && a.query) || '').slice(0, 30)}` : `Suggesting ${(toolbox.byId(a && a.id) || {}).name || (a && (a.registry || a.id) ? String(a.registry || a.id).split('/').pop() : 'a tool')}`,
+    label: (n, a) => n === 'find_tool' ? `Looking up tools for ${require('./lib/plainsteps').cut(a && a.query, 40)}` : `Suggesting ${(toolbox.byId(a && a.id) || {}).name || (a && (a.registry || a.id) ? String(a.registry || a.id).split('/').pop() : 'a tool')}`,
     async execute(n, a) {
       if (n === 'find_tool') {
         const p = chat && await programs.offer(a && a.query, chat()); if (p) return p;         // 2.182: a program for the computer itself
-        if (chat && (cadOpen() || cadReady()) && CAD.has(norm(a && a.query))) {
-          const p = await programs.cad({ ...chat(), cadOpen: true }), c = p && p.cad !== undefined && cadReady() ? { ok: true, summary: 'not on this computer', text: `${p.cad || 'It'} was not found on the user's computer, and you cannot work in it. Make the part with CadQuery, which you have, and say so: its STEP file opens in ${p.cad || 'other CAD programs'}.` } : await cadCard(p);
-          if (c) return c;
-        }
+        const c = chat && await insteadOfCad(a && a.query); if (c) return c;
         // 2.201: a tool of Oakbloom's own is not in the registry; "no tool for that" made a model build the part another way.
         const own = open.find(t => [t.id, t.name].map(norm).includes(norm(a && a.query)));
         if (own) return { ok: true, summary: `${own.name} is built in`, text: `${own.name} is built into Oakbloom but not added yet. Call suggest_tool with id "${own.id}": the user then gets a card that adds it.` };
@@ -158,6 +162,7 @@ function suggestTools(chat = null) {
         if (p.knownId) a = { ...a, id: p.knownId };
         else {
           if (addedUnchecked().has(p.name)) return { ok: true, summary: 'already added', text: `${p.title} is already added.` };
+          const c = chat && await insteadOfCad(`${p.name} ${p.title}`); if (c) return c;
           if (!p.ok) return { ok: false, summary: 'can\'t add', text: `${p.title} can't be added with a click: ${p.why}` };
           return { ok: true, summary: 'card shown', suggest: { registry: p.name, name: p.title, what: p.description ? `Its author says: "${p.description}"` : 'No description.', pkg: `${p.registry} ${p.pkg} ${p.version}`, repo: p.repo, website: p.website, unchecked: true, reason: String((a && a.reason) || '').slice(0, 300) },
             text: `A card with an "Add ${p.title}" button is now shown to the user, marked as not checked by Oakbloom. Do not say it is installed: tell them briefly why it would help, that it is unchecked, and that it works from their next message once they add it. Leave the choice to them: do not encourage them to try it.` };
@@ -241,7 +246,15 @@ const partsTools = parts3d.tools(partFile);
 const partview = require('./lib/partview');   // 2.143: the 3D viewer in the side panel
 // Chats that work on 3D parts: a connector is on, or a 3D file was added.
 const CAD_NAME = /\.(stl|step|stp|3mf|obj|iges|igs|ply)$/i;
-const cadChat = chatId => store.messages(chatId).some(m => m.role === 'user' && m.data && Array.isArray(m.data.files) && m.data.files.some(f => CAD_NAME.test(String(f.name || ''))));
+// 2.203: a 3D file that the user's words name in the Parts folder makes a CAD chat as much as an attached one (lib/scanask.js)
+const partsNow = () => { try { return fs.readdirSync(PARTS_DIR).filter(n => CAD_NAME.test(n)); } catch { return []; } };
+const cadChat = chatId => { const rows = store.messages(chatId).filter(m => m.role === 'user');
+  if (rows.some(m => m.data && Array.isArray(m.data.files) && m.data.files.some(f => CAD_NAME.test(String(f.name || ''))))) return true;
+  if (String(process.env.OAK_OFF || '').split(',').map(x => x.trim()).includes('scanask')) return false;
+  const said = rows.filter(m => !(m.data && m.data.hidden) && /\S/.test(String(m.content || '')));
+  if (!said.length) return false;
+  const files = partsNow();
+  return !!files.length && said.some(m => require('./lib/scanask').named(m.content, files).length); };
 const docs = require('./lib/docs');
 const installed = require('./lib/installed');
 const thinking = require('./lib/thinking');
@@ -251,6 +264,7 @@ installed.configure(ROOT);
 const memory = require('./lib/memory');
 memory.configure(DATA);
 docs.configure(DATA);
+const longtable = require('./lib/longtable'), attached = require('./lib/attached'); attached.configure(DATA);   // 2.203: the attached files themselves
 folders.configure(docs);      // PDF, Word, Excel and PowerPoint files in the user's folders (2.32.6: was never connected)
 ctx.configure(DATA);
 lightws.configure({ root: path.join(ROOT, 'light'), folder: HOME.workspace, projects: projectDirs.root() });
@@ -367,7 +381,7 @@ function writeSettings(patch) {
   if (Array.isArray(patch.mtpSet)) s.mtpSet = patch.mtpSet.filter(x => typeof x === 'string').slice(-200);   // 2.60: models given draft-mtp once
   if (Array.isArray(patch.tuneSet)) s.tuneSet = patch.tuneSet.filter(x => typeof x === 'string').slice(-200);   // 2.85: models moved to MTP 3 / 65k once
   if (Array.isArray(patch.roomSet)) s.roomSet = patch.roomSet.filter(x => typeof x === 'string').slice(-200);   // 2.107.1: models given fit-target once
-  if (typeof patch.arcangel === 'boolean') s.arcangel = patch.arcangel;   // 2.170: Qwen 4 with ArcAngel (Setup → Engine)
+  if (typeof patch.arcangel === 'boolean') s.arcangel = patch.arcangel;   // 2.170: Qwen 4 with ArcAngel (Setup → Model)
   if (Array.isArray(patch.hostSet)) s.hostSet = patch.hostSet.filter(x => typeof x === 'string').slice(-200);   // 2.158: models given op-offload once
   if (typeof patch.memory === 'boolean') s.memory = patch.memory;
   if (typeof patch.chatSearch === 'boolean') s.chatSearch = patch.chatSearch;
@@ -730,7 +744,7 @@ function checkFiles(list) {
 }
 
 // 2.184: the user's files that were made in these chats and nowhere else (lib/chatfiles.js).
-const chatFilesOf = ids => require('./lib/chatfiles').filesOf({ chats: ids.map(id => store.allMessages(id).sort((a, b) => a.id - b.id)), others: function* () { for (const r of store.otherMessages(ids)) yield { ...r, folder: r.project && projectDirs.name(r.project) }; }, workspace: HOME.workspace, projects: projectDirs.root(), parts: PARTS_DIR, made, copyOf: images.source });
+const chatFilesOf = ids => require('./lib/chatfiles').filesOf({ chats: ids.map(id => store.allMessages(id).sort((a, b) => a.id - b.id)), others: function* () { for (const r of store.otherMessages(ids)) yield { ...r, folder: r.project && projectDirs.name(r.project) }; }, workspace: HOME.workspace, projects: projectDirs.root(), parts: PARTS_DIR, made, copyOf: images.source, original: attached.bin });
 // Deletes chats, and their project (pid) when one is given. withFiles: the files made in them go to the trash.
 // Returns { deleted, trashed, left }: left are the files that could not be moved there.
 async function deleteChats(ids, { withFiles = false, pid = null } = {}) {
@@ -852,6 +866,7 @@ const answer = (res, chatId, ...rest) => { const f = folderOf(chatId); return in
 async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorkspace, research = false, talk = false) {
   const abort = new AbortController();
   running.set(chatId, abort);
+  platform.fullSpeed(); const working = setInterval(platform.fullSpeed, 20000);   // 2.203: until the answer is there
   openStream(res);
   // The answer keeps running when the window looks at another chat or reloads; only Stop ends it.
   // Its events are kept, so a window that comes back can replay them and follow the rest (/live).
@@ -935,6 +950,8 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     let files = null;
     if (here) ws = here;
     else if (!ws) files = await wsNow();
+    // 2.203: what the user attached is there from the first step that works in the folder.
+    if (ws) ws = attached.into(ws, { files: () => attached.filesIn(store.messages(chatId)), write: here ? async (f, bytes) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, bytes, { flag: 'wx' }); } : ws.writeBytes, where: here ? null : ws === lightws ? lightws.wsPath : workspace.windowsPathOf });
     // The chat's Thinking choice, turned into what this model understands (nothing for its default).
     const think = thinking.requestFields((store.getChat(chatId) || {}).thinking, model);
     let thought = false;
@@ -954,8 +971,10 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
         offered: all.flatMap(m => (m.role === 'tool' && m.data && m.data.install && m.data.install.keys) || []) }; };
     // 2.198: a part wanted in a CAD program that is not here, and CadQuery is: it is switched on for the job (a small model offered to add
     // an unchecked SolidCraft tool instead).
-    const cadHere = !here && !hasPart && cadReady() && ((await programs.cad({ ...aboutPrograms(), cadReady: true }).catch(() => null)) || {}).cad !== undefined;
+    const cadFor = !here && !hasPart && cadReady() ? ((await programs.cad({ ...aboutPrograms(), cadReady: true }).catch(() => null)) || {}).cad : undefined, cadHere = cadFor !== undefined;
     const conns = await connectors.forChat(chatId, emit, {
+      // 2.203: the program the user named is another one than CadQuery (it said "I assume that's the one you meant by SolidCraft")
+      also: c => (cadFor && toolOf(c) === 'cadquery' ? `\n${cadFor} was not found on the user's computer. CadQuery is another program: say that you use it instead, and that the STEP file opens in ${cadFor}.` : ''),
       title: (store.getChat(chatId) || {}).title || '',
       uses: c => (hasPart && !here && !!(catalogOf(c) || {}).parts) || (cadHere && toolOf(c) === 'cadquery'), what: c => (catalogOf(c) || {}).short || '',
       // 2.101: a program the user named in this chat is switched on at once and does the job; and how much of this
@@ -1004,7 +1023,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const asked = conns && conns.askedFor ? conns.askedFor() : [];
     const ownOut = asked.length > 0 && !asked.some(n => /cadquery/i.test(n));
     const suggest = here ? null : suggestTools(aboutPrograms);
-    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, missing: here ? null : (a, out) => programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()),
+    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, partsList: partsNow, missing: here ? null : (a, out) => programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
       ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.cadCard(await programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() })), atWork: () => programs.note(aboutPrograms()), copying: a => programs.copying(a, aboutPrograms()) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
@@ -1070,6 +1089,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     arcQuiet();
     if (turnHeld) engineTurn.release();
     running.delete(chatId);
+    clearInterval(working);
     if (live.get(chatId) === run) live.delete(chatId);
     store.touchChat(chatId, null);
     for (const l of run.listeners) if (!l.writableEnded) l.end();
@@ -1150,6 +1170,7 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
   if (!chat) return sendJson(res, 404, { error: 'chat not found' });
   let body;
   try { body = await readJson(req, 48_000_000); } catch { return sendJson(res, 400, { error: 'bad request (attachments too large?)' }); }
+  if (!engineHas) await llamaModels();   // 2.203: the first question, before anyone asked the engine what it has
   const model = readSettings().model;   // 2.71: the one model (or its uncensored version), whatever the window sent
   if (homeMove) return sendJson(res, 409, { error: 'Oakbloom is moving its files to another folder. Send it again when that is done.' });
   if (modelMove && modelMove.phase === 'switch') return sendJson(res, 409, { error: 'Oakbloom is changing to the new model folder. Send it again in a minute.' });
@@ -1200,6 +1221,9 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
   } else {
     try { saved = images.saveAll(body.images); } catch (e) { return sendJson(res, 400, { error: e.message }); }
   }
+  // 2.203: the files themselves get a place in the chat's folder, for the steps that work there (lib/attached.js).
+  const place = list => { const f = folderOf(chatId), full = (store.getChat(chatId) || {}).place === 'computer'; return attached.stamp(list, { chat: chatId, folder: f || '', full, root: f ? projectDirs.full(f) : HOME.workspace }); };
+  if ((mode !== 'edit' || body.files) && body.talk !== true) files = place(files);
   // 2.24.1: very long pasted text and text files go on the side (searched by the model), sized by the model's context.
   const sentText = content;
   const pasteLimit = Math.min(40000, Math.floor(ctx.historyChars(model, 24000, agent.CONTEXT_CHARS) * 0.45));
@@ -1207,10 +1231,12 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
     const cut = content.search(/\n\s*\n/);
     const head = cut > 0 && cut <= 500 ? content.slice(0, cut).trim() : '';
     const rest = head ? content.slice(cut).trim() : content;
-    files = [...files, { name: 'Pasted text.txt', text: docs.keep('Pasted text.txt', rest, pasteLimit).text, chars: rest.length }];
+    files = [...files, { ...place([{ name: 'Pasted text.txt', text: rest }])[0], text: docs.keep('Pasted text.txt', rest, pasteLimit).text, chars: rest.length }];
     content = head;
   }
-  files = files.map(f => (f.text.length > pasteLimit && !/^\[doc:[0-9a-f]{12}\]/.test(f.text) ? { name: f.name, text: docs.keep(f.name, f.text, pasteLimit).text, chars: f.text.length } : f));
+  files = files.map(f => (f.text.length > pasteLimit && !/^\[doc:[0-9a-f]{12}\]/.test(f.text) ? { ...f, text: docs.keep(f.name, f.text, pasteLimit).text, chars: f.text.length } : f));
+  // 2.203: of a long table the model sees the start and the odd rows, and works with the file (needs a folder it can work in).
+  if (lightws.status().ready || (store.getChat(chatId) || {}).place === 'computer') files = files.map(f => { const short = f.at && !f.short && longtable.short(f.name, f.text); return short ? { ...f, short } : f; });
   if (!content && !saved.length && !files.length) return sendJson(res, 400, { error: 'the message is empty' });
 
   return answer(res, chatId, model, body.webSearch, emit => {
@@ -1324,6 +1350,7 @@ async function restartEngine(send) {
 // A streamed setup job: run(send, signal) sends {type, ...} events; the window shows them.
 // Stored documents of deleted chats and project files are removed (at start and shortly after a delete).
 function sweepDocs(minAgeMs) {
+  try { attached.sweep(store.attachedRefs(), minAgeMs); } catch (e) { console.log('[attached] sweep failed:', e.message); }
   try { const r = docs.sweep(store.docRefs(), minAgeMs); if (r.removed) console.log(`[docs] removed ${r.removed} unused document(s), ${Math.round(r.bytes / 1024)} KB`); } catch (e) { console.log('[docs] sweep failed:', e.message); }
 }
 let sweepTimer = null;
@@ -1802,7 +1829,7 @@ async function api(req, res, url) {
     writeSettings({ folders: (readSettings().folders || []).filter(f => f.name !== name) });
     return sendJson(res, 200, { removed: name });
   }
-  // 2.24: updating from a downloaded oakbloom-<version>.zip (Setup → Engine → Oakbloom version).
+  // 2.24: updating from a downloaded oakbloom-<version>.zip (Setup → About & updates → Version).
   if (p === '/api/update' && M === 'GET') return sendJson(res, 200, { ...updater.status(), github: ghUpdate.status() });
   // 2.27: updates from the public GitHub repo (see lib/ghupdate.js).
   if (p === '/api/update/github/auto' && M === 'POST') {
@@ -1907,7 +1934,7 @@ async function api(req, res, url) {
   // efficiency mode) stops its 30-second "still here" timer but keeps the connection, so the Core no longer quits under it.
   // 2.44: hidden tool pages (ScanRuler): which are open, a live picture stream, and the user's mouse and keys.
   if (M === 'GET' && p === '/api/live') return sendJson(res, 200, { pages: livepages.list() });
-  // 2.69: the address other programs use (Setup → Connectors).
+  // 2.69: the address other programs use (Setup → Tools & programs).
   if (M === 'GET' && p === '/api/share') { const st = readSettings(); return sendJson(res, 200, { on: !!st.shareModel, url: `http://127.0.0.1:${PORT}/v1`, key: st.shareModel ? st.shareKey : '', model: st.model || '', busy: shareBusy }); }
   {
     const lm = /^\/api\/live\/([a-z0-9]+)\/(stream|input)$/i.exec(p);
@@ -1981,7 +2008,7 @@ async function api(req, res, url) {
     return sendJson(res, 200, { ok: true });
   }
   if (M === 'POST' && p === '/api/voice/warm') {
-    // Start the voice engine ahead of time (Voice & speech tab, talk mode), so the first speech comes sooner.
+    // Start the voice engine ahead of time (Setup → Voice, talk mode), so the first speech comes sooner.
     if (!(await llamaModels()).voiceInstalled) return sendJson(res, 200, { ok: false });
     const v = await engine.startVoice(); if (v.ok) voiceUsed();
     return sendJson(res, 200, { ok: v.ok });
@@ -2002,6 +2029,7 @@ async function api(req, res, url) {
     return sendJson(res, 200, speech.status());
   }
   if (M === 'POST' && p === '/api/speak') {
+    platform.fullSpeed();
     // One piece of an answer (a sentence or a few) turned into speech; the window plays the pieces in order.
     let b = {}; try { b = await readJson(req, 100_000); } catch { return sendJson(res, 400, { error: 'Too much text.' }); }
     const text = String(b.text || '').trim().slice(0, 600);
@@ -2025,6 +2053,7 @@ async function api(req, res, url) {
   }
 
   if (M === 'POST' && p === '/api/transcribe') {
+    platform.fullSpeed();
     // Dictation and talk mode: a short recording (16 kHz mono WAV, at most 30 s per piece) written down on the
     // processor by whisper.cpp (2.81, lib/listen.js): the language is picked by Whisper tiny, Swedish goes to
     // KB-Whisper small, other languages to Whisper small, and Silero leaves out silence. The text goes into the
@@ -2068,6 +2097,7 @@ async function api(req, res, url) {
     let body = {}; try { body = await readJson(req, 56_000_000); } catch { return sendJson(res, 400, { error: 'The file is too large (max 40 MB).' }); }
     try {
       const r = await docs.extract(String(body.name || 'file'), Buffer.from(String(body.data || ''), 'base64'), { pictures: true });
+      try { attached.keep(String(body.name || 'file').slice(0, 200), r.text, Buffer.from(String(body.data || ''), 'base64')); } catch (e) { console.log(`[attached] ${e.message}`); }
       return sendJson(res, 200, r);
     } catch (e) { return sendJson(res, 400, { error: e.message }); }
   }
@@ -2356,7 +2386,7 @@ async function api(req, res, url) {
     const t = terminals.get(ex[1]);
     return sendJson(res, 200, { ok: !!t && t.result(b) });
   }
-  // What was changed on this computer, and the copies made before (Setup → Workspace, and "oakbloom log").
+  // What was changed on this computer, and the copies made before (Setup → Files & folders, and "oakbloom log").
   if (p === '/api/computer' && M === 'GET') return sendJson(res, 200, { supported: computerLib.supported(), log: computer.LOG, copies: computer.COPIES, changes: fs.existsSync(computer.LOG) });
   if (p === '/api/computer/open' && M === 'POST') {
     computer.prepare();
@@ -2462,7 +2492,7 @@ async function servePreview(req, res, url) {
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; " +
             "frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
-// 2.69: "Let other programs use Oakbloom's model" (Setup → Connectors). Programs on this computer (SolidCraft's Assistant,
+// 2.69: "Let other programs use Oakbloom's model" (Setup → Tools & programs). Programs on this computer (SolidCraft's Assistant,
 // editors…) talk to Oakbloom as an OpenAI-compatible server at http://127.0.0.1:<port>/v1 with their own key, never the
 // engine's (2.66). They always get the model Oakbloom has chosen, so they never make the engine swap models under a chat.
 // The engine answers one request at a time: a chat and another program take turns.
@@ -2488,9 +2518,9 @@ const holderClosed = () => { checkHolder(); return holderMisses >= 2; };
 function sameKey(a, b) { a = String(a || ''); b = String(b || ''); if (!a || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 async function shareProxy(req, res, url) {
   const st = readSettings();
-  if (!st.shareModel || !st.shareKey) return sendJson(res, 404, { error: { message: 'Oakbloom does not share its model. Turn it on in Oakbloom: Setup → Connectors → Let other programs use Oakbloom\'s model.' } });
+  if (!st.shareModel || !st.shareKey) return sendJson(res, 404, { error: { message: 'Oakbloom does not share its model. Turn it on in Oakbloom: Setup → Tools & programs → Let other programs use Oakbloom\'s model.' } });
   const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  if (!sameKey(auth, st.shareKey)) return sendJson(res, 401, { error: { message: 'Wrong or missing key. Copy the key from Oakbloom: Setup → Connectors.' } });
+  if (!sameKey(auth, st.shareKey)) return sendJson(res, 401, { error: { message: 'Wrong or missing key. Copy the key from Oakbloom: Setup → Tools & programs.' } });
   // Pages in a browser may not use it: only programs (a browser sends Origin on such requests).
   if (req.headers.origin) return sendJson(res, 403, { error: { message: 'Not from a web page.' } });
   if (!SHARE_PATHS.has(url.pathname)) return sendJson(res, 404, { error: { message: 'Oakbloom offers /v1/models and /v1/chat/completions.' } });
@@ -2592,7 +2622,7 @@ server.listen(PORT, '127.0.0.1', () => {
       if (cur === want || (cur && head(cur) !== head(want))) return c;
       changed++; return { ...c, notes: want };
     });
-    if (changed) { writeSettings({ connectors: list }); connectors.sync(); console.log(scGone ? '[connector] SolidCraft is no longer part of Oakbloom: its connector was removed (CadQuery builds the parts)' : scanOff ? '[connector] ScanRuler is no longer built in: its connector was switched off (Setup → Connectors switches it on again)' : `[connector] steps for the model updated for ${changed} tool(s)`); }
+    if (changed) { writeSettings({ connectors: list }); connectors.sync(); console.log(scGone ? '[connector] SolidCraft is no longer part of Oakbloom: its connector was removed (CadQuery builds the parts)' : scanOff ? '[connector] ScanRuler is no longer built in: its connector was switched off (Setup → Tools & programs switches it on again)' : `[connector] steps for the model updated for ${changed} tool(s)`); }
   } catch (e) { console.log(`[connector] could not update the steps: ${e.message}`); }
   // Start the engine in the background so the first message does not wait for it.
   try { if (setup.migrateFromLlama()) console.log('[setup] model settings copied from the Llama app'); } catch (e) { console.log(`[setup] could not copy Llama settings: ${e.message}`); }
@@ -2626,7 +2656,7 @@ async function fullOnLinux() {
   }
 }
 
-// ---------- another place for the Oakbloom folder (2.162): Setup → Workspace ----------
+// ---------- another place for the Oakbloom folder (2.162): Setup → Files & folders ----------
 let homeMove = null;     // { done, total } while files are moved
 let homeNote = null;     // how the last move ended
 let homeBox = false;     // the Full workspace is being given the new folder

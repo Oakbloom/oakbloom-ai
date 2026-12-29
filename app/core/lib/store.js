@@ -99,6 +99,12 @@ function open(dataDir) {
   return {
     // Every large document and set of slide pictures still referred to ([doc:<id>], [pics:<id>] in a message or a project file), so that documents of
     // deleted chats and project files can be removed from disk (2.19.2).
+    // 2.203: the attached files that a message still has (lib/attached.js).
+    attachedRefs() {
+      const ids = new Set();
+      for (const r of db.prepare(`SELECT data AS t FROM ${ALL_ROWS} WHERE data LIKE '%"orig":"%'`).all()) for (const m of String(r.t).matchAll(/"orig":"([0-9a-f]{12})"/g)) ids.add(m[1]);
+      return ids;
+    },
     docRefs() {
       const ids = new Set();
       const rows = db.prepare(`SELECT content AS t FROM ${ALL_ROWS} WHERE content LIKE '%[doc:%'

@@ -120,6 +120,12 @@ print(abs(D._swept(b, 'round', 2, e).Volume() - b.fillet(2, [e]).Volume()) < 1e-
   await batch([['parameters.add', { name: 'at', expression: '25' }], ['sketch.create', { name: 'h', plane: 'YZ' }], ['sketch.circle.center', { sketch: 'h', center: [0, 'at'], diameter: 3 }], ['solid.extrude', { sketch: 'h', operation: 'cut', through_all: true, direction: 'symmetric', name: 'hole' }]]);
   let ch = JSON.parse((await call('parameters.change', { changes: { at: '30' } })).text); ok(ch.errors.length === 0, 'a size that fits, with an own step that never cut: ' + ch.errors);
   ch = JSON.parse((await call('parameters.change', { changes: { at: '70' } })).text); ok(ch.errors.length === 1 && /hole: with these sizes this step does nothing/.test(ch.errors[0]), 'told: ' + ch.errors);
+  // 2.203: a point as its place in the part, on every plane; the volume is told after each step; the saved script has the sketch's own points
+  const at = (name, plane, center) => [['sketch.create', { name, plane }], ['sketch.circle.center', { sketch: name, center, diameter: 3 }], ['solid.extrude', { sketch: name, operation: 'cut', through_all: true, direction: 'symmetric', name }]];
+  q = await batch([...box, ...at('px', 'YZ', [0, 0, 25])]); ok(q.ok && /volume": "4929\.\d+ mm3/.test(q.text), q.text);
+  q = await batch(at('py', 'XZ', [0, 0, 25])); ok(q.ok && /volume": "4876\.\d+ mm3/.test(q.text), 'both in the middle: ' + q.text);
+  q = await batch([['sketch.create', { name: 'ln', plane: 'XZ' }], ['sketch.line', { sketch: 'ln', points: [[-2, 0, 40], [2, 0, 40], [2, 0, 44], [-2, 0, 44]], closed: true }], ['solid.extrude', { sketch: 'ln', operation: 'cut', through_all: true, direction: 'symmetric' }]]); ok(q.ok && /volume": "4716\.\d+ mm3/.test(q.text), q.text);
+  q = await batch([...box, ...at('far2', 'XZ', [0, 25])]); ok(!q.ok && /a point as \[x, y, z\] is its place in the part/.test(q.text), q.text);
   // 2.201: a shape with no size is an error, and a step says what it came to (seen: "corner" read as a size, a 10 x 90 plate and one of no width, both "ok")
   await call('file.new', {}); await call('sketch.create', { name: 'r', plane: 'XY' });
   let z = await call('sketch.rectangle.center', { sketch: 'r', center: [5, 5], corner: [5, 25] }); ok(!z.ok && /would be 0 x 40 mm.*not a size.*\[5 \+ w\/2, 5 \+ h\/2\]/.test(z.text), z.text);

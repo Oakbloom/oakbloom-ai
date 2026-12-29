@@ -1,5 +1,5 @@
 // Oakbloom Core - connectors (2.37): programs that offer tools through the Model Context Protocol (MCP), such as
-// SolidCraft's `solidcraft-cli mcp`. The user adds them in Setup → Connectors (name, program, arguments); the model
+// SolidCraft's `solidcraft-cli mcp`. The user adds them in Setup → Tools & programs (name, program, arguments); the model
 // gets their tools, and Oakbloom asks the user in the chat before each action unless they chose otherwise.
 // Only the stdio transport: Oakbloom starts the program itself and talks to it over its standard input and output
 // (one JSON-RPC message per line). Nothing is downloaded or installed here; a connector is a program the user
@@ -8,6 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
+const { cut, cadShort } = require('./plainsteps');
 
 const PROTOCOL = '2025-06-18';
 const START_MS = 30000;           // starting and the first handshake (a CAD kernel can take a while)
@@ -17,7 +18,12 @@ const CALL_MS = 5 * 60 * 1000;    // one tool call
 // away at 300 s, just before it was done; a changed size builds the whole part again. The user can always press Stop.
 const CAD_MS = 20 * 60 * 1000;
 const isCadQuery = conn => /(^|[\\/])oak_cq\.py(?=$|["\s])/i.test([].concat((conn && conn.args) || []).join(' '));
-const callMs = conn => (isCadQuery(conn) ? CAD_MS : CALL_MS);
+const callMs = conn => (isCadQuery(conn) ? (Number(process.env.OAK_CAD_MS) || CAD_MS) : CALL_MS);
+// 2.202: Oakbloom's own CadQuery program does one step at a time and cannot be interrupted in one. After a time limit
+// or Stop the step went on in the background and the next step waited behind it (a 20 minute build that was given up
+// could hold the next one for as long again). If the given-up step has not answered this long after, the program is
+// ended; it starts again with the next step. Only Oakbloom's own program: another connector may hold the user's work.
+const LATE_MS = Number(process.env.OAK_CAD_LATE_MS) || 3000;
 // 2.47: what one connector's tools may take of every request, as text. Measured on a test PC: two CAD connectors sent
 // about 15,800 tokens of tool text in every request, half of a 32k model's memory, and most of it was the descriptions of
 // arguments. The model now gets each tool in short form (name, what it does, argument names and types); the full text is
@@ -100,6 +106,12 @@ function childEnv(extra) {
 function client(conn, log) {
   let proc = null, buf = '', nextId = 1, ready = null, tools = [], info = null, err = '';
   const waiting = new Map();
+  const late = new Map();   // steps given up (time limit, Stop) that the program has not answered yet
+  const gaveUp = id => {
+    if (!isCadQuery(conn) || !proc) return;
+    const me = proc;
+    late.set(id, setTimeout(() => { late.delete(id); if (proc === me) { log(`[connector] ${conn.name}: a step that was given up is still running: the program is ended and starts again with the next step`); stop(true); } }, LATE_MS));
+  };
   const failAll = e => { for (const w of waiting.values()) { clearTimeout(w.timer); w.reject(e); } waiting.clear(); };
 
   function send(msg) { if (proc && proc.stdin.writable) proc.stdin.write(JSON.stringify(msg) + '\n'); }
@@ -107,8 +119,8 @@ function client(conn, log) {
     return new Promise((resolve, reject) => {
       if (!proc) return reject(new Error('the connector is not running'));
       const id = nextId++;
-      const timer = setTimeout(() => { waiting.delete(id); send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'timeout' } }); reject(new Error(`no answer within ${Math.round(ms / 1000)} s`)); }, ms);
-      const onAbort = () => { if (!waiting.has(id)) return; clearTimeout(timer); waiting.delete(id); send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'stopped by the user' } }); reject(new Error('stopped')); };
+      const timer = setTimeout(() => { waiting.delete(id); send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'timeout' } }); gaveUp(id); reject(new Error(`no answer within ${Math.round(ms / 1000)} s`)); }, ms);
+      const onAbort = () => { if (!waiting.has(id)) return; clearTimeout(timer); waiting.delete(id); send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'stopped by the user' } }); gaveUp(id); reject(new Error('stopped')); };
       if (signal) { if (signal.aborted) { clearTimeout(timer); return reject(new Error('stopped')); } signal.addEventListener('abort', onAbort, { once: true }); }
       waiting.set(id, { resolve: v => { if (signal) signal.removeEventListener('abort', onAbort); resolve(v); }, reject: e => { if (signal) signal.removeEventListener('abort', onAbort); reject(e); }, timer });
       send({ jsonrpc: '2.0', id, method, params });
@@ -116,6 +128,7 @@ function client(conn, log) {
   }
   function onLine(line) {
     let m; try { m = JSON.parse(line); } catch { return; }   // a program that prints other text to stdout: skipped
+    if (m.id != null && late.has(m.id)) { clearTimeout(late.get(m.id)); late.delete(m.id); return; }
     if (m.id != null && waiting.has(m.id) && (m.result !== undefined || m.error)) {
       const w = waiting.get(m.id); waiting.delete(m.id); clearTimeout(w.timer);
       if (m.error) w.reject(new Error(m.error.message || 'the connector reported an error')); else w.resolve(m.result);
@@ -185,6 +198,7 @@ function client(conn, log) {
   // until it is gone, so Windows lets go of its files.
   function stop(hard = false) {
     const p = proc; proc = null; ready = null; buf = '';
+    for (const t of late.values()) clearTimeout(t); late.clear();
     failAll(new Error('the connector was stopped'));
     if (!p) return Promise.resolve();
     const gone = p.exitCode != null || p.signalCode != null ? Promise.resolve() : new Promise(ok => p.once('exit', ok));
@@ -246,7 +260,7 @@ function findProgram(exe) {
   return null;
 }
 
-// Windows file dialog for an .exe (Setup → Connectors → Browse…).
+// Windows file dialog for an .exe (Setup → Tools & programs → Browse…).
 function pickProgram() {
   if (process.env.OAK_TEST_PICK_PROGRAM) return Promise.resolve(process.env.OAK_TEST_PICK_PROGRAM);
   if (process.platform === 'linux') return require('./platform').zenityPick({ title: 'Pick the connector program' });   // 2.75
@@ -293,10 +307,10 @@ function toResult(r) {
     try {
       const j = JSON.parse(leadingJson(text));   // SolidCraft adds a note line after the JSON
       const pick = j && typeof j === 'object' && !Array.isArray(j) ? ['message', 'summary', 'status', 'result'].map(k => j[k]).find(v => typeof v === 'string' && v.trim()) : null;
-      first = pick || (Array.isArray(j) ? `${j.length} items` : Object.entries(j || {}).filter(([, v]) => v !== null && typeof v !== 'object').map(([k, v]) => `${k}: ${v}`).join(', ') || 'done');
-    } catch { first = text.replace(/\s+/g, ' ').slice(0, 60); }
+      first = pick || (Array.isArray(j) ? `${j.length} items` : Object.entries(j || {}).filter(([, v]) => v !== null && typeof v !== 'object').map(([k, v]) => (k === 'done' && typeof v === 'number' ? `${v} ${v === 1 ? 'step' : 'steps'} done` : `${k}: ${v}`)).join(', ') || 'done');
+    } catch { first = text; }
   }
-  out.summary = out.ok ? (png && !first ? 'picture' : first.slice(0, 60)) : first.replace(/^Error from the connector:\s*/, '').slice(0, 80);
+  out.summary = out.ok ? (png && !first ? 'picture' : cut(first, 90)) : cut(first.replace(/^Error from the connector:\s*/, ''), 120);
   if (!out.ok) out.output = text.slice(0, 2000);
   return out;
 }
@@ -304,9 +318,10 @@ function toResult(r) {
 // Readable step line: "SolidCraft: execute solid.extrude".
 function labelFor(conn, tool, args) {
   const a = args || {};
-  if (tool === 'call_command' && typeof a.id === 'string' && a.id) return `${conn.name}: ${a.id.replace(/[._]+/g, ' ').slice(0, 60)}`;   // 2.135: was "CadQuery: call command"
+  const cad = cadShort(tool, a); if (cad) return `${conn.name}: ${cad}`;   // 2.202: was "CadQuery: batch"
+  if (tool === 'call_command' && typeof a.id === 'string' && a.id) return `${conn.name}: ${cut(a.id.replace(/[._]+/g, ' '), 60)}`;   // 2.135: was "CadQuery: call command"
   const detail = typeof a.command === 'string' ? a.command : typeof a.name === 'string' ? a.name : typeof a.path === 'string' ? a.path : '';
-  return `${conn.name}: ${tool.replace(/_/g, ' ')}${detail ? ' ' + String(detail).slice(0, 60) : ''}`;
+  return `${conn.name}: ${tool.replace(/_/g, ' ')}${detail ? ' ' + cut(detail, 60) : ''}`;
 }
 
 // Tool parameters as the engine wants them (an object schema), without fields that confuse small models' templates.
@@ -444,7 +459,7 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
       return { ok: false, needsUser: true, summary: `waiting for your OK in ${c.conn.name}`,
         text: `${c.conn.name}'s page is open in Oakbloom but has not connected yet. The first time, ${c.conn.name} asks the user to accept a note about their data. ` +
           `Ask the user to click "${c.conn.name}" at the top of the chat, accept the note there, and then ask you again. Do not try other ways to open it.`, sources: [] };
-    })().catch(e => ({ ok: false, text: `Error: ${c.conn.name}'s page could not be opened: ${e.message} Do not try ${c.conn.name} again in this answer: go on with what you have (for a scan: the sizes from find_features) and tell the user at the end that ${c.conn.name} could not be used.`, summary: e.message.slice(0, 80), sources: [] }))
+    })().catch(e => ({ ok: false, text: `Error: ${c.conn.name}'s page could not be opened: ${e.message} Do not try ${c.conn.name} again in this answer: go on with what you have (for a scan: the sizes from find_features) and tell the user at the end that ${c.conn.name} could not be used.`, summary: cut(e.message, 120), sources: [] }))
       .finally(() => opening.delete(id)));
     return opening.get(id);
   }
@@ -534,7 +549,7 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
   }
   const chatTitles = new Map();   // 2.68: chatId -> its title, for the name of its tab in the user's window
   const costSeen = new Map();
-  async function forChat(chatId, emit, { uses: usesAny = () => true, what = () => '', used = [], title = '', said = '', nCtx = 0 } = {}) {
+  async function forChat(chatId, emit, { uses: usesAny = () => true, what = () => '', also = () => '', used = [], title = '', said = '', nCtx = 0 } = {}) {
     if (title) chatTitles.set(chatId, String(title).replace(/\s+/g, ' ').trim().slice(0, 40));
     sync();
     const list = enabled();
@@ -610,11 +625,13 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
       named: n => { const m = map.get(n); return !!m && namedIds.has(m.c.conn.id); },
       namedAny: () => namedIds.size > 0,
       askedFor: () => list.filter(c => namedIds.has(c.id)).map(c => c.name),
-      notes: () => [...started.map(c => ({ name: c.conn.name, instructions: c.instructions().slice(0, 1500), guide: String(c.conn.notes || '').slice(0, 5000), partsDir, scan: !!usesAny(c.conn) && (!namedIds.size || namedIds.has(c.conn.id)), slug: slug(c.conn.name), catalog: catalogs.get(c.conn.id) || null })),
+      notes: () => [...started.map(c => ({ name: c.conn.name, instructions: c.instructions().slice(0, 1500), guide: String(c.conn.notes || '').slice(0, 5000) + also(c.conn), partsDir, scan: !!usesAny(c.conn) && (!namedIds.size || namedIds.has(c.conn.id)), slug: slug(c.conn.name), catalog: catalogs.get(c.conn.id) || null })),
         ...dormant().map(c => ({ name: c.name, dormant: true, what: String(what(c) || '').slice(0, 80) }))],
       has: n => map.has(n) || (n === 'use_program' && dormant().length > 0) || ((n === 'search_tools' || n === 'call_tool') && hidden.size > 0),
-      label: (n, args) => { if (n === 'search_tools') return `Searching the tools: ${String((args && args.query) || '').slice(0, 50)}`; if (n === 'use_program') return `Switching on ${String((args && args.name) || 'a program').slice(0, 40)}`; const m = map.get(n); return m ? labelFor(m.c.conn, m.tool.name, args) : null; },
+      label: (n, args) => { if (n === 'search_tools') return `Searching the tools: ${cut(args && args.query, 50)}`; if (n === 'use_program') return `Switching on ${cut((args && args.name) || 'a program', 40)}`; const m = map.get(n); return m ? labelFor(m.c.conn, m.tool.name, args) : null; },
       // Does this call need the user's yes first?
+      // 2.203: a tool that only looks, by its own word or ours: what it saw before still holds after it.
+      looksOnly(n) { const m = map.get(n); return !!m && (!!(m.tool.annotations && m.tool.annotations.readOnlyHint === true) || (Array.isArray(m.c.conn.readOnly) && m.c.conn.readOnly.includes(m.tool.name))); },
       needsApproval(n) {
         const m = map.get(n); if (!m) return false;
         const ask = m.c.conn.ask || 'changes';
@@ -707,7 +724,7 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
           if (onChange && r && r.ok !== false && !(m.tool.annotations && m.tool.annotations.readOnlyHint) && !(Array.isArray(m.c.conn.readOnly) && m.c.conn.readOnly.includes(m.tool.name))) onChange(m.c, chatId);
           return r;
         }
-        catch (e) { return { ok: false, text: `Error: ${m.c.conn.name} could not do this: ${e.message}`, summary: e.message.slice(0, 80), sources: [] }; }
+        catch (e) { return { ok: false, text: `Error: ${m.c.conn.name} could not do this: ${e.message}`, summary: cut(e.message, 120), sources: [] }; }
       },
     };
   }

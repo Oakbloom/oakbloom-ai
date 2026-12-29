@@ -2,6 +2,7 @@
 'use strict';
 
 const dns = require('node:dns').promises;
+const { cut } = require('./plainsteps');
 const net = require('node:net');
 const { htmlToText, decode } = require('./html2text');
 const textfile = require('./textfile');
@@ -242,7 +243,7 @@ async function readPdf(url, buf, PAGE_CHARS) {
   if (words && last > 1) {
     let q = words; try { q = decodeURIComponent(words); } catch { /* as it is */ }
     const r = require('./docs').searchIn(name, { pdf: true, list: pages }, q.replace(/["+]/g, ' '), 5, `with ${at}#page=…`);
-    return { ok: true, text: `${top}\n\n${r.text}`, summary: `${name}, ${r.count} page${r.count === 1 ? '' : 's'} with ${q.slice(0, 40)}`, sources: [{ title: name, url: r.best ? `${at}#page=${r.best}` : at }] };
+    return { ok: true, text: `${top}\n\n${r.text}`, summary: `${name}, ${r.count} page${r.count === 1 ? '' : 's'} with ${cut(q, 40)}`, sources: [{ title: name, url: r.best ? `${at}#page=${r.best}` : at }] };
   }
   // The page that does not fit whole is begun: a data sheet's list of contents was left out, and with it the way to the answer.
   let text = '', to = from, next = 0;
@@ -357,7 +358,7 @@ function makeTools({ web = true, wsAsleep = false, workspace = null, memory = nu
     async execute(name, args, signal, onProgress) {
       if (workspace && name === 'use_workspace') {
         wake();
-        return { ok: true, text: `The workspace is on. You now have: ${workspace.definitions().map(d => d.function.name).join(', ')}.`, summary: 'on', sources: [] };
+        return { ok: true, text: `The workspace is on. You now have: ${workspace.definitions().map(d => d.function.name).join(', ')}.${workspace.attached ? workspace.attached() : ''}`, summary: 'on', sources: [] };
       }
       // A workspace tool called by name while the workspace is asleep still runs, and switches it on.
       if (asleep && WS_NAMES.has(name)) wake();

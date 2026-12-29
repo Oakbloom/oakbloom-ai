@@ -55,7 +55,7 @@ let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', wha
       say(await visible(chats.first()), 'the button stays while the pointer is in its menu');
       await pg.keyboard.press('Escape');
       say(!await visible(chats.first()) && await pg.locator('.chat-menu').count() === 0, 'Escape closes the menu, and the button goes away');
-      await pg.locator('#chats .group', { hasText: 'Projects' }).click();   // starts folded
+      await pg.click('#projects');   // starts folded
       r = await open(pg.locator('.chat.project').first(), 'project');
       say(r.below >= 6 && r.below <= 10, `a project's menu opens a little below its button (${r.below} px)`);
       await pg.keyboard.press('Escape');
