@@ -36,7 +36,8 @@ if (require.main === module) (async () => {
     return o;
   };
   await chat('Reply with just the word: ready', 200);     // loads the model, not counted
-  for (let n = 0; n < +times; n++) for (const q of Q) {
+  const ask = process.env.SET ? require(`./${process.env.SET}.js`).pack(+process.env.PACK || 1) : Q;
+  for (let n = 0; n < +times; n++) for (const q of ask) {
     const at = Date.now(), a = await chat(`${q[1]}\n\nEnd with a line "ANSWER: " and only the answer.`, 16000), secs = (Date.now() - at) / 1000, ok = right(q, a.text);
     const r = { id: q[0], ok, key: q[2], secs, tokens: a.timings ? a.timings.predicted_n : null, speed: a.timings ? a.timings.predicted_per_second : null, end: a.end, think: a.think, text: a.text };
     fs.appendFileSync(out, JSON.stringify(r) + '\n'); console.log(`${ok ? 'right' : 'WRONG'} ${q[0]} ${secs.toFixed(0)} s ${r.tokens} tokens ${a.end}`);

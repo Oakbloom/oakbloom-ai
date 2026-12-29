@@ -2,7 +2,10 @@
 'use strict';
 const fs = require('fs'), path = require('path'), out = process.argv[2], lines = f => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } };
 const sum = a => a.reduce((x, y) => x + y, 0), S = {};
-for (const d of fs.readdirSync(out).filter(d => /^\d+-(old|new)$/.test(d)).sort()) {
+// Rounds go in pairs (1 and 2, 3 and 4 ...). PAIRS=1: only pairs that were finished count, so both sizes had the same questions.
+const dirs = fs.readdirSync(out).filter(d => /^\d+-(old|new)$/.test(d)).sort((a, b) => parseInt(a) - parseInt(b)), ended = n => dirs.some(d => parseInt(d) === n && fs.existsSync(path.join(out, d, 'done')));
+for (const d of dirs) {
+  const no = parseInt(d), mate = no % 2 ? no + 1 : no - 1; if (process.env.PAIRS && !(ended(no) && ended(mate))) { console.log(`(${d} is not counted: its pair was not finished)\n`); continue; }
   const s = S[d.split('-')[1]] ||= { q: [], jobs: [], calls: [], slots: [], llama: 0 }, p = path.join(out, d);
   s.q.push(...lines(path.join(p, 'questions.jsonl')));
   let skip = 0; try { skip = +fs.readFileSync(path.join(p, 'before-jobs'), 'utf8'); } catch { /* stopped before the jobs */ }
@@ -26,3 +29,6 @@ row('Experts kept on the card', s => s.slots.join(', ') || '-');
 row('Answers by llama.cpp instead (must be 0)', s => s.llama);
 console.log('\nPer question (right / asked, tokens on average):');
 for (const id of [...new Set(Object.values(S).flatMap(s => s.q.map(q => q.id)))]) row(id, s => { const q = s.q.filter(q => q.id === id); return `${q.filter(q => q.ok).length}/${q.length}, ${Math.round(sum(q.map(q => q.tokens || 0)) / q.length)}`; });
+// The bar set before the round: more right answers than chance gives. Each question counts by how often it was right with each size; signs are swapped at random.
+const ids = [...new Set((S.old || { q: [] }).q.map(q => q.id))], share = (k, id) => sum(S[k].q.filter(q => q.id === id).map(q => +q.ok));
+if (S.new && ids.length > 10) { const d = ids.map(id => share("new", id) - share("old", id)), real = sum(d); let as = 0; for (let i = 0; i < 20000; i++) if (Math.abs(sum(d.map(x => (Math.random() < 0.5 ? x : -x)))) >= Math.abs(real)) as++; console.log(`\nNew minus old: ${real} right answers. A difference this big or bigger by chance alone: ${(as / 200).toFixed(0)} %`); }

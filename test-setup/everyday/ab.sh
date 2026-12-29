@@ -13,6 +13,8 @@ gone() { [ -f "$OUT/late" ] || kill -0 $E 2>/dev/null || { echo 'the engine ende
 for which in $ORDER; do
   [ -f "$OUT/late" ] && break; n=$((n+1)); R=$OUT/$n-$which; [ -f "$R/done" ] && continue
   rm -rf "$R"; mkdir -p "$R" "$OUT/engine"; rm -f "$OUT/engine/calls.jsonl" "$OUT/engine/stop"
+  # With JOBS2, two packs of questions (SET) and jobs take turns: rounds 1 and 2 the first, 3 and 4 the second, and so on.
+  export PACK=1; TODO=$JOBS; if [ -n "$JOBS2" ] && [ $(((n - 1) / 2 % 2)) = 1 ]; then PACK=2; TODO=$JOBS2; fi
   if [ $which = new ]; then export OAK_GGUF=$NEW; else unset OAK_GGUF; fi
   node "$HERE/engine.js" "$OUT/engine" --arcangel > "$R/engine.txt" 2>&1 & E=$!
   for _ in $(seq 60); do grep -q 'ready on' "$R/engine.txt" && break; kill -0 $E 2>/dev/null || { cat "$R/engine.txt"; exit 3; }; sleep 1; done
@@ -20,7 +22,7 @@ for which in $ORDER; do
   node "$HERE/questions.js" "$R/questions.jsonl" "${TIMES:-1}" || true
   gone
   wc -l < "$OUT/engine/calls.jsonl" > "$R/before-jobs"
-  "$HERE/start.sh" "$R/jobs" --only "$JOBS" --where window,pc || true
+  "$HERE/start.sh" "$R/jobs" --only "$TODO" --where window,pc || true
   gone
   curl -s http://127.0.0.1:9940/who 2>/dev/null > "$R/who.json" || true; cp "$OUT/engine/calls.jsonl" "$R/"; cp "$OUT/engine/logs/arcangel.log" "$R/" 2>/dev/null || true
   touch "$OUT/engine/stop"; wait $E || true; rm -f "$OUT/engine/logs/arcangel.log"; [ -f "$OUT/late" ] && { echo "stopped after the time limit"; break; }; touch "$R/done"; sleep 5
