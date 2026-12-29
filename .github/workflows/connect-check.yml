@@ -1,0 +1,29 @@
+# "Connect your programs" (Setup, Tools & programs) with the real Blender and SolidCraft on a throwaway Windows, when that code changes.
+name: Connect check
+
+on:
+  pull_request:
+    paths: ['app/core/lib/ownprograms.js', 'app/core/lib/toolbox.js', 'test-setup/connect_real_test.js', '.github/workflows/connect-check.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Blender and SolidCraft
+        shell: pwsh
+        run: |
+          choco install blender -y --no-progress
+          curl.exe -fsSL -o "$env:TEMP\solidcraft.msi" https://github.com/tangency-labs/solidcraft/releases/latest/download/solidcraft-windows-x64.msi
+          $p = Start-Process msiexec -ArgumentList '/i', "$env:TEMP\solidcraft.msi", '/qn' -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { throw "SolidCraft's installer ended with $($p.ExitCode)." }
+          Get-ChildItem "$env:ProgramFiles\Blender Foundation", "$env:ProgramFiles\SolidCraft" -Depth 1 | Select-Object FullName
+      - run: node test-setup/connect_real_test.js

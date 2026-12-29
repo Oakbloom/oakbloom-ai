@@ -64,6 +64,9 @@ jobs:
         run: node test-setup/t48_ondemand_unit.js
       - name: Programs written for big models (many tools, own guidance)
         run: node test-setup/t101_big_unit.js
+      - name: The user's own programs are found and connected
+        run: |
+          node test-setup/t207_connect_unit.js
       - name: Setup's Test reads a program's own guidance
         run: node test-setup/t102_guide_unit.js
       - name: Rules said by the tools when they apply
@@ -205,6 +208,7 @@ jobs:
           node test-setup/t204_cad_stop_unit.js
           node test-setup/t206_hole_steps_unit.js
           node test-setup/t206_lip_room_unit.js
+          node test-setup/t207_added_steps_unit.js
           node test-setup/t206_ball_boss_unit.js
           node test-setup/t206_scan_say_unit.js
           node test-setup/t206_outline_sizes_unit.js

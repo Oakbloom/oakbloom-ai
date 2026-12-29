@@ -72,6 +72,8 @@ s = sheet({ rows: [['Name', 'Hours', 'Kr', 'Pay'], ['Ada', 32, 210, '=[B2]*C2'],
 for (const args of [{ markdown: 'Name,Hours,Rate,Pay\nAda,32,210,=[B2]*C2\nBo,17.5,185,=[B3]*C3\nTotal,=[SUM(B2:B3)],,=SUM(D2:D3)' }, { rows: [['Name', 'Hours', 'Rate', 'Pay'], ['Ada', 32, 210, { formula: '[B2]*C2' }], ['Bo', 17.5, 185, '=B3*C3'], ['Total', '=[SUM(B2:B3)]', null, '=SUM(D2:D3)']] }]) { s = sheet(args); assert.match(s.xml, /<f>SUM\(B2:B3\)<\/f><v>49\.5</); assert.match(s.xml, /<f>B2\*C2<\/f><v>6720</); }
 // a formula that would make Excel call the file damaged is not written; quotes, lists and tables that are right are
 for (const f of ["=B2-B8']]}],title:", '=SUM(B2:B3', '=IF(B2>1,"a)']) assert.match(office.build({ path: 'a.xlsx', rows: [['a', 'b'], ['x', 1], ['y', f]] }).error, /the formula in B3 cannot be read/, f);
+// 2.205: a number written as a note, "= 3,200" (seen), is text; a real formula stays one.
+assert.deepStrictEqual(office.sheetsOf({ sheets: [{ name: 's', rows: [['a'], ['= 3,200'], ['=3,5'], ['=12 500 kr'], ['=1.5'], ['=10%'], ['=A1, 3'], ['=IF(A1>1,2,3)'], ['=SUM(A1:A2)']] }] })[0].rows.map(r => r[0]), ['a', '3,200', '3,5', '12 500 kr', '=1.5', '=10%', '=A1, 3', '=IF(A1>1,2,3)', '=SUM(A1:A2)']);
 for (const f of ["='My sheet'!B2", '=IF(B2>1,"it\'s (ok",{1,2})', '=SUM(Table1[Pay])', '=[book.xlsx]Sheet1!B2']) assert.ok(!office.build({ path: 'a.xlsx', rows: [['a', 'b'], ['x', 1], ['y', f]] }).error, f);
 // typed over the costs, with the income above: the costs are named, also when it is further off
 s = sheet({ rows: [['What', 'Amount'], ['Income', 32000], ['Rent', 11500], ['Food', 4800], ['Car', 2300], ['Phone', 3599], ['Total expenses', 20199]] }); assert.match(s.r.note, /=SUM\(B3:B6\)/);

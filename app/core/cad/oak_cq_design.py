@@ -51,6 +51,7 @@ class Design:
         # 2.200: a step that does nothing is an error when a model draws (strict), and only noted (missed) when Oakbloom builds or a
         # saved script runs; notes: what a step did only in part.
         self.strict, self.missed, self.notes = False, False, []
+        self.weld = False    # 2.205: see apply
 
     # ---- sketches -------------------------------------------------------------------------------------------------
     def sketch(self, name, plane='XY', offset=0.0):
@@ -179,7 +180,7 @@ class Design:
         bb = cq.Compound.makeCompound(self.bodies).BoundingBox()
         return 4 * (bb.DiagonalLength + abs(bb.center.Length)) + 10
 
-    def extrude(self, sketch, distance=None, operation='new', direction='positive', through_all=False, name=None, within=None, ends=None):
+    def extrude(self, sketch, distance=None, operation='new', direction='positive', through_all=False, name=None, within=None, ends=None, root=0.0):
         s = self._sk(sketch)
         n = self.plane_of(s).zDir
         if through_all:
@@ -195,6 +196,10 @@ class Design:
                 f = f.translate(n * (-distance / 2))
             elif direction == 'negative':
                 f = f.translate(n * (-distance))
+            if root and direction != 'symmetric' and distance > 0:   # 2.205: begins a hair before its sketch (see rooted)
+                f = f.translate(n * (-root)) if direction != 'negative' else f
+                tools.append(cq.Solid.extrudeLinear(f, n * (distance + root)))
+                continue
             tools.append(cq.Solid.extrudeLinear(f, n * distance))
         tool = tools[0] if len(tools) == 1 else tools[0].fuse(*tools[1:]).clean()
         if abs(tool.Volume()) <= 1e-6:
@@ -236,6 +241,33 @@ class Design:
         self.apply(tool, operation, hint)
         self.features[name or sketch] = {'tools': [tool], 'op': operation}
 
+    def rooted(self, sketch, operation, direction, distance=None, r=0.05):
+        """2.205, for a step added to a part from a scan: how far before its sketch the piece may begin. A boss drawn on
+        a face, or a pocket cut from one, stands exactly on that face; built again after a size change the face lies a
+        few ten-thousandths off, and the boss is a loose piece, the pocket keeps a skin. So a join begins r inside the
+        material when there is material behind the sketch, a cut r outside when there is none."""
+        if direction == 'symmetric' or operation not in ('join', 'cut') or not self.bodies or (distance is not None and float(distance) < 0):
+            return 0.0
+        try:
+            s = self._sk(sketch)
+            n = self.plane_of(s).zDir * (-0.5 * r if direction != 'negative' else 0.5 * r)
+            pts = []                                         # points over the sketch, half of r behind it
+            for f in self.faces(s):                          # (the kernel's own cut of so thin a slab came back empty)
+                bb = f.BoundingBox()
+                lo, hi = cq.Vector(bb.xmin, bb.ymin, bb.zmin), cq.Vector(bb.xmax, bb.ymax, bb.zmax)
+                for u in (0.08, 0.22, 0.36, 0.5, 0.64, 0.78, 0.92):
+                    for v in (0.08, 0.22, 0.36, 0.5, 0.64, 0.78, 0.92):
+                        w = {'XY': (u, v, 0.5), 'XZ': (u, 0.5, v), 'YZ': (0.5, u, v)}[s['plane']]
+                        q = cq.Vector(lo.x + w[0] * (hi.x - lo.x), lo.y + w[1] * (hi.y - lo.y), lo.z + w[2] * (hi.z - lo.z))
+                        if cq.Vertex.makeVertex(q.x, q.y, q.z).distance(f) < 1e-7:
+                            pts.append(q + n)
+            inside = sum(1 for q in pts if any(b.isInside(q, 1e-7) for b in self.bodies))
+        except Exception:
+            return 0.0
+        if len(pts) < 8:
+            return 0.0
+        return r if (inside >= 0.9 * len(pts) if operation == 'join' else inside <= 0.1 * len(pts)) else 0.0   # (a face a hair askew: nearly all, nearly none)
+
     def _edge(self, s, n, hint):
         """2.204: a round hole that hangs over the side of the part is an open groove (seen: two holes drawn on the bottom edge)."""
         rounds = [d for k, d in s['items'] if k == 'circle']
@@ -259,6 +291,8 @@ class Design:
         if not gone:
             return
         at = [x * n.x + y * n.y + z * n.z for x, y, z in gone]
+        long = [v.X * n.x + v.Y * n.y + v.Z * n.z for v in tool.Vertices()]   # (2.205: longer than asked when it begins outside the face: a hole through a 6 mm wall was called blind)
+        distance = max(distance, max(long) - min(long)) if long else distance
         if any(sum(b.intersect(tool.translate(n * (s * distance))).Volume() for b in self.bodies) > 1e-3 for s in (1, -1)):
             self.notes.append(f'this cut is {round(max(at) - min(at), 3):g} mm deep and does not go through the part (through_all: true does)')
 
@@ -283,6 +317,18 @@ class Design:
         elif operation == 'join':
             k = min(range(len(self.bodies)), key=lambda i: self.bodies[i].distance(tool)) if len(self.bodies) > 1 else 0
             r = _valid(lambda tol: self.bodies[k].fuse(tool, tol=tol), 'join')
+            if self.weld and len(r.Solids()) > len(self.bodies[k].Solids()):
+                # 2.205 (a piece added to a part from a scan, built again): it stood on a face that now lies a few
+                # ten-thousandths off, and would be a loose piece. Joined with the kernel's tolerance, as one solid.
+                for tol in (1e-3, 1e-2):
+                    try:
+                        r2 = self.bodies[k].fuse(tool, tol=tol)
+                        r2 = next((x for x in (r2.clean(), r2) if x.isValid() and len(x.Solids()) == len(self.bodies[k].Solids())), None)
+                    except Exception:
+                        r2 = None
+                    if r2 is not None:
+                        r = _solid(r2)
+                        break
             # 2.81: a join can neither shrink the part nor grow it by more than the piece (the cast cover: a piece
             # with many holes came out as a broken solid, and the "joined" part lost 70 % of its volume)
             va, vb, vr = self.bodies[k].Volume(), tool.Volume(), r.Volume()
@@ -347,10 +393,13 @@ class Design:
             tool = tools[0] if len(tools) == 1 else cq.Compound.makeCompound(tools)
             self.apply(tool, ft['op'])
 
-    def hole(self, position, diameter, depth=None):
+    def hole(self, position, diameter, depth=None, along=None):
         p = cq.Vector(*position)
-        face, body = self._nearest(p, 'Faces')
-        nrm = face.normalAt(p)
+        if along is not None:                                # 2.205 (a hole added to a part from a scan): out of the face it was drilled in, kept with it
+            nrm = cq.Vector(*along).normalized()
+        else:
+            face, body = self._nearest(p, 'Faces')
+            nrm = face.normalAt(p)
         d = float(depth) if depth else self._size()
         tool = cq.Solid.makeCylinder(diameter / 2, d + 0.02, p + nrm * 0.01, -nrm)
         self.apply(tool, 'cut')
@@ -687,6 +736,70 @@ def _solid(shape):
     except Exception:
         pass
     return shape
+
+
+# ---- 2.205: steps added to a part Oakbloom built from a scan -------------------------------------------------------
+# The scan's shape comes out of its own design script; what the user asks for afterwards (a hole, a cut, a boss) is kept
+# in that script as ADDED, a list of [step, values, named values], and built on the finished solid each time the script runs.
+ADDED_SOLID = ('extrude', 'hole', 'pattern', 'fillet', 'chamfer', 'loft')
+
+
+def added_run(d, steps):
+    """The steps on the design d, in order. Returns the numbers (from 1) of the solid steps that changed nothing."""
+    missed, n = [], 0
+    for name, args, kw in steps:
+        if name not in ('sketch', 'line', 'circle', 'rectangle', 'spline') + ADDED_SOLID:
+            raise CadError(f'{name!r} is no step')
+        solid = name in ADDED_SOLID
+        n += solid
+        v0, d.missed = (sum(b.Volume() for b in d.bodies), False)
+        getattr(d, name)(*args, **kw)
+        if solid and (d.missed or abs(sum(b.Volume() for b in d.bodies) - v0) < 1e-3 and name in ('extrude', 'hole', 'pattern', 'loft')):
+            missed.append(n)
+    return missed
+
+
+def added_whole(d):
+    """The part with its added steps: one valid solid, or an error that says what it is."""
+    w = d.shape()
+    n = len(w.Solids())
+    if len(d.bodies) != 1 or n != 1:
+        raise CadError(f'the part would be {max(n, len(d.bodies))} separate pieces')
+    if not w.isValid():
+        raise CadError('the part would not be a valid solid')
+    return _solid(w)
+
+
+def added_write(w, stem):
+    """<stem>.step and <stem>.stl again, the STL with the note Oakbloom keeps in its first 80 bytes."""
+    import struct
+    w.exportStep(stem + '.step')
+    head = b''
+    try:
+        with open(stem + '.stl', 'rb') as f:
+            head = f.read(80)
+    except OSError:
+        pass
+    v, t = w.tessellate(0.03, 0.2)
+    out = [head.ljust(80, b' ')[:80], struct.pack('<I', len(t))]
+    for a, b, c in t:
+        a, b, c = v[a], v[b], v[c]
+        n = (b - a).cross(c - a)
+        m = n.Length or 1.0
+        out.append(struct.pack('<12fH', n.x / m, n.y / m, n.z / m, a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, 0))
+    with open(stem + '.stl', 'wb') as f:
+        f.write(b''.join(out))
+
+
+def added_onto(stem, steps):
+    """A design script's last step: the steps in ADDED on the part it has just written, and its files written again."""
+    d = Design()
+    d.weld = True
+    d.bodies = [_solid(cq.importers.importStep(stem + '.step').val())]
+    missed = added_run(d, steps)
+    w = added_whole(d)
+    added_write(w, stem)
+    return w, missed
 
 
 def fmt(p):

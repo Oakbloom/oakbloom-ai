@@ -100,9 +100,9 @@ header .title { font-weight: 600; }
 
 /* Setup: tabs with a short accent line under the chosen one; cards with 8px corners */
 .card, .hw-bar { border: 1px solid var(--card-line); border-radius: 8px; background: var(--card); box-shadow: none; }
-.pick, .m-card { border: 1px solid var(--card-line); border-radius: 8px; background: var(--bg); }
-.card.bare :is(.m-card, .pick) { background: var(--card); }
-.pick.rec, .m-card.on { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
+.m-card { border: 1px solid var(--card-line); border-radius: 8px; background: var(--bg); }
+.card.bare .m-card { background: var(--card); }
+.m-card.on { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
 .m-bar, .bar, .inline-job .ij-bar { background: var(--fill2); }
 .m-card.on .m-bar > div, .bar > div, .inline-job .ij-bar > div { background: var(--acc); }
 .badge { border-radius: 4px; }

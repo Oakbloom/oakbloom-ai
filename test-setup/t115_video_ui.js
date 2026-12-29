@@ -38,10 +38,10 @@ let bad = 0; const check = (ok, what, more) => { console.log(ok ? 'ok  ' : 'FAIL
       await pg.goto(`http://127.0.0.1:${core}/#k=${T}`); await pg.waitForSelector('#input'); await wait(700); return pg;
     };
     const shot = async (pg, name) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await pg.screenshot({ path: path.join(OUT, `${name}.png`) }); } };
-    const pics = async pg => { await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab=pictures]'); await pg.waitForSelector('#pic-models .pick'); await wait(300); return pg.locator('#pic-models .pick', { hasText: 'LTX-2.5' }); };
+    const pics = async pg => { await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab=pictures]'); await pg.waitForSelector('#video-models .m-card'); await wait(300); return pg.locator('#video-models .m-card', { hasText: 'LTX-2.5' }); };
     const ask = async (pg, text) => { await pg.fill('#input', text); await pg.keyboard.press('Enter'); };
 
-    for (const scheme of ['light', 'dark']) { const pg = await start(scheme); const c = await pics(pg); check(/LTX-2\.5 · Lightricks/.test(await c.innerText()) && await c.getByRole('button', { name: 'Download' }).isVisible(), `Setup offers the video model (${scheme})`, await c.innerText()); await shot(pg, `setup-offer-${scheme}`); await pg.context().close(); }
+    for (const scheme of ['light', 'dark']) { const pg = await start(scheme); const c = await pics(pg); check(/LTX-2\.5\s*Lightricks/.test(await c.innerText()) && await c.getByRole('button', { name: 'Download' }).isVisible(), `Setup offers the video model (${scheme})`, await c.innerText()); await shot(pg, `setup-offer-${scheme}`); await pg.context().close(); }
     have('ltx'); have('zimage');
 
     const pg = await start();
@@ -79,13 +79,13 @@ let bad = 0; const check = (ok, what, more) => { console.log(ok ? 'ok  ' : 'FAIL
     await wait(300); steer({ fail: 2 }); await ask(pg, 'make a video that fails'); await pg.getByText('It did not work.').waitFor(); check(await pg.locator('.pic-wait').count() === 0, 'no empty card after a failure');
     steer({ delay: 400 }); await ask(pg, 'make a video I stop'); await pg.waitForSelector('.pic-wait'); await wait(900); await pg.click('#stop'); await wait(900); check(await pg.locator('.pic-wait').count() === 0, 'nor after Stop');
 
-    for (const scheme of ['light', 'dark']) { const s2 = await start(scheme); const c = await pics(s2); check(/Installed/.test(await c.innerText()) && /takes about/.test(await c.innerText()), `Setup shows it installed (${scheme})`, await c.innerText()); await shot(s2, `setup-installed-${scheme}`); await s2.context().close(); }
+    for (const scheme of ['light', 'dark']) { const s2 = await start(scheme); const c = await pics(s2); check(/Downloaded/.test(await c.innerText()) && /In use/.test(await c.innerText()) && /Speed\s+\d+ (s|min)/.test(await c.innerText()), `Setup shows it installed (${scheme})`, await c.innerText()); await shot(s2, `setup-installed-${scheme}`); await s2.context().close(); }
     // Wan too: one is in use, the other has the button
     have('wan');
-    for (const scheme of ['light', 'dark']) { const s3 = await start(scheme); await pics(s3); const card = n => s3.locator('#pic-models .pick', { hasText: n }); await card('Wan 2.2').scrollIntoViewIfNeeded();
+    for (const scheme of ['light', 'dark']) { const s3 = await start(scheme); await pics(s3); const card = n => s3.locator('#video-models .m-card', { hasText: n }); await card('Wan 2.2').scrollIntoViewIfNeeded();
       const [now, other] = scheme === 'light' ? ['LTX-2.5', 'Wan 2.2'] : ['Wan 2.2', 'LTX-2.5'];
-      check(/In use/.test(await card(now).innerText()) && await card(other).getByRole('button', { name: 'Use this one' }).isVisible() && !(await card(now).getByRole('button', { name: 'Use this one' }).count()), `${now} is in use, ${other} can be chosen`); await shot(s3, `setup-both-${scheme}`);
-      await card(other).getByRole('button', { name: 'Use this one' }).click(); await card(other).getByText('In use').waitFor(); check(!/In use/.test(await card(now).innerText()), `${other} chosen`); await s3.context().close(); }
+      check(/In use/.test(await card(now).innerText()) && await card(other).getByRole('button', { name: 'Use' }).isVisible() && !(await card(now).getByRole('button', { name: 'Use' }).count()), `${now} is in use, ${other} can be chosen`); await shot(s3, `setup-both-${scheme}`);
+      await card(other).getByRole('button', { name: 'Use' }).click(); await card(other).getByText('In use').waitFor(); check(!/In use/.test(await card(now).innerText()), `${other} chosen`); await s3.context().close(); }
     for (const k of P.MODELS.wan.files) fs.rmSync(path.join(models, P.FILES[k].name));
     for (const k of P.MODELS.ltx.files) fs.rmSync(path.join(models, P.FILES[k].name)); hw(31.8, 8);
     const small = await start(); const c = await pics(small); check(/Needs 64 GB of memory and a graphics card with 12 GB\. This computer has 32 GB of memory and a graphics card with 8 GB\./.test(await c.innerText()) && !(await c.getByRole('button', { name: 'Download' }).isVisible()), 'too small a computer: said, not offered', await c.innerText()); await shot(small, 'setup-too-small');

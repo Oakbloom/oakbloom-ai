@@ -442,6 +442,8 @@ function sheetsOf(args) {
   const got = sheetsAsGiven(args); if (!got) return got;
   return got.map(s => (s && Array.isArray(s.rows) ? { ...s, rows: s.rows.map((r, i) => (Array.isArray(r) ? r.map((v, c) => {
     const f = v && typeof v === 'object' ? v.formula : typeof v === 'string' && /^=./.test(v) ? v : null; if (typeof f !== 'string' || !f) return v;
+    // 2.205: "= 3,200" in a column of notes (seen): a number as people write it, not a formula, and an error in Excel. The number is kept, as text.
+    const n = /^=?\s*(-?\d[\d\s]*(?:[.,\s][\d\s]+)*(?:\s*(?:%|kr|SEK|€|\$))?)\s*$/i.exec(f); if (n && /[,\s]/.test(n[1])) return n[1];
     const b = bare(f[0] === '=' ? f : `=${f}`); if (unreadable(b)) throw new Error(`the formula in ${colName(c)}${i + 1} cannot be read: ${f.slice(0, 80)}. Nothing was written. Give the sheet again with that formula written the way Excel has it, such as =B2-B8`);
     return typeof v === 'object' ? { ...v, formula: b } : b; }) : r)) } : s));
 }

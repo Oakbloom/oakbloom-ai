@@ -47,7 +47,7 @@ assert(lib.beyond({ tool_choice: 'required' }, true));
     assert(seen.includes('POST /models/unload'), 'the card was emptied first'); assert(!seen.some(s => /chat/.test(s)));
     const end = r.words.find(w => w.timings); assert.deepEqual([end.timings.prompt_n, end.timings.cache_n, end.timings.predicted_per_second, end.timings.draft_n], [40, 60, 75.5, 8]); assert.equal(end.model, Q); assert(/\[DONE\]/.test(r.t)); ok('an answer by ArcAngel, with llama.cpp\'s numbers');
     const lines = fs.readFileSync(arcLog, 'utf8').trim().split('\n').map(JSON.parse), b = lines[1].body, s = lines[0];
-    assert.deepEqual([b.min_p, b.top_k, b.temperature, b.top_p, b.max_tokens, 'model' in b], [0.05, 20, 1, 0.95, 65536, false]); assert.deepEqual(s.env, { Q4_KV: '16', Q4_CPU_IQ: '1' }); assert.equal(s.start[s.start.indexOf('--mmproj') + 1], model); ok('min_p, 16-bit memory; Oakbloom\'s own key is not handed on');
+    assert.deepEqual([b.min_p, b.top_k, b.temperature, b.top_p, b.max_tokens, 'model' in b], [0.05, 20, 1, 0.95, 65536, false]); assert.deepEqual(s.env, { Q4_KV: '16', Q4_CPU_IQ: '1', Q4_MARGIN_MB: '832' }); assert.equal(s.start[s.start.indexOf('--mmproj') + 1], model); ok('min_p, 16-bit memory; Oakbloom\'s own key is not handed on');
     for (const [h, code] of [[{}, 401], [{ Authorization: 'Bearer x' }, 401]]) assert.equal((await realFetch('http://127.0.0.1:19935/stats', { headers: h })).status, code); assert.equal((await realFetch('http://127.0.0.1:19935/v1/chat/completions', { method: 'POST', body: '{}' })).status, 401); ok('locked for others');
     assert.equal((await (await fetch(`${base}/v1/models`)).json()).data[0].status.value, 'loaded'); const pr = await (await fetch(`${base}/props?model=${encodeURIComponent(Q)}&autoload=false`)).json(); assert(pr.default_generation_settings.n_ctx === 65536 && pr.modalities.vision); ok('model list and properties');
     const two = await Promise.all([say('a'), say('b')]); assert.deepEqual(two, [HELLO, HELLO]);
@@ -61,6 +61,9 @@ assert(lib.beyond({ tool_choice: 'required' }, true));
     await wait(300); assert.equal(await say('x', { response_format: { type: 'json_schema' } }), 'llama'); assert(await slow > 150, 'the running answer was finished first'); assert(!arc.status().running); assert.equal(await say('again'), HELLO); assert.equal(started(), 2); ok('llama.cpp gets the card after the running answer, and gives it back');
     assert.equal(await say('x', { tool_choice: 'required' }), HELLO); assert.equal(await say('x', { tool_choice: 'required' }, { headers: { 'X-Oak-Strict': '1' } }), 'llama');
     assert.equal(await say('again'), HELLO); await fetch(`${base}/models/unload`, { method: 'POST', body: JSON.stringify({ model: Q }) }); assert(!arc.status().running); ok('unload stops it (pictures need the card)');
+    // 2.205: ended in the middle of an answer (another program comes, Oakbloom closes): ArcAngel lets go of the answer first, its job on the card is not cut off.
+    { const gone = () => fs.readFileSync(arcLog, 'utf8').split('"gone"').length, had = gone(), l = await post('arc:long'), rd = l.body.getReader(), t = Date.now(); await rd.read(); const end = assert.rejects(async () => { for (;;) if ((await rd.read()).done) break; });
+      await arc.stop('test'); assert.equal(gone(), had + 1, 'the answer ended before the process did'); assert(Date.now() - t < 2500); await end; ok('ended in the middle of an answer: the answer first, then the process'); }
     assert.equal(await say('again'), HELLO); await wait(2300); assert(!arc.status().running && !fs.existsSync(path.join(root, 'arcangel.pid')) && !arc.status().failed); ok('rests when nothing is asked');
     // Failures
     let told = 0; const off = arc.onFail(() => told++), t0 = Date.now();

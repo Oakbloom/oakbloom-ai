@@ -113,13 +113,11 @@ select { border: 0; border-radius: 6px; background: var(--fill); padding: 7px 10
 :root[data-theme="dark"] .seg button.on { background: rgb(255 255 255 / 15%); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg button.on { background: rgb(255 255 255 / 15%); } }
 .card { border: 0; border-radius: 12px; box-shadow: var(--card-shadow); }
-.pick { border: 0; border-radius: 12px; background: var(--fill); }
-.pick.rec { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent-bg) 60%, transparent); }
 .m-card { border: 0; border-radius: 12px; background: var(--fill); }
 .m-card.on { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent-bg) 60%, transparent); }
 /* cards that stand by themselves on the page, as the boxed lists do */
-.card.bare :is(.m-card, .pick) { background: var(--card); box-shadow: var(--card-shadow); }
-.card.bare :is(.m-card.on, .pick.rec) { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-bg) 60%, transparent); }
+.card.bare .m-card { background: var(--card); box-shadow: var(--card-shadow); }
+.card.bare .m-card.on { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-bg) 60%, transparent); }
 .m-bar { background: var(--fill-hover); } .m-card.on .m-bar > div { background: var(--accent-bg); }
 .m-seg { border: 0; border-radius: 9px; background: var(--fill); } .m-seg button { border-radius: 6px; }
 :root[data-theme="dark"] .m-seg button.on { background: rgb(255 255 255 / 15%); }

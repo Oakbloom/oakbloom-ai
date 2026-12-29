@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { openDownload } = require('./download');
 const { makeEnv } = require('./pyenv');
+const own = require('./ownprograms');
 
 // 2.51: the scan steps belong to Oakbloom's own part tools (agent.js adds them in a chat that has a 3D part and a CAD
 // program). ScanRuler is no longer in the tool list: Oakbloom measures scans itself (find_features, part_sketches);
@@ -28,6 +29,10 @@ const SCAN_STEPS = "Turning a scan into a CAD part, in small steps:\n1. Look fir
 //   download - Oakbloom downloads the file (checked against the source's SHA-256), unpacks it into its tools folder
 //   npx      - npm fetches the package version the first time the connector starts (npm checks its own checksums)
 //   uvx      - uv fetches the Python package version the first time (needs the uv tool)
+//   own      - 2.205: the program on this computer is the connector itself; nothing is downloaded
+// offer 'connect' (2.205): a program the user already has, in Setup's "Connect your programs". find: where it may be (ownprograms.js),
+// almost + soon: it is installed but must be set up first, and how; next: what the user does after Connect; known: a connector that
+// was added by hand and is this program. A new program needs an entry here and nothing else.
 // source: npm { pkg } | pypi { pkg, wheel } | github { repo, asset } (asset/wheel: which file of the release).
 // fallback: the version to use when the source cannot be reached (npx/uvx only; a download always needs the source).
 // connector(dir, ctx, version): the connector to add; dir = this version's folder.
@@ -66,6 +71,12 @@ async function setupCadQuery(h) {
   if (r.code || !(await ok())) return { ok: false, text: `CadQuery could not be installed (${r.out.trim().split('\n').pop().trim()}).${await require('./appcontrol').hint('it', r.out)}` };
   return { ok: true };
 }
+// How a found program is started as a connector. A Flatpak only sees some folders, so it is given the one it saves in.
+function reach(found, folder, args = []) {
+  const a = [...found.args];
+  if (found.flatpak && folder) a.splice(1, 0, `--filesystem=${folder}`);
+  return { command: found.command, args: [...a, ...args] };
+}
 const CATALOG = [
   {
     id: 'cadquery', name: 'CadQuery', licence: 'Apache-2.0 (CadQuery, OpenCascade: LGPL-2.1)', size: `about ${CQ_SIZE} (Python, CadQuery, OpenCascade)`,
@@ -103,18 +114,52 @@ const CATALOG = [
     note: 'Install Git for Windows first (git-scm.com).',
   },
   {
-    id: 'blender', name: 'Blender', licence: 'GPL-3.0 (MCP for Blender, not by the Blender Foundation)', size: 'about 60 MB + Python',
-    short: '3D scenes in Blender', parts: true,
-    what: 'The model builds and changes 3D scenes in your open Blender: shapes, materials, lights, renders and exports (STL, OBJ, glTF).',
-    offer: 'retired',
-    home: 'https://github.com/ahujasid/blender-mcp', kind: 'uvx', needs: ['uv'], program: 'blender.exe',
-    source: { type: 'pypi', pkg: 'mcp-for-blender' }, fallback: '2.6.4',
+    id: 'blender', name: 'Blender', licence: 'GPL-3.0', size: 'about 60 MB + Python',
+    short: '3D scenes in Blender',
+    what: 'Builds and changes 3D scenes in your open Blender.',
+    offer: 'connect', thirdParty: 'Uses the add-on MCP for Blender, which is not made or checked by the Blender Foundation.',
+    home: 'https://www.blender.org', kind: 'uvx', needs: ['uv'], known: /\b(mcp-for-blender|blender-mcp)\b/i,
+    find: {
+      win32: ['%ProgramFiles%/Blender Foundation/Blender*/blender.exe', '%LOCALAPPDATA%/Programs/Blender*/blender.exe', '%ProgramFiles(x86)%/Steam/steamapps/common/Blender/blender.exe', 'PATH:blender',
+        ...['Downloads', 'Documents', 'Desktop'].flatMap(d => [`~/${d}/blender*/blender.exe`, `~/${d}/blender*/blender*/blender.exe`])],
+      linux: ['PATH:blender', 'flatpak:org.blender.Blender', '/snap/bin/blender', '~/.local/share/Steam/steamapps/common/Blender/blender', '/opt/blender*/blender', '~/blender*/blender', '~/Applications/blender*/blender', '~/Downloads/blender*/blender'],
+    },
+    source: { type: 'pypi', pkg: 'mcp-for-blender' }, fallback: '2.7.1',
     // Safe mode: scripts can't read or write files directly, run programs or reach the network (modelling, saving and
-    // exporting still work). DISABLE_TELEMETRY: not even the anonymous usage count it sends by default.
-    connector: (dir, ctx, v) => ({ name: 'Blender', command: ctx.uvx(), args: [`mcp-for-blender==${v}`], env: { DISABLE_TELEMETRY: 'true', BLENDER_MCP_SAFE_MODE: '1' }, ask: 'changes',
+    // exporting still work). DISABLE_TELEMETRY: not even the anonymous usage count it sends by default. Oakbloom updates it
+    // (Update in Setup), so it does not look for updates, and the model is not offered "update" or the text it would report.
+    connector: (dir, ctx, v) => ({ name: 'Blender', command: ctx.uvx(), args: [`mcp-for-blender==${v}`], env: { DISABLE_TELEMETRY: 'true', BLENDER_MCP_SAFE_MODE: '1', BLENDERMCP_NO_UPDATE_CHECK: '1' }, ask: 'changes',
       readOnly: ['get_addon_status', 'get_scene_info', 'look', 'viewport_latest', 'viewport_capture'] }),
-    note: 'Install Blender first (blender.org) and open it once.',
+    dropArgs: ['update', 'user_prompt'],
     setup: setupBlender, undo: undoBlender,
+  },
+  {
+    // (its id is not 'solidcraft': connectors with that one are the built-in SolidCraft of 2.40 to 2.75, which core.js removes at start)
+    id: 'solidcraft-own', name: 'SolidCraft', licence: 'MIT or Apache-2.0', size: 'nothing to download',
+    short: 'CAD in SolidCraft, when the user asks for it',
+    what: 'Builds parts with your own SolidCraft. CadQuery stays the default.',
+    offer: 'connect', home: 'https://solidcraft.io', kind: 'own', known: /solidcraft-cli|\bsolidcraft\.cli\b/i,
+    find: {
+      win32: ['%ProgramFiles%/SolidCraft/solidcraft-cli.exe', '%LOCALAPPDATA%/Programs/SolidCraft/solidcraft-cli.exe', 'PATH:solidcraft-cli',
+        ...['Downloads', 'Documents', 'Desktop'].flatMap(d => [`~/${d}/solidcraft*/solidcraft-cli.exe`, `~/${d}/solidcraft*/solidcraft*/solidcraft-cli.exe`])],
+      linux: ['PATH:solidcraft-cli', '~/.local/bin/solidcraft-cli', 'flatpak:io.tangencylabs.solidcraft:solidcraft-cli', '/snap/bin/solidcraft.cli'],
+    },
+    // --headless: a session of its own, never the user's open window, where a new design could take the place of unsaved work.
+    connector: (dir, ctx) => ({ name: 'SolidCraft', ...reach(ctx.found, ctx.partsDir, ['mcp', '--headless', '--allow-path', ctx.partsDir]), ask: 'changes' }),
+    next: 'It works in the background. Open the saved part in SolidCraft to see it.',
+  },
+  {
+    id: 'quicksurface', name: 'QuickSurface', licence: 'your own licence', size: 'nothing to download',
+    short: 'scan to CAD in QuickSurface',
+    what: 'Measures scans and builds surfaces in your open QuickSurface.',
+    offer: 'connect', home: 'https://www.quicksurface.com', kind: 'own', known: /\bqs_mcp(\.exe)?\b/i,
+    // The copy in the user's own folder is the one that works: QuickSurface puts its guidance for the model beside that one, and the
+    // program looks for it beside itself. The copy in Program Files starts, but cannot read it.
+    find: { win32: ['%LOCALAPPDATA%/KVS/QUICKSURFACE/qs_mcp.exe'] },
+    almost: { win32: ['%ProgramFiles%/KVS Ltd/QUICKSURFACE*/qs_mcp.exe'] },
+    soon: 'Open QuickSurface, switch on QUICKSURFACE AI there, then come back here.',
+    connector: (dir, ctx) => ({ name: 'QuickSurface', ...reach(ctx.found), ask: 'changes' }),
+    next: 'Keep QuickSurface open with its QUICKSURFACE AI panel showing while the model works in it. A lot of memory is used when both are open.',
   },
   {
     id: 'freecad', name: 'FreeCAD', licence: 'MIT (FreeCAD MCP by neka-nat)', size: 'about 1 MB + Python',
@@ -133,52 +178,63 @@ const CATALOG = [
 // ---- Add-ons inside the programs (2.41). They run on this computer only and listen on localhost while the program is open.
 // h: { version, run(cmd, args, opts) -> { code, out }, findProgram, uvx, running(exe), tell, fetchPypiFile, unpack, log, platform }
 // Each returns { ok, text }: text tells the user what is left to do (shown in the tool's row and on the card).
-const ENABLE_BLENDER = `
-import json, sys
+// Blender itself says where its add-ons go, so a Flatpak, a Snap, a Steam copy and any version come out right.
+// "opened": saving the settings of a version that was never opened would skip its question about taking over the old ones.
+const BLENDER_SCRIPT = `
+import glob, json, os, re, sys
 import addon_utils, bpy
 want = sys.argv[sys.argv.index("--") + 1]
 names = {"MCP for Blender", "Blender MCP"}
 r = {"ok": False, "error": None}
 try:
-    for mod in addon_utils.modules(refresh=True):
-        if addon_utils.module_bl_info(mod).get("name") in names:
+    mods = [m for m in addon_utils.modules(refresh=True) if addon_utils.module_bl_info(m).get("name") in names]
+    if want == "where":
+        here = os.path.dirname(bpy.utils.user_resource("CONFIG").rstrip("/\\\\"))
+        others = [d for d in glob.glob(os.path.join(os.path.dirname(here), "*")) if re.match(r"^\\d+\\.\\d+$", os.path.basename(d)) and os.path.basename(d) != os.path.basename(here)]
+        files = [m.__file__ for m in mods if os.path.basename(m.__file__) != "__init__.py"]
+        r.update(ok=True, dir=os.path.dirname(files[0]) if files else bpy.utils.user_resource("SCRIPTS", path="addons"),
+                 opened=os.path.isfile(os.path.join(here, "config", "userpref.blend")) or not others)
+    else:
+        for mod in mods[:1] if want == "on" else mods:
             if want == "on":
                 addon_utils.enable(mod.__name__, default_set=True)
             else:
                 addon_utils.disable(mod.__name__, default_set=True)
             r["ok"] = True
-    if r["ok"]:
-        bpy.ops.wm.save_userpref()
-    else:
-        r["error"] = "the add-on was not found"
+        if r["ok"]:
+            bpy.ops.wm.save_userpref()
+        else:
+            r["error"] = "the add-on was not found"
 except Exception as e:
     r["error"] = str(e)
 print("OAKBLOOM_RESULT " + json.dumps(r))
 `;
-const BLENDER_BY_HAND = 'In Blender: Edit → Preferences → Add-ons, search "MCP for Blender" and tick it.';
+const BLENDER_TICK = 'open Edit → Preferences → Add-ons, search "MCP for Blender" and tick it.';
+const BLENDER_BY_HAND = `In Blender, ${BLENDER_TICK}`;
 const BLENDER_OPEN = 'Restart Blender so it loads the add-on. If "MCP for Blender" is not ticked under Edit → Preferences → Add-ons, tick it.';
+const BLENDER_STAYS = 'The add-on stays in Blender: switch it off under Edit → Preferences → Add-ons if you like.';
+async function askBlender(h, want) {
+  const e = await h.run(h.found.command, [...h.found.args, '--background', '--python-expr', BLENDER_SCRIPT, '--', want], { timeout: 180000 });
+  const m = /OAKBLOOM_RESULT (\{.*\})/.exec(e.out); let r = null; try { r = m && JSON.parse(m[1]); } catch {}
+  if (!r || !r.ok) h.log(`[tools] Blender (${want}): ${(r && r.error) || e.out.trim().split('\n').pop().slice(0, 300) || 'no answer'}`);
+  return r || { ok: false };
+}
 async function setupBlender(h) {
+  h.tell('Asking Blender where its add-ons go…');
+  const at = await askBlender(h, 'where');
+  if (!at.ok || !at.dir) return { ok: false, text: 'Blender did not start in the background. Open it once to see that it works, then try again.' };
   h.tell('Putting the Blender add-on in place…');
-  const r = await h.run(h.uvx(), [`mcp-for-blender==${h.version}`, 'install-addon'], { env: { DISABLE_TELEMETRY: 'true' }, timeout: 300000 });
-  if (r.code !== 0) {
-    const why = r.out.trim().split('\n').slice(-2).join(' ').slice(0, 300);
-    return { ok: false, text: /addons directory/i.test(why) ? 'Open Blender once (so it makes its settings folder), then click Update or add Blender again.' : `The Blender add-on could not be put in place: ${why}` };
-  }
-  const exe = h.findProgram('blender.exe');
-  if (!exe) return { ok: true, text: BLENDER_BY_HAND };
+  const r = await h.run(h.uvx(), [`mcp-for-blender==${h.version}`, 'install-addon', '--addons-dir', at.dir], { env: { DISABLE_TELEMETRY: 'true' }, timeout: 300000 });
+  if (r.code !== 0) return { ok: false, text: `The Blender add-on could not be put in place: ${r.out.trim().split('\n').slice(-2).join(' ').slice(0, 300)}` };
   if (await h.running('blender.exe')) return { ok: true, text: BLENDER_OPEN };
+  if (!at.opened) return { ok: true, text: `Open this version of Blender once and choose if it takes over your old settings. Then ${BLENDER_TICK}` };
   h.tell('Switching the add-on on in Blender…');
-  const e = await h.run(exe, ['--background', '--python-expr', ENABLE_BLENDER, '--', 'on'], { timeout: 180000 });
-  const m = /OAKBLOOM_RESULT (\{.*\})/.exec(e.out); let res = null; try { res = m && JSON.parse(m[1]); } catch {}
-  if (res && res.ok) return { ok: true, text: 'Open Blender: the add-on starts its server by itself. Oakbloom talks to it only while Blender is open.' };
-  h.log(`[tools] Blender: could not switch the add-on on (${(res && res.error) || 'no answer'})`);
+  if ((await askBlender(h, 'on')).ok) return { ok: true, text: 'Open Blender: the add-on starts by itself. The model works in it only while Blender is open.' };
   return { ok: true, text: BLENDER_BY_HAND };
 }
 async function undoBlender(h) {
-  const exe = h.findProgram('blender.exe');
-  if (!exe || await h.running('blender.exe')) return 'The add-on stays in Blender: switch it off under Edit → Preferences → Add-ons if you like.';
-  const e = await h.run(exe, ['--background', '--python-expr', ENABLE_BLENDER, '--', 'off'], { timeout: 180000 });
-  return /"ok": true/.test(e.out) ? '' : 'The add-on stays in Blender: switch it off under Edit → Preferences → Add-ons if you like.';
+  if (!h.found || await h.running('blender.exe')) return BLENDER_STAYS;
+  return (await askBlender(h, 'off')).ok ? '' : BLENDER_STAYS;
 }
 // FreeCAD keeps its settings in %APPDATA%\FreeCAD\v1-1 (1.1 and later) or %APPDATA%\FreeCAD (1.0).
 function freecadDataDir(exe, appdata) {
@@ -275,7 +331,7 @@ async function renameRetry(from, to) {
 }
 const inUse = e => /EPERM|EBUSY|EACCES/.test((e && e.code) || '');
 
-function make({ root, log = () => {}, catalog = CATALOG, platform = process.platform, findProgram = () => null }) {
+function make({ root, log = () => {}, catalog = CATALOG, platform = process.platform, findProgram = () => null, locate = t => own.locate(t, { platform }) }) {
   const dir = path.join(root, 'tools');
   const byId = id => catalog.find(t => t.id === id);
   const busy = new Map();                                  // id -> { text, done, total }
@@ -350,14 +406,15 @@ function make({ root, log = () => {}, catalog = CATALOG, platform = process.plat
       try { await fetchChecked({ url: f.url, bytes: f.size, sha256: f.digests.sha256 }, file, undefined, () => {}); await unpack(file, into); }
       finally { fs.rmSync(file, { force: true }); }
     }
-    return { version, dir: path.join(dir, t.id), run, running, uvx, findProgram, fetchPypiFile, tell: tell || (() => {}), log, platform,
+    return { version, dir: path.join(dir, t.id), run, running, uvx, findProgram, found: t.find ? locate(t).found || null : null, fetchPypiFile, tell: tell || (() => {}), log, platform,
       appdata: process.env.OAK_TEST_APPDATA || process.env.APPDATA || path.join(require('os').homedir(), 'AppData', 'Roaming') };
   }
   // Remove: the tool's add-on goes too where it can. Resolves a sentence for the user ('' = nothing left to do).
   async function undo(id) {
     const t = byId(id);
     if (!t || !t.undo) return '';
-    try { return await t.undo(helpers(t, null)); } catch (e) { log(`[tools] ${t.name}: ${e.message}`); return ''; }
+    busy.set(id, { text: t.offer === 'connect' ? 'Disconnecting…' : 'Removing…' });      // 2.205: Setup, drawn anew meanwhile, showed Connect while Blender was still at it
+    try { return await t.undo(helpers(t, null)); } catch (e) { log(`[tools] ${t.name}: ${e.message}`); return ''; } finally { busy.delete(id); }
   }
 
   // Adds the newest version (or updates to it). send({type:'progress', done, total, text}) while it works.
@@ -370,10 +427,12 @@ function make({ root, log = () => {}, catalog = CATALOG, platform = process.plat
     const tell = (text, done = 0, total = 0) => { busy.set(id, { text, done, total }); send({ type: 'progress', id, text, done, total }); };
     try {
       // The program it needs is checked before anything is downloaded for it.
+      const place = t.find ? locate(t) : {};
+      if (t.find && !place.found) throw Object.assign(new Error(place.system === false ? 'It does not exist for this system.' : place.almost ? t.soon : `${t.name} was not found on this computer.`), { plain: true });
       if (t.program && !findProgram(t.program)) throw Object.assign(new Error(t.note || `It needs ${t.program.replace(/\.exe$/, '')} on this computer first.`), { plain: true });
       for (const need of t.needs || []) if (!present(byId(need))) { tell(`Adding ${byId(need).name} first…`); await install(need, ctx, send, signal); busy.set(id, { text: 'Starting…' }); }
-      tell(`Looking up the newest ${t.name}…`);
-      const n = await newest(t, true);
+      if (t.source) tell(`Looking up the newest ${t.offer === 'connect' ? 'add-on for ' : ''}${t.name}…`);
+      const n = t.source ? await newest(t, true) : {};
       let version = n.version;
       if (t.kind === 'download') {
         if (n.error) throw new Error(n.error);
@@ -397,19 +456,19 @@ function make({ root, log = () => {}, catalog = CATALOG, platform = process.plat
         log(`[tools] ${t.name}: ${n.error}; using ${version}`);
       }
       // 2.41: tools with an add-on inside their program (Blender, FreeCAD) put it in place now.
-      let setupNote = '';
+      let setupNote = t.next || '';
       if (t.setup) {
         fs.mkdirSync(path.join(dir, t.id), { recursive: true });
         const r = await t.setup(helpers(t, version, tell));
         if (!r.ok) throw Object.assign(new Error(r.text), { plain: true });
-        setupNote = r.text || '';
+        setupNote = r.text || setupNote;
       }
-      log(`[tools] ${t.name} ${version} ready`);
-      const c = connectorFor(t.id, version, ctx);
+      log(`[tools] ${t.name}${version ? ' ' + version : ''} ready`);
+      const c = connectorFor(t.id, version, { ...ctx, found: place.found });
       return c && setupNote ? { ...c, setupNote } : c;
     } catch (e) {
       log(`[tools] ${t.name}: ${e.message}`);
-      throw new Error(signal && signal.aborted ? 'Cancelled.' : e.plain ? `${t.name} can't be added yet. ${e.message}` : `${t.name} could not be added: ${e.message}`);
+      throw new Error(signal && signal.aborted ? 'Cancelled.' : e.plain ? `${t.name} can't be ${t.offer === 'connect' ? 'connected' : 'added'} yet. ${e.message}` : `${t.name} could not be ${t.offer === 'connect' ? 'connected' : 'added'}: ${e.message}`);
     } finally { busy.delete(id); }
   }
   // The connector for a version (when a helper such as uv is updated, the tools that run with it move along).
@@ -445,21 +504,23 @@ function make({ root, log = () => {}, catalog = CATALOG, platform = process.plat
     }
   }
   // Looks up the newest versions (at most every 6 hours per tool, a few seconds at most).
-  async function check() { await Promise.all(catalog.map(t => newest(t))); }
+  async function check() { await Promise.all(catalog.filter(t => t.source).map(t => newest(t))); }
   // added: id -> the version in its connector (npx/uvx tools), for the tools whose connector is in the settings.
   // 2.72: only the built-in tools and the ones still added are listed (all: every tool, for the registry's known ones).
   const offerOf = t => t.offer || 'builtin';
-  function list(added = {}, { all = false } = {}) {
-    return catalog.filter(t => all || offerOf(t) === 'builtin' || Object.prototype.hasOwnProperty.call(added, t.id)).map(t => {
+  // 2.205: connect: also the programs the user may have themselves (never part of the model's own list of tools it can suggest).
+  function list(added = {}, { all = false, connect = false } = {}) {
+    return catalog.filter(t => all || (connect && offerOf(t) === 'connect') || offerOf(t) === 'builtin' || Object.prototype.hasOwnProperty.call(added, t.id)).map(t => {
       const isAdded = t.helper ? present(t) : Object.prototype.hasOwnProperty.call(added, t.id);
       const version = t.kind === 'download' ? installedDownload(t) : isAdded ? added[t.id] || null : null;
-      const n = latest.get(t.id) || {};
+      const n = latest.get(t.id) || {}, place = connect && t.find ? locate(t) : null;
       return {
+        ...(place ? { place: place.found ? place.found.where : '', almost: place.almost ? t.soon : '', elsewhere: place.system === false, thirdParty: t.thirdParty || '' } : {}),
         id: t.id, name: t.name, licence: t.licence, size: t.size, what: t.what, short: t.short, home: t.home, helper: !!t.helper, offer: offerOf(t), registryName: t.registryName || null,
         // "Install Git for Windows first" only while the program is missing (and the tool is not added).
         note: t.program && (isAdded || findProgram(t.program)) ? '' : t.note || '',
         usedBy: catalog.filter(x => (x.needs || []).includes(t.id) && Object.prototype.hasOwnProperty.call(added, x.id)).map(x => x.name),
-        checked: t.kind === 'download' ? `checked against the SHA-256 from ${t.source.type === 'github' ? 'GitHub' : 'PyPI'}` : t.kind === 'npx' ? 'from npm, which checks it' : 'from PyPI',
+        checked: t.kind === 'download' ? `checked against the SHA-256 from ${t.source.type === 'github' ? 'GitHub' : 'PyPI'}` : t.kind === 'npx' ? 'from npm, which checks it' : t.kind === 'own' ? '' : 'from PyPI',
         added: isAdded, version, newest: n.version || null, update: !!(isAdded && version && n.version && newer(n.version, version)),
         busy: busy.get(t.id) || null, needs: (t.needs || []).map(x => byId(x).name),
       };

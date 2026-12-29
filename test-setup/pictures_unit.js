@@ -93,7 +93,7 @@ const sha = b => crypto.createHash('sha256').update(b).digest('hex');
   set({ auto: 'fast', slow: 5, delay: 60 }); assert.strictEqual((await p.tune()).noFlash, true); set({}); await t2.execute('edit_picture', { instruction: 'winter' }); assert.strictEqual(attn(), 'auto');
   // Without the model for changes: a new picture, and the model is told that the old one is as it was.
   p.remove('klein'); const t3 = p.tools({ chatPictures: () => list }); set({}); r = await t3.execute('make_picture', { prompt: 'x' });
-  assert.match(r.text, /This is a new picture; the earlier one was not changed\..*FLUX\.2 klein 4B can change a picture once it is downloaded in Setup → Pictures & video/);
+  assert.match(r.text, /This is a new picture; the earlier one was not changed\..*FLUX\.2 klein 4B can change a picture once it is downloaded in Setup → Pictures, video & music/);
   const was = list; list = []; assert.doesNotMatch((await t3.execute('make_picture', { prompt: 'x' })).text, /earlier one/); list = was; await p.install('klein', () => {});
   list = [{ type: 'image/gif', buf: Buffer.from('GIF89a') }]; assert(!(await t2.execute('edit_picture', { instruction: 'x' })).ok);
   assert.deepStrictEqual(fs.readdirSync(path.join(root, 'pictures/tmp')), [], 'no files left');

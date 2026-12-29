@@ -6,7 +6,7 @@ stopped=0
 P=$(cat "$ROOT/core.pid" 2>/dev/null)
 if alive "$P" && grep -q 'core.js' "/proc/$P/cmdline" 2>/dev/null; then
   kill "$P" 2>/dev/null && stopped=1
-  i=0; while alive "$P" && [ $i -lt 15 ]; do sleep 0.2; i=$((i + 1)); done   # it stops its engines first
+  i=0; while alive "$P" && [ $i -lt 25 ]; do sleep 0.2; i=$((i + 1)); done   # it stops its engines first
 fi
 rm -f "$ROOT/core.pid"
 # The engine (llama and the model processes it started, in one process group) and the voice.

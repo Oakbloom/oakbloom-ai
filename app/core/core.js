@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.204.0';
+const VERSION = '2.205.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -72,7 +72,9 @@ const toolbox = toolboxLib.make({ root: ROOT, log: t => console.log(t), findProg
 // small for other languages, Silero voice detection. Replaces Gemma 4 E2B (see lib/listen.js).
 const listen = require('./lib/listen').make({ models: () => modelPlaces().listening, dataDir: DATA, logDir: path.join(ROOT, 'logs'), toolbox, log: t => console.log(t) });
 // A connector added by hand before 2.40 (same name as a tool in the list) counts as that tool.
-const toolOf = c => c.unchecked ? undefined : c.tool || (toolboxLib.CATALOG.concat(process.env.OAK_TEST_TOOLS ? require(path.resolve(process.env.OAK_TEST_TOOLS)) : []).find(t => t.name.toLowerCase() === String(c.name).toLowerCase()) || {}).id;
+// 2.205: so does one that runs a program from "Connect your programs", whatever name it was given.
+const toolOf = c => { if (c.unchecked) return undefined; if (c.tool) return c.tool; const all = regCatalog(), line = [c.command, ...(c.args || [])].join(' ');
+  return (all.find(t => t.name.toLowerCase() === String(c.name).toLowerCase()) || all.find(t => t.known && t.known.test(line)) || {}).id; };
 // id -> the tool version in its connector (for npx/uvx tools; downloads know theirs from their folder).
 const addedTools = () => Object.fromEntries((readSettings().connectors || []).filter(toolOf).map(c => [toolOf(c), c.toolVersion || null]));
 // Adds a tool from the list and its connector (once). send gets the progress.
@@ -82,6 +84,13 @@ async function addTool(id, send, signal) {
   if (def && def.offer === 'retired' && !Object.prototype.hasOwnProperty.call(addedTools(), id)) throw new Error(`${def.name} is no longer offered. Search the MCP Registry instead.`);
   const conn = await toolbox.install(id, { partsDir: PARTS_DIR, browser: require('./lib/preview').browserPath(), current: addedTools()[id] }, send, signal);
   if (!conn) { await switchTools(id); return null; }   // a helper (uv): the tools that run with it move to the new version
+  // 2.205: a program of the user's own is started once before it counts as connected.
+  if (def && def.offer === 'connect') {
+    send({ type: 'status', text: `Checking that ${def.name} answers…` });
+    const t = await connectors.test({ id: 'check', ...conn });
+    if (signal && signal.aborted) throw new Error('Cancelled.');
+    if (!t.ok) throw new Error(`${def.name} was found, but did not start as a connector: ${t.error}`);
+  }
   const list = readSettings().connectors || [];
   const old = list.find(c => toolOf(c) === id);
   if (!old && list.length >= 20) throw new Error('At most 20 connectors can be added. Remove one in Setup first.');
@@ -136,12 +145,22 @@ function suggestTools(chat = null) {
     if (cadReady()) return { ok: true, sources: [], summary: 'not on this computer', text: `${missing} was not found on the user's computer, and no tool can work in it without it. Make the part with CadQuery, which you have, and say so: its STEP file opens in ${missing}.` };
     return cadCard(await programs.cad({ ...chat(), cadOpen: true }) || { cad: missing });
   }
-  const self = { cadCard, cadOpen, DEFS: toolboxLib.suggestDefs(open), has: n => n === 'suggest_tool' || n === 'find_tool',
+  // 2.205: a program the user has and that can be connected ("Connect your programs"): a card with Connect, once per chat, instead of the one
+  // that goes on in "This computer", where the model would write scripts for a second, hidden copy of it. want: what is to be connected.
+  const canConnect = want => { const q = norm(want); return q ? toolbox.list(addedTools(), { connect: true }).find(t => t.offer === 'connect' && !t.added && t.place && q.includes(norm(t.name)) && !connected.has(norm(t.name))) : null; };
+  const connectCard = (t, keys) => ({ ok: true, sources: [], summary: 'can be connected', query: t.name, suggest: { id: t.id, name: t.name, what: t.what, licence: t.licence, size: t.size, note: t.thirdParty, connect: true, goOn: true, keys },
+    text: `${t.name} is on the user's computer but not connected to Oakbloom. A card with a "Connect" button is now shown to the user. Do not say it is connected: tell them that you can work in ${t.name} once they press it.` });
+  const orConnect = p => { const t = p && p.install && p.install.installed && !p.install.already && canConnect(p.install.name); return t ? connectCard(t, p.install.keys) : p; };
+  const self = { cadCard, cadOpen, orConnect, DEFS: toolboxLib.suggestDefs(open), has: n => n === 'suggest_tool' || n === 'find_tool',
     label: (n, a) => n === 'find_tool' ? `Looking up tools for ${require('./lib/plainsteps').cut(a && a.query, 40)}` : `Suggesting ${(toolbox.byId(a && a.id) || {}).name || (a && (a.registry || a.id) ? String(a.registry || a.id).split('/').pop() : 'a tool')}`,
     async execute(n, a) {
       if (n === 'find_tool') {
-        const p = chat && await programs.offer(a && a.query, chat()); if (p) return p;         // 2.182: a program for the computer itself
+        const p = orConnect(chat && await programs.offer(a && a.query, chat())); if (p) return p;         // 2.182: a program for the computer itself
         const c = chat && await insteadOfCad(a && a.query); if (c) return c;
+        // 2.205: the user's own program, found here but not connected: no unchecked tool from the registry for it.
+        const mine = canConnect(a && a.query), key = mine && norm(mine.name);
+        if (mine && chat && !chat().offered.includes(key)) return connectCard(mine, [key]);
+        if (mine) return { ok: true, sources: [], summary: `${mine.name} can be connected`, text: `${mine.name} is on the user's computer but not connected to Oakbloom. Only the user can do that: tell them to open Setup, Tools & programs, and press Connect next to ${mine.name}. It works from their next message after that.` };
         // 2.201: a tool of Oakbloom's own is not in the registry; "no tool for that" made a model build the part another way.
         const own = open.find(t => [t.id, t.name].map(norm).includes(norm(a && a.query)));
         if (own) return { ok: true, summary: `${own.name} is built in`, text: `${own.name} is built into Oakbloom but not added yet. Call suggest_tool with id "${own.id}": the user then gets a card that adds it.` };
@@ -973,7 +992,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const aboutPrograms = () => { const all = store.messages(chatId), mine = all.filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || ''));
       return { said: mine.join('\n'), last: mine[mine.length - 1] || '', connected: (readSettings().connectors || []).filter(c => c && c.enabled !== false).map(c => String(c.name || '')),
         worked: all.some(m => m.role === 'tool' && m.data && /^run_/.test(m.data.name || '')), cadShown: all.some(m => m.role === 'tool' && m.data && m.data.suggest && m.data.suggest.id === 'cadquery'),
-        offered: all.flatMap(m => (m.role === 'tool' && m.data && m.data.install && m.data.install.keys) || []) }; };
+        offered: all.flatMap(m => (m.role === 'tool' && m.data && (m.data.install || m.data.suggest || {}).keys) || []) }; };
     // 2.198: a part wanted in a CAD program that is not here, and CadQuery is: it is switched on for the job (a small model offered to add
     // an unchecked SolidCraft tool instead).
     const cadFor = !here && !hasPart && cadReady() ? ((await programs.cad({ ...aboutPrograms(), cadReady: true }).catch(() => null)) || {}).cad : undefined, cadHere = cadFor !== undefined;
@@ -1032,7 +1051,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const suggest = here ? null : suggestTools(aboutPrograms);
     const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
-      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.cadCard(await programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() })), atWork: () => programs.note(aboutPrograms()), copying: a => programs.copying(a, aboutPrograms()) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
+      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.orConnect(await suggest.cadCard(await programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() }))), atWork: () => programs.note(aboutPrograms()), copying: a => programs.copying(a, aboutPrograms()) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
     catch (e) {
       // A model that crashes the engine while loading: fix the known cases in its settings and try once more.
@@ -1730,7 +1749,8 @@ async function api(req, res, url) {
     if (new URL(req.url, 'http://x').searchParams.get('check')) await toolbox.check();
     // 2.41: what is left to do for a tool with an add-on (open Blender…) comes from its connector.
     const notes = Object.fromEntries((readSettings().connectors || []).filter(c => toolOf(c) && c.setupNote).map(c => [toolOf(c), c.setupNote]));
-    return sendJson(res, 200, { smartAppControl: await smartAppControl(), tools: toolbox.list(addedTools()).map(t => ({ ...t, setupNote: t.added ? notes[t.id] || '' : '' })) });
+    return sendJson(res, 200, { smartAppControl: await smartAppControl(), tools: toolbox.list(addedTools(), { connect: true }).map(t => ({ ...t, setupNote: t.added ? notes[t.id] || '' : '',
+      gone: t.offer === 'connect' && t.added && (readSettings().connectors || []).some(c => toolOf(c) === t.id && path.isAbsolute(c.command) && !fs.existsSync(c.command)) })) });
   }
   if (p === '/api/tools/install' && M === 'POST') {
     let b = {}; try { b = await readJson(req); } catch {}
@@ -1756,7 +1776,7 @@ async function api(req, res, url) {
     connectors.sync();
     const left = t ? await toolbox.undo(t.id) : '';   // its add-on inside Blender/FreeCAD goes too, where it can
     try { if (t) toolbox.remove(t.id); } catch (e) { return sendJson(res, 200, { ok: true, warning: `${t.name} was removed. ${e.message}${left ? ' ' + left : ''}` }); }
-    return sendJson(res, 200, { ok: true, ...(left ? { warning: `${t.name} was removed. ${left}` } : {}) });
+    return sendJson(res, 200, { ok: true, ...(left ? { warning: `${t.name} was ${t.offer === 'connect' ? 'disconnected' : 'removed'}. ${left}` } : {}) });
   }
   if (p === '/api/connectors/pick-program' && M === 'POST') {
     try { return sendJson(res, 200, { path: await require('./lib/mcp').pickProgram() }); } catch (e) { return sendJson(res, 500, { error: e.message }); }

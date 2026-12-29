@@ -17,6 +17,9 @@ function beside(p, cad, sv, without = false) {
   if (cad !== undefined) return sv
     ? `${cad ? `Jag hittade inte ${cad} på den här datorn, så jag kan inte arbeta i det. Jag kan göra delen själv med CadQuery i stället, och du kan öppna STEP-filen i ${cad}. ` : ''}Knappen på kortet lägger till CadQuery (${size.replace('about', 'ungefär').replace('.', ',')}, en gång) och fortsätter sedan med jobbet.`
     : `${cad ? `I did not find ${cad} on this computer, so I cannot work in it. I can make the part myself with CadQuery instead, and you can open its STEP file in ${cad}. ` : ''}The button on the card adds CadQuery (${size}, once) and then goes on with the job.`;
+  if (p.connect) return sv
+    ? `${p.name} finns på den här datorn men är inte anslutet till Oakbloom. Knappen på kortet ansluter det, sedan kan jag arbeta i ${p.name}.`
+    : `${p.name} is on this computer but not connected to Oakbloom. The button on the card connects it, and then I can work in ${p.name}.`;
   if (p.turnOn) return sv
     ? `För att installera ${p.name} behöver jag arbeta på själva datorn, och "This computer" är avstängt i den här chatten. Knappen på kortet slår på det och fortsätter där: jag tar reda på hur det installeras, och du godkänner varje ändring.`
     : `To install ${p.name} I have to work on the computer itself, and "This computer" is off in this chat. The button on the card turns it on and goes on there: I look up how it is installed, and you allow each change.`;
@@ -33,6 +36,7 @@ function beside(p, cad, sv, without = false) {
 // The messages the buttons send in the user's name: { go, no }.
 function buttons(p, sv) {
   const no = NO[sv ? 1 : 0], starts = String(p.start || '').includes(' ') ? p.start : '';
+  if (p.connect) return { no, go: sv ? `${p.name} är anslutet. Använd ${p.name} till det jag bad om.` : `${p.name} is connected. Use ${p.name} for what I asked.` };
   if (p.id) return { no, go: sv ? `${p.name} är tillagt. Använd ${p.name} till det jag bad om.` : `${p.name} is added. Use ${p.name} for what I asked.` };
   if (p.already) return { no, go: sv ? `Visa att ${p.name} fungerar på den här datorn, och säg hur jag startar det.` : `Check that ${p.name} works on this computer, and tell me how to start it.` };
   if (p.installed) return { no, go: sv ? `Använd ${p.name} på den här datorn till det jag bad om.${starts ? ` Det startas med: ${starts}` : ''}` : `Use ${p.name} on this computer for what I asked.${starts ? ` It starts with: ${starts}` : ''}` };
