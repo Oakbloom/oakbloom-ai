@@ -105,9 +105,16 @@ function makeClient(baseUrl) {
     };
     let r;
     try {
-      r = await fetch(`${base}/v1/chat/completions`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: both,
-      });
+      // 2.207: Node's own fetch gives up after 5 minutes without an answer, long before our limit (seen: a model that took more than 5
+      // minutes from a slow disk ended in "fetch failed"). The engine goes on loading, so the question is asked again until our limit is up.
+      for (;;) {
+        try {
+          r = await fetch(`${base}/v1/chat/completions`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: both,
+          });
+          break;
+        } catch (e) { if (both.aborted || !(e && e.cause && e.cause.code === 'UND_ERR_HEADERS_TIMEOUT')) throw e; console.log('[engine] no answer for 5 minutes (a slow disk?): asked again'); }
+      }
     } catch (e) { over = true; clearTimeout(stallTimer); throw stalled ? stalledError() : e; }
     if (!r.ok || !r.body) {
       over = true; clearTimeout(stallTimer);
