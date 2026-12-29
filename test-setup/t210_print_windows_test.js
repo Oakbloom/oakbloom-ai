@@ -8,7 +8,8 @@ fs.rmSync(root, { recursive: true, force: true }); for (const d of ['data', 'par
 fs.writeFileSync(path.join(root, 'data', 'settings.json'), JSON.stringify({ welcomed: true }));
 const ps = c => execFileSync('powershell.exe', ['-NoProfile', '-Command', c], { stdio: ['ignore', 'pipe', 'inherit'] }).toString();
 const version = /\$WebViewVersion\s*=\s*['"]([^'"]+)/.exec(fs.readFileSync(path.join(__dirname, '../app/start.ps1'), 'utf8'))[1];
-ps(`$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/${version}/microsoft.web.webview2.${version}.nupkg' -OutFile '${root}\\wv.zip'; Expand-Archive '${root}\\wv.zip' '${root}\\pkg'`);
+ps(`$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/${version}/microsoft.web.webview2.${version}.nupkg' -OutFile '${root}\\wv.zip'`);
+fs.mkdirSync(path.join(root, 'pkg')); execFileSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', path.join(root, 'wv.zip'), '-C', path.join(root, 'pkg')]);
 for (const f of ['lib/net462/Microsoft.Web.WebView2.Core.dll', 'lib/net462/Microsoft.Web.WebView2.Wpf.dll', 'runtimes/win-x64/native/WebView2Loader.dll']) fs.copyFileSync(path.join(root, 'pkg', f), path.join(lib, path.basename(f)));
 const s = require('../app/core/lib/store').open(path.join(root, 'data')), chat = s.createChat('Garden plan').id;
 s.addMessage(chat, 'user', 'A plan for the garden', {}); s.addMessage(chat, 'assistant', 'Water it in the evening.', {});
