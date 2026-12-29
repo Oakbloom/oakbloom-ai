@@ -35,7 +35,7 @@ const MODELS = [
       vae: ACE('vae-BF16.gguf', 337420928, '0599862ac5d15cd308e1d2e368373aea6c02e25ebd1737ad4a4562a0901b0ef8'),
     } },
   { id: 'minimax', name: 'MiniMax Music 3', maker: 'MiniMax', license: 'MiniMax-Music3 Community License', licenseUrl: 'https://huggingface.co/MiniMaxAI/MiniMax-Music3/blob/main/LICENSE',
-    does: 'Songs with singing, made mostly for English and Chinese, and music without singing. Slow: 3 to 4 minutes for each minute of music on a card with 12 GB. At most 3 minutes long.',
+    does: 'Songs with singing, made mostly for English and Chinese. Music without singing too, though a voice can slip in. Slow: 3 to 4 minutes for each minute of music on a card with 12 GB. At most 3 minutes long.',
     terms: 'Free to use, also to earn money with, on its maker\'s terms: say that the music is made with AI when you share it, do not copy other people\'s songs or voices, and show the name MiniMax-Music3 in a product you sell. Above 20 million dollars a year you need their permission.',
     needs: { ram: 15e9, vram: 11e9, say: '16 GB' },
     build: speech.BUILD, programs: ['llama-tts'], libs: [...speech.ENGINES.linux.libs, 'libvulkan.so.1'], packs: speech.ENGINES,
