@@ -40,6 +40,7 @@ if (LINUX) {
 // Settings (the Core reads it; asked again whenever the window gets focus, so a change there shows at once).
 if (!LINUX) {
   document.documentElement.classList.add('os-windows');
+  document.getElementById('pc-asks').textContent = 'Windows asks for your yes';
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'windows.css'; document.head.append(css);
   const onColour = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.36 ? '#000000' : '#ffffff'; };   // black or white text, whichever reads better
