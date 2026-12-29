@@ -47,7 +47,7 @@ Click **Setup** at the bottom left of the sidebar. Its sections stand in the sid
 - **Files in this chat:** when the model has made files in a chat, a **Files** button at the top right lists them all, with View, Open and Show in folder.
 - **YouTube:** paste a YouTube link and ask about it; the model reads the title, description and the video's captions when YouTube offers them (it says so when there is no transcript).
 - **Your folders:** Setup → Files & folders → **Your folders** → Add a folder… lets the model read a folder of yours (list, search and read text, code, PDF and Office files). It never changes anything there, and skips files that usually hold passwords or keys.
-- **Export a chat:** the chat's ⋯ menu → **Export as Markdown** (questions and answers as a .md file in Downloads) or **Print or save as PDF** (the print dialog, showing only the conversation on white).
+- **Export a chat:** the chat's ⋯ menu → **Export as Markdown** (questions and answers as a .md file in Downloads) or **Print or save as PDF** (the print dialog, showing only the conversation on white; on Linux a PDF in Downloads is chosen from the start).
 - **Disk clean-up:** stored large documents (PDF text and so on) that no chat or project uses any more are removed automatically, shortly after a delete and at start.
 - **About** (2.44): Setup → About & updates shows the licence, the source code link and an optional Support Oakbloom ☕ (Ko-fi) link.
 - **Light or dark:** the theme button next to Setup (bottom left), or Setup → General, switches between Same as Windows, Light and Dark; the choice is remembered.

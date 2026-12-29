@@ -67,6 +67,8 @@ jobs:
       - name: The user's own programs are found and connected
         run: |
           node test-setup/t207_connect_unit.js
+          node test-setup/t208_open_program_unit.js
+          node test-setup/t210_print_unit.js
       - name: Setup's Test reads a program's own guidance
         run: node test-setup/t102_guide_unit.js
       - name: Rules said by the tools when they apply
@@ -176,6 +178,7 @@ jobs:
           node test-setup/t179_review_unit.js
           node test-setup/t185_syslibs_unit.js
           node test-setup/t188_ask_less_unit.js
+          node test-setup/t206_clicks_unit.js
           node test-setup/t190_same_command_unit.js
           node test-setup/t198_offers_unit.js
           node test-setup/t197_same_job_unit.js

@@ -57,7 +57,10 @@ const trash = () => { try { return fs.readdirSync(path.join(HOME, '.local/share/
   assert(/Not undone yet, .*0001-abcd/.test(W.chain(l, 'bash /u/undo-20261229000002-abcd.sh', '', true))); assert.strictEqual(W.chain(l, 'ls', '', true), ''); assert(/Not undone/.test(W.chain(l, 'bash /u/undo-20261229000001-abcd.sh', '', false))); assert.strictEqual(W.chain(l, 'bash /u/undo-20261229000001-abcd.sh', '', true), ''); assert.strictEqual(l.length, 0); }
 // out of their folder without a word about it
 { const H = fs.mkdtempSync(path.join(os.tmpdir(), 't204o-')); fs.mkdirSync(path.join(H, 'p')); fs.writeFileSync(path.join(H, 'p/a.png'), 'a'); const w = await W.before('mv p/a.png b.png', H, { home: H, store: path.join(H, '.undo') }); fs.renameSync(path.join(H, 'p/a.png'), path.join(H, 'b.png')); const said = await W.after(w, Date.now() + 1e6);
-  assert(said.includes(`1 file is not in ${path.join(H, 'p')} any more, but in ${H}.`), said); fs.rmSync(H, { recursive: true }); }
+  assert(said.includes(`1 file is not in ${path.join(H, 'p')} any more, but in ${H}.`), said);
+  // 2.206: a folder that the command names is where it was meant to go
+  fs.mkdirSync(path.join(H, 'Videos')); fs.writeFileSync(path.join(H, 'p/m.mkv'), 'm'); const w2 = await W.before('mv p/m.mkv Videos/', H, { home: H, store: path.join(H, '.undo') }); fs.renameSync(path.join(H, 'p/m.mkv'), path.join(H, 'Videos/m.mkv'));
+  const said2 = await W.after(w2, Date.now() + 1e6); assert(/m\.mkv -> \.\.\/Videos\/m\.mkv/.test(said2) && !/any more, but in/.test(said2), said2); fs.rmSync(H, { recursive: true }); }
 // going on from names that came out wrong: back to the start first; not after they were undone
 { const l = [], b = (n, bad, now = 'a -> %b') => `\n[Undo for the file this step renamed or moved, made by Oakbloom: bash /u/undo-2026122900000${n}-abcd.sh\nTheir names now: ${now}. Tell the user these, not what${bad ? '\nThis went wrong: a new name has a piece of the pattern in it' : ''}]`;
   W.chain(l, 'mv a %b', b(1, true), true); assert(/this step went on from them\. Put everything back first, newest first: bash \S+2-abcd\.sh; bash \S+1-abcd\.sh\. Then/.test(W.chain(l, 'mv %b c%b', b(2, false, 'x -> y; %b -> c%b'), true)));

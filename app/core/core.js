@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.205.0';
+const VERSION = '2.206.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -57,6 +57,7 @@ let cadfiles = require('./lib/cadfiles').make(PARTS_DIR);
 const browser = require('./lib/browser').make({ log: t => console.log(t) });   // 2.110: the browser pane
 const livepages = require('./lib/livepage').make({ dataDir: DATA, log: t => console.log(t) });
 const connectors = require('./lib/mcp').make({ getConnectors: () => readSettings().connectors, log: t => console.log(t), appVersion: VERSION, partsDir: PARTS_DIR, designOf: chatId => agent.openDesign(store.messages(chatId), PARTS_DIR),
+  ready: (conn, signal) => (conn.tool ? toolbox.ready(conn.tool, signal) : {}),   // 2.206
   dropArgsOf: conn => { const id = toolOf(conn); const d = id && regCatalog().find(x => x.id === id); return (d && d.dropArgs) || []; },
   // 2.101: the chats that are open in a window now: a program such a chat works with is not stopped for being idle.
   openChats: () => new Set([...presence].map(r => r.oakChat).filter(Boolean)),

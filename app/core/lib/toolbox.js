@@ -5,7 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
+const net = require('net');
+const { execFile, spawn } = require('child_process');
 const { openDownload } = require('./download');
 const { makeEnv } = require('./pyenv');
 const own = require('./ownprograms');
@@ -32,7 +33,7 @@ const SCAN_STEPS = "Turning a scan into a CAD part, in small steps:\n1. Look fir
 //   own      - 2.205: the program on this computer is the connector itself; nothing is downloaded
 // offer 'connect' (2.205): a program the user already has, in Setup's "Connect your programs". find: where it may be (ownprograms.js),
 // almost + soon: it is installed but must be set up first, and how; next: what the user does after Connect; known: a connector that
-// was added by hand and is this program. A new program needs an entry here and nothing else.
+// was added by hand and is this program; opens: it must be open to be worked in, so Oakbloom opens it (2.206). A new program needs an entry here and nothing else.
 // source: npm { pkg } | pypi { pkg, wheel } | github { repo, asset } (asset/wheel: which file of the release).
 // fallback: the version to use when the source cannot be reached (npx/uvx only; a download always needs the source).
 // connector(dir, ctx, version): the connector to add; dir = this version's folder.
@@ -132,6 +133,8 @@ const CATALOG = [
       readOnly: ['get_addon_status', 'get_scene_info', 'look', 'viewport_latest', 'viewport_capture'] }),
     dropArgs: ['update', 'user_prompt'],
     setup: setupBlender, undo: undoBlender,
+    // 2.206: the model works in the open program, so a closed one is opened when a tool is used (see ready()).
+    opens: { port: 9876, exe: 'blender.exe', args: () => ['--python-expr', BLENDER_SCRIPT, '--', 'open'], silent: 'press N in the 3D view, open the tab "MCP for Blender" and click "Connect to MCP server". If that tab is not there' },
   },
   {
     // (its id is not 'solidcraft': connectors with that one are the built-in SolidCraft of 2.40 to 2.75, which core.js removes at start)
@@ -179,6 +182,7 @@ const CATALOG = [
 // h: { version, run(cmd, args, opts) -> { code, out }, findProgram, uvx, running(exe), tell, fetchPypiFile, unpack, log, platform }
 // Each returns { ok, text }: text tells the user what is left to do (shown in the tool's row and on the card).
 // Blender itself says where its add-ons go, so a Flatpak, a Snap, a Steam copy and any version come out right.
+// "open" runs in the window Oakbloom opens: the add-on is switched on there if it is not, and then starts its server by itself.
 // "opened": saving the settings of a version that was never opened would skip its question about taking over the old ones.
 const BLENDER_SCRIPT = `
 import glob, json, os, re, sys
@@ -195,15 +199,18 @@ try:
         r.update(ok=True, dir=os.path.dirname(files[0]) if files else bpy.utils.user_resource("SCRIPTS", path="addons"),
                  opened=os.path.isfile(os.path.join(here, "config", "userpref.blend")) or not others)
     else:
-        for mod in mods[:1] if want == "on" else mods:
-            if want == "on":
+        for mod in mods if want == "off" else mods[:1]:
+            if want != "off":
+                if want == "open" and addon_utils.check(mod.__name__)[1]:
+                    continue
                 addon_utils.enable(mod.__name__, default_set=True)
             else:
                 addon_utils.disable(mod.__name__, default_set=True)
             r["ok"] = True
         if r["ok"]:
-            bpy.ops.wm.save_userpref()
-        else:
+            if want != "open" or os.path.isfile(os.path.join(bpy.utils.user_resource("CONFIG"), "userpref.blend")):
+                bpy.ops.wm.save_userpref()
+        elif want != "open":
             r["error"] = "the add-on was not found"
 except Exception as e:
     r["error"] = str(e)
@@ -211,7 +218,7 @@ print("OAKBLOOM_RESULT " + json.dumps(r))
 `;
 const BLENDER_TICK = 'open Edit → Preferences → Add-ons, search "MCP for Blender" and tick it.';
 const BLENDER_BY_HAND = `In Blender, ${BLENDER_TICK}`;
-const BLENDER_OPEN = 'Restart Blender so it loads the add-on. If "MCP for Blender" is not ticked under Edit → Preferences → Add-ons, tick it.';
+const BLENDER_OPEN = 'Save your work and close Blender once. Oakbloom opens it again, with the add-on on, when you ask for something in it.';
 const BLENDER_STAYS = 'The add-on stays in Blender: switch it off under Edit → Preferences → Add-ons if you like.';
 async function askBlender(h, want) {
   const e = await h.run(h.found.command, [...h.found.args, '--background', '--python-expr', BLENDER_SCRIPT, '--', want], { timeout: 180000 });
@@ -229,7 +236,7 @@ async function setupBlender(h) {
   if (await h.running('blender.exe')) return { ok: true, text: BLENDER_OPEN };
   if (!at.opened) return { ok: true, text: `Open this version of Blender once and choose if it takes over your old settings. Then ${BLENDER_TICK}` };
   h.tell('Switching the add-on on in Blender…');
-  if ((await askBlender(h, 'on')).ok) return { ok: true, text: 'Open Blender: the add-on starts by itself. The model works in it only while Blender is open.' };
+  if ((await askBlender(h, 'on')).ok) return { ok: true, text: 'Ask for something in Blender. Oakbloom opens it if it is closed.' };
   return { ok: true, text: BLENDER_BY_HAND };
 }
 async function undoBlender(h) {
@@ -331,7 +338,7 @@ async function renameRetry(from, to) {
 }
 const inUse = e => /EPERM|EBUSY|EACCES/.test((e && e.code) || '');
 
-function make({ root, log = () => {}, catalog = CATALOG, platform = process.platform, findProgram = () => null, locate = t => own.locate(t, { platform }) }) {
+function make({ root, log = () => {}, catalog = CATALOG, platform = process.platform, findProgram = () => null, locate = t => own.locate(t, { platform }), waitOpen = 10000 }) {
   const dir = path.join(root, 'tools');
   const byId = id => catalog.find(t => t.id === id);
   const busy = new Map();                                  // id -> { text, done, total }
@@ -408,6 +415,38 @@ function make({ root, log = () => {}, catalog = CATALOG, platform = process.plat
     }
     return { version, dir: path.join(dir, t.id), run, running, uvx, findProgram, found: t.find ? locate(t).found || null : null, fetchPypiFile, tell: tell || (() => {}), log, platform,
       appdata: process.env.OAK_TEST_APPDATA || process.env.APPDATA || path.join(require('os').homedir(), 'AppData', 'Roaming') };
+  }
+  // 2.206: some programs can only be worked in while their window is open (opens: { port, exe, args, silent }). Called before a tool
+  // of such a program is used: nothing to do when it answers; a closed one is opened, and stays open when Oakbloom closes.
+  // Resolves {} | { note } (told to the model with the tool's answer) | { error } (the tool is not used).
+  const opening = new Map();
+  const answers = port => new Promise(ok => {
+    const s = net.connect({ port, host: '127.0.0.1' }), end = v => { s.destroy(); ok(v); };
+    s.setTimeout(1000, () => end(false)); s.on('connect', () => end(true)); s.on('error', () => end(false));
+  });
+  async function ready(id, signal) {
+    const t = byId(id);
+    if (!t || !t.opens || await answers(t.opens.port)) return {};
+    if (!opening.has(id)) opening.set(id, openIt(t).catch(e => ({ error: `${t.name} could not be opened: ${e.message}` })).finally(() => opening.delete(id)));
+    const stop = new Promise(ok => { if (!signal) return; const end = () => ok({ error: 'stopped' }); if (signal.aborted) end(); else signal.addEventListener('abort', end, { once: true }); });
+    return Promise.race([opening.get(id), stop]);
+  }
+  async function openIt(t) {
+    const h = helpers(t, null), o = t.opens;
+    const until = async (ms, on = () => true) => { for (const end = Date.now() + ms; Date.now() < end && on();) { if (await answers(o.port)) return true; await new Promise(r => setTimeout(r, 300)); } return false; };
+    if (await h.running(o.exe)) {
+      if (await until(waitOpen)) return {};   // it was just starting
+      return { error: `${t.name} is open, but its connection to Oakbloom is not on. Tell the user: ${o.silent}, save your work and close ${t.name}; Oakbloom opens it again with the connection on.` };
+    }
+    if (!h.found) return { error: `${t.name} is not open, and Oakbloom did not find it on this computer. Ask the user to open it.` };
+    // Not windowsHide: Windows would open the program's own window hidden. No console, and a life of its own.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^OAK_/i.test(k)));
+    const c = spawn(h.found.command, [...h.found.args, ...o.args()], { cwd: require('node:os').homedir(), env, detached: true, stdio: 'ignore' });
+    let gone = '';
+    c.on('error', e => { gone = e.message; }); c.on('exit', code => { gone = gone || `it closed again (exit code ${code})`; }); c.unref();
+    log(`[tools] ${t.name}: opened for the chat`);
+    if (await until(waitOpen * 6, () => !gone)) return { note: `${t.name} was closed, so Oakbloom opened it. Tell the user.` };
+    return { error: gone ? `${t.name} could not be opened: ${gone}. Ask the user to open it.` : `Oakbloom opened ${t.name}, but its connection did not come on. Tell the user: ${o.silent}, close ${t.name} and press Connect again in Setup → Tools & programs.` };
   }
   // Remove: the tool's add-on goes too where it can. Resolves a sentence for the user ('' = nothing left to do).
   async function undo(id) {
@@ -526,7 +565,7 @@ function make({ root, log = () => {}, catalog = CATALOG, platform = process.plat
       };
     });
   }
-  return { list, install, remove, undo, prune, cleanup, connectorFor, byId, present, check, uvx };
+  return { list, install, remove, undo, ready, prune, cleanup, connectorFor, byId, present, check, uvx };
 }
 
 // 2.44: the hidden page a checked tool works through (null for most).

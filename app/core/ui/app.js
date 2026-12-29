@@ -40,6 +40,7 @@ if (LINUX) {
 // Settings (the Core reads it; asked again whenever the window gets focus, so a change there shows at once).
 if (!LINUX) {
   document.documentElement.classList.add('os-windows');
+  document.getElementById('pc-asks').textContent = 'Windows asks for your yes';
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'windows.css'; document.head.append(css);
   const onColour = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.36 ? '#000000' : '#ffffff'; };   // black or white text, whichever reads better
@@ -2842,9 +2843,16 @@ async function exportMarkdown(id) {
 }
 // PDF: the chat on its own, through the print dialog ("Save as PDF" is one of its printers).
 async function printChat(id) {
-  if (!state.current || state.current.id !== id) await openChat(id);
-  setTimeout(() => window.print(), 300);
+  try { if (!state.current || state.current.id !== id) await openChat(id); }
+  catch (e) { flashHint(`Could not open the chat to print it (${e.message}).`); return; }
+  // 2.206: Oakbloom's window on Linux prints by itself: window.print() does nothing there (linux/window.js says why).
+  setTimeout(() => { if (GNOMEWIN) sayToWindow('print'); else window.print(); }, 300);
 }
+fromWindow(d => {
+  if (!d.printed) return;
+  if (d.printed.error) flashHint(`Could not print the chat (${d.printed.error}).`);
+  else if (d.printed.file) flashHint(`Saved "${d.printed.file}"${d.printed.downloads ? ' to your Downloads folder' : ''}.`);
+});
 // 2.135: paper is white: in the dark theme, code and tables were printed black on black.
 addEventListener('beforeprint', () => applyTheme('light'));
 addEventListener('afterprint', () => applyTheme(theme));

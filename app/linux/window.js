@@ -99,6 +99,30 @@ function build() {
      });`,
     WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.START, LINE, null, null));
   ucm.register_script_message_handler('oak', LINE);
+  // 2.206: "Print or save as PDF". The page's own window.print() waits in WebKitGTK until nothing is loading any more, and
+  // Oakbloom's page always has one request open (the Core's sign that a window is there): it waited for ever, without a word.
+  let printing = false;
+  const printPage = () => {
+    if (printing) return;
+    printing = true;
+    const done = how => { printing = false; toPage({ printed: how }); };
+    try {
+      const op = new WebKit.PrintOperation({ web_view: view }), set = new Gtk.PrintSettings();
+      const name = (title.get_title() || 'Chat').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Chat';
+      // Chosen from the start: a PDF with the chat's name in Downloads, never over a file that is there (GTK would not ask).
+      const free = downloadTarget(`${name}.pdf`), dir = GLib.path_get_dirname(free);
+      set.set_printer(GLib.dgettext('gtk40', 'Print to File'));
+      set.set(Gtk.PRINT_SETTINGS_OUTPUT_DIR, dir); set.set(Gtk.PRINT_SETTINGS_OUTPUT_BASENAME, GLib.path_get_basename(free).replace(/\.pdf$/, '')); set.set(Gtk.PRINT_SETTINGS_OUTPUT_FILE_FORMAT, 'pdf');
+      op.set_print_settings(set);
+      let failed = null;
+      op.connect('failed', (_o, e) => { failed = e.message; });
+      op.connect('finished', () => {
+        const uri = op.get_print_settings()?.get(Gtk.PRINT_SETTINGS_OUTPUT_URI), file = uri ? Gio.File.new_for_uri(uri).get_path() : null;
+        done(failed ? { error: failed } : file && GLib.path_get_dirname(file) === dir ? { file: GLib.path_get_basename(file), downloads: true } : { file });
+      });
+      if (op.run_dialog(win) !== WebKit.PrintOperationResponse.PRINT) done({ cancelled: true });
+    } catch (e) { console.warn(`print: ${e.message}`); done({ error: e.message }); }
+  };
   const toPage = o => view.evaluate_javascript(`dispatchEvent(new CustomEvent('oak-from-window', { detail: ${JSON.stringify(JSON.stringify(o))} }))`, -1, null, null, null, null);
   ucm.connect('script-message-received::oak', (_m, value) => {
     const m = value.to_string();
@@ -111,6 +135,7 @@ function build() {
       let t = ''; try { t = view.get_display().get_app_launch_context().get_startup_notify_id(Gio.AppInfo.get_default_for_type('inode/directory', false), []) || ''; } catch (e) { console.warn(`front: ${e.message}`); }
       toPage({ front: t });
     }
+    else if (m === 'print') GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { printPage(); return GLib.SOURCE_REMOVE; });
     else if (m.startsWith('side:')) { side = Number(m.slice(5)) || 0; headerParts(); }
     else if (m.startsWith('welcome:')) { guide = m === 'welcome:on'; headerParts(); }
     else if (m.startsWith('theme:')) sm.set_color_scheme({ dark: Adw.ColorScheme.FORCE_DARK, light: Adw.ColorScheme.FORCE_LIGHT }[m.slice(6)] ?? Adw.ColorScheme.DEFAULT);

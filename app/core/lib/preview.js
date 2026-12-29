@@ -66,7 +66,31 @@ function oneColour(png) {
 }
 
 // fence (lib/ownpages.js): { mayRead, port }: which files the page may open, and the proxy all its traffic goes through.
-async function look({ file, url, keys = [], click = false, wait = 1.5, width = 960, height = 720, profileDir, fence = null }, signal) {
+// What to click, in order: true, "text", "x,y", [x, y], a list of these, or texts with ; between them.
+function clickSteps(click) {
+  if (typeof click === 'string' && /^\s*\[\s*["[]/.test(click)) { try { click = JSON.parse(click); } catch { /* a text after all */ } }
+  const pair = c => Array.isArray(c) && c.length === 2 && c.every(n => typeof n !== 'boolean' && String(n).trim() !== '' && Number.isFinite(Number(n)));
+  const all = !click ? [] : pair(click) ? [click] : Array.isArray(click) ? click : typeof click === 'string' ? click.split(/\s*[;\n]\s*/).flatMap(c => { const m = /^(.*[^\s,].*?)\s*,\s*(\d{1,4}\s*,\s*\d{1,4})$/.exec(c); return m && !/^\[/.test(c) ? [m[1], m[2]] : [c]; }) : [click];   // "7, 527, 344" (seen): the button 7, then that point
+  return all.filter(c => c && (typeof c !== 'string' || c.trim())).slice(0, 12);
+}
+
+// 2.206: a page can look right while every button on it fails (seen: a times tables page, where each table to choose threw an error, and the
+// look said "errors: none"). So after the screenshot the page's own buttons are pressed, the ones that just appeared first, until one fails.
+// Only in the hidden browser, with an empty profile, and not on a server's page, where a button may change something real.
+const PRESS_MAX = 12;
+const PRESS = `(() => {
+  const w = window.__oakPress || (window.__oakPress = { done: new Set(), known: new Set() });
+  window.alert = window.print = () => {}; window.confirm = () => true; window.prompt = () => null; window.open = () => null;
+  const all = [...document.querySelectorAll('button, input[type=button], [role=button], [onclick]')].filter(e => { const b = e.getBoundingClientRect(), st = getComputedStyle(e);
+    return b.width > 1 && b.height > 1 && st.visibility !== 'hidden' && !e.disabled && !e.closest('a[href]') && !(e.form && (e.type === 'submit' || e.type === 'reset')); });
+  const name = e => (e.innerText || e.value || e.getAttribute('aria-label') || e.title || e.id || e.tagName).trim().replace(/\\s+/g, ' ').slice(0, 30), key = e => name(e) + '|' + (e.getAttribute('onclick') || e.id || e.className);
+  const left = all.filter(e => !w.done.has(key(e))), e = left.find(x => !w.known.has(key(x))) || left[0];
+  for (const x of all) w.known.add(key(x));
+  if (!e) return null;
+  w.done.add(key(e)); const n = name(e); e.click(); return n;
+})()`;
+
+async function look({ file, url, press = false, keys = [], click = false, wait = 1.5, width = 960, height = 720, profileDir, fence = null }, signal) {
   const exe = browserPath();
   if (!exe) throw new Error('No Edge, Chrome or Brave was found to look at the page with.');
   const target = url || require('node:url').pathToFileURL(file).href;
@@ -116,14 +140,15 @@ async function look({ file, url, keys = [], click = false, wait = 1.5, width = 9
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const s = (m, p) => send(m, p, sessionId);
-    const errors = [], logs = [];
+    const errors = [], logs = []; let pressing = '', broke = '', tried = 0;
     let loaded = false;
     handlers.push(m => {
-      if (m.sessionId !== sessionId) return;
+      if (m.sessionId !== sessionId || (pressing && m.method !== 'Runtime.exceptionThrown' && m.method !== 'Fetch.requestPaused')) return;
       if (m.method === 'Runtime.exceptionThrown') {
         const d = m.params.exceptionDetails || {};
         const where = d.url ? ` (${path.basename(String(d.url).split('?')[0])}:${(d.lineNumber || 0) + 1})` : (d.lineNumber != null ? ` (line ${d.lineNumber + 1})` : '');
-        errors.push(`${(d.exception && (d.exception.description || d.exception.value)) || d.text || 'Error'}`.split('\n')[0] + where);
+        const e = `${(d.exception && (d.exception.description || d.exception.value)) || d.text || 'Error'}`.split('\n')[0] + where;
+        if (pressing) broke = broke || `pressing "${pressing}": ${e}`; else errors.push(e);
       } else if (m.method === 'Runtime.consoleAPICalled') {
         const text = (m.params.args || []).map(a => a.value !== undefined ? (typeof a.value === 'string' ? a.value : JSON.stringify(a.value)) : (a.description || a.type)).join(' ');
         (m.params.type === 'error' ? errors : logs).push(`${m.params.type === 'error' ? 'console.error: ' : ''}${text}`.slice(0, 300));
@@ -143,8 +168,10 @@ async function look({ file, url, keys = [], click = false, wait = 1.5, width = 9
     for (let i = 0; i < 100 && !loaded && ws.readyState === 1; i++) await sleep(100);
     const until = Date.now() + Math.min(10, Math.max(0.2, Number(wait) || 1.5)) * 1000;
     while (Date.now() < until && ws.readyState === 1) await sleep(Math.min(200, until - Date.now()));   // not after Stop
-    let clicked = null;
-    if (click) {
+    const did = []; let clicked = null, missed = '';
+    // 2.206: several clicks in one look ("Play; Easy; OK"): a quiz behind a start menu took 8 looks, one for each click.
+    for (const step of clickSteps(click)) {
+      let click = step;
       // true = the middle of the page; [x, y] = a point in the screenshot; "text" = the button or link with that text.
       let x = width / 2, y = height / 2;
       const xy = typeof click === 'string' && /^\s*\[?\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\]?\s*$/.exec(click);
@@ -170,9 +197,10 @@ async function look({ file, url, keys = [], click = false, wait = 1.5, width = 9
       if (!/^nothing/.test(clicked)) {
         await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
         for (const type of ['mousePressed', 'mouseReleased']) await s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-        await sleep(400);
-      }
+        await sleep(400); did.push(clicked);
+      } else { missed = clicked; break; }
     }
+    clicked = did.length ? did.join(', then ') : missed || null;
     const pressed = [], unknown = [];
     for (const k of (Array.isArray(keys) ? keys : []).slice(0, 30)) {
       const info2 = keyInfo(k);
@@ -187,8 +215,18 @@ async function look({ file, url, keys = [], click = false, wait = 1.5, width = 9
     // Only when the page itself complained: is it the page, or has this browser no WebGL at all?
     const noWebgl = errors.some(e => /webgl/i.test(e)) && await s('Runtime.evaluate', { expression: "!document.createElement('canvas').getContext('webgl')", returnByValue: true }).then(r => r.result.value === true).catch(() => false);
     const shot = await s('Page.captureScreenshot', { format: 'png' });
+    if (press && !errors.length) {
+      pressing = 'a button';
+      for (; tried < PRESS_MAX && !broke; tried++) {
+        // Its name comes back after the error, so the error waits for it.
+        const n = await s('Runtime.evaluate', { returnByValue: true, timeout: 3000, expression: PRESS }).then(r => r.result.value, e => { if (/terminated/i.test(e.message)) broke = broke || 'pressing a button makes the page hang: it does not come back within 3 seconds'; return null; });
+        if (!n) break;
+        await sleep(120); if (broke) broke = broke.replace('"a button"', () => `"${n}"`);
+      }
+      if (broke) errors.push(broke);
+    }
     try { await send('Browser.close'); } catch {}
-    return { png: Buffer.from(shot.data, 'base64'), errors: [...new Set(errors)].slice(0, 20), logs: logs.slice(-20), title, pressed, unknown, loaded, clicked, noWebgl };
+    return { png: Buffer.from(shot.data, 'base64'), errors: [...new Set(errors)].slice(0, 20), logs: logs.slice(-20), title, pressed, unknown, loaded, clicked, missed, noWebgl, tried };
   } finally {
     if (signal) signal.removeEventListener('abort', onAbort);
     kill();
@@ -205,31 +243,41 @@ const DEF = { type: 'function', function: { name: 'look_at_page',
   parameters: { type: 'object', properties: {
     file: { type: 'string', description: 'e.g. "snake.html" or "heat-pump.svg"' },
     keys: { type: 'array', items: { type: 'string' }, description: 'Keys to press in order: Space, Enter, Escape, ArrowUp/Down/Left/Right, letters, digits' },
-    click: { type: 'string', description: 'Click once before the keys: the text of a button or link ("Play"), "x,y" in the screenshot, or "center"' },
+    click: { type: 'string', description: 'Before the keys: the text of a button or link ("Play"), "x,y" in the screenshot, or "center"; several in order: "Play; Easy"' },
     wait_seconds: { type: 'number', description: 'Wait after loading before looking (default 1.5)' },
   }, required: ['file'] } } };
 
 // fullPath: the file on Windows (a normal path or \\wsl.localhost\...). Returns a tool result with the
 // screenshot as result.image (PNG bytes); the agent shows it to the model and in the chat.
 // own: a page on the computer itself: { url, fence } (fullPath or url).
+// 2.206: the same page again and again, unchanged and without an error (seen: 7 looks at a quiz whose questions are drawn anew each time).
+const clean = new Map();
+function cleanLooks(file, bad) {
+  let print = ''; try { const st = fs.statSync(file); print = `${st.mtimeMs}|${st.size}`; } catch { return 0; }
+  const was = clean.get(file), n = bad ? 0 : was && was.print === print ? was.n + 1 : 1;
+  clean.delete(file); clean.set(file, { print, n }); if (clean.size > 50) clean.delete(clean.keys().next().value);
+  return n;
+}
 async function lookTool(args, fullPath, signal, own = null) {
   if (!(own && own.url) && !/\.(html?|svg)$/i.test(String(args.file || ''))) return { ok: false, text: 'Error: look_at_page opens .html and .svg files only.', summary: 'not a page or drawing' };
   const profileDir = path.join(os.tmpdir(), `oakbloom-look-${process.pid}-${Date.now()}`);
   let r;
-  try { r = await look({ file: fullPath, ...(own || {}), keys: args.keys, click: args.click, wait: args.wait_seconds, profileDir }, signal); }
+  try { r = await look({ file: fullPath, ...(own || {}), keys: args.keys, click: args.click, wait: args.wait_seconds, press: !(own && own.url) && !clickSteps(args.click).length && !(args.keys || []).length, profileDir }, signal); }
   catch (e) { return { ok: false, text: `Could not look at the page: ${e.message}`, summary: 'could not look' }; }
   const lines = [`Opened ${args.file} in a hidden browser (960×720)${r.title ? `, title "${r.title}"` : ''}.${r.loaded ? '' : ' It did not finish loading within 10 seconds.'}`];
-  if (r.clicked && /^nothing/.test(r.clicked)) lines.push(`Click: ${r.clicked}.`);
   const did = [r.clicked && !/^nothing/.test(r.clicked) ? `clicked ${r.clicked}` : '', r.pressed.length ? `pressed: ${r.pressed.join(', ')}` : ''].filter(Boolean);
   if (did.length) lines.push(`Then ${did.join(' and ')}.`);
+  if (r.missed) lines.push(`Click: ${r.missed}.`);
   if (r.unknown.length) lines.push(`Unknown key names (not pressed): ${r.unknown.join(', ')}.`);
-  lines.push(r.errors.length ? `JavaScript errors and failed loads:\n- ${r.errors.join('\n- ')}` : 'JavaScript errors: none.');
+  lines.push(r.errors.length ? `JavaScript errors and failed loads:\n- ${r.errors.join('\n- ')}` : r.tried ? `JavaScript errors: none, also when ${r.tried === 1 ? 'its button was' : `${r.tried} of its buttons were`} pressed.` : 'JavaScript errors: none.');
   if (r.noWebgl) lines.push('This hidden browser has no 3D graphics (WebGL), so a 3D page cannot be checked here. That is not a fault in the page.');
   let empty = false; try { empty = !!own && !r.noWebgl && oneColour(r.png); } catch { /* it can't be told */ }
   if (empty) lines.push('The page shows nothing: every point of the screenshot has the same colour.');
   if (own && r.errors.some(e => /file:\/\/|origin 'null'/.test(e) && /CORS|blocked/i.test(e))) lines.push('A page opened from its file cannot fetch other files. The user opens it the same way, so put the data into the page itself, or start a server in its folder (127.0.0.1, in the background) and look at its http://localhost address.');
   if (r.logs.length) lines.push(`Console messages:\n- ${r.logs.join('\n- ')}`);
-  lines.push(/\.svg$/i.test(String(args.file))
+  const times = fullPath ? cleanLooks(fullPath, r.errors.length || empty || r.missed) : 0;
+  lines.push(times >= 3 ? `The screenshot follows. That was look ${times} at this page, unchanged and without an error. If the screenshot shows nothing wrong, answer the user now.`
+    : /\.svg$/i.test(String(args.file))
     ? 'The screenshot follows. Fix only clear problems (overlapping or cut-off text) with edit_file and look at most once more. Keep the reasoning short: do not work out pixel positions at length, and do not write the drawing again in your answer.'
     : 'The screenshot follows. Check that everything is visible, nothing is cut off and the page or game works as intended; if not, fix that part with edit_file and look again.');
   return { ok: true, text: lines.join('\n'), summary: r.errors.length ? `${r.errors.length} error${r.errors.length === 1 ? '' : 's'}` : 'no errors', image: r.png, sources: [], ...(own ? { faults: [...r.errors, ...(empty ? ['The page shows nothing (one colour everywhere).'] : [])] } : {}),
@@ -238,14 +286,15 @@ async function lookTool(args, fullPath, signal, own = null) {
 
 // The step label, the same while it runs and when an old chat is shown again.
 function label(a) {
-  const c = !a.click ? '' : typeof a.click === 'string' ? `click "${a.click.slice(0, 30)}"` : 'click';
+  const c = !a.click ? '' : typeof a.click === 'string' ? `click "${a.click.slice(0, 30)}"` : Array.isArray(a.click) && a.click.every(c => typeof c === 'string') ? `click "${a.click.join('; ').slice(0, 30)}"` : 'click';
   const k = Array.isArray(a.keys) && a.keys.length ? `pressing ${a.keys.slice(0, 4).join(', ')}${a.keys.length > 4 ? '…' : ''}` : '';
   const keys = c || k ? ` (${[c, k].filter(Boolean).join(', ')})` : '';
   return `Looking at: ${String(a.file || '').slice(0, 90)}${keys}`;
 }
 module.exports.DEF = DEF;
 module.exports.label = label;
+module.exports.clickSteps = clickSteps;
 module.exports.lookTool = lookTool;
 // For pages on the computer itself: as above, in fewer words.
 module.exports.OWN_DEF = { type: 'function', function: { name: 'look_at_page', description: 'Open a page (.html) or drawing (.svg) you made in a hidden browser: a screenshot (960×720) and its errors. For a game, press keys and click to see that it reacts.',
-  parameters: { type: 'object', properties: { file: { type: 'string', description: 'Path, or the http://localhost address of a server you started' }, keys: { type: 'array', items: { type: 'string' }, description: 'In order: Space, Enter, ArrowLeft, a…' }, click: { type: 'string', description: 'Before the keys: a button\'s text, or "x,y"' }, wait_seconds: { type: 'number' } }, required: ['file'] } } };
+  parameters: { type: 'object', properties: { file: { type: 'string', description: 'Path, or the http://localhost address of a server you started' }, keys: { type: 'array', items: { type: 'string' }, description: 'In order: Space, Enter, ArrowLeft, a…' }, click: { type: 'string', description: 'Before the keys: a button\'s text, or "x,y"; several in order: "Play; Easy"' }, wait_seconds: { type: 'number' } }, required: ['file'] } } };

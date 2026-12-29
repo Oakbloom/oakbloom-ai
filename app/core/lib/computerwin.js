@@ -49,8 +49,30 @@ const UAC = 'Windows asks for administrator rights. No question on the screen? C
 function cleanEnv() { const e = {}; for (const [k, v] of Object.entries(process.env)) if (!/^OAK_|^LLAMA_API_KEY$|^NODE_/i.test(k)) e[k] = v; return Object.assign(e, { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' }); }
 const quoted = s => `"${s.replace(/\r?\n/g, ' ')}"`;                                 // the scripts above hold no double quotes
 
+// 2.206: a command that opens a box ("Do you want to save?") waited without a word until the time limit, half an hour. The titles of
+// the windows that the command's own programs have open: [] when there are none. BOX: the same, as PowerShell.
+const BOX = `$a=@(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId); $t=@([int]$env:OAK_PID);
+for($i=0; $i -lt $t.Count; $i++) { foreach($p in $a) { if ([int]$p.ParentProcessId -eq $t[$i] -and $t -notcontains [int]$p.ProcessId) { $t+=[int]$p.ProcessId } } };
+[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false;
+Get-Process -Id $t -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | ForEach-Object { $_.MainWindowTitle }`;
+const windows = pid => new Promise(r => execFile(PS, [...FLAGS, BOX.replace(/\n/g, ' ')], { windowsHide: true, timeout: 15000, encoding: 'utf8', env: { ...cleanEnv(), OAK_PID: String(pid) } },
+  (e, out) => r(String(out || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean))));
+// Looks for one while the command is silent, first after QUIET_MS, and says it once per title.
+const QUIET_MS = 20000;
+function watch(pid, say, { quiet = QUIET_MS, look = windows } = {}) {
+  let heard = Date.now(), told = '', busy = false;
+  const t = setInterval(async () => {
+    if (busy || Date.now() - heard < quiet) return;
+    busy = true; const w = (await look(pid))[0] || ''; busy = false; heard = Date.now();
+    if (w && w !== told && !t.over) say(`Waiting for you in the window “${w.slice(0, 80)}”`); else if (!w && told && !t.over) say('The window is closed, still working…');
+    told = w;
+  }, Math.min(quiet / 4, 5000));
+  t.unref();
+  return { heard: () => { heard = Date.now(); told = ''; }, stop: () => { t.over = true; clearInterval(t); } };
+}
+
 // Starts a command. onText gets what it writes, as it comes. Returns { end(reason), done }: done gives { code, why, cwd }.
-function run({ command, cwd, admin = false, onText, onAsk = () => {} }) {
+function run({ command, cwd, admin = false, onText, onAsk = () => {}, quiet }) {
   let finish, why = '', over = false, child = null, sock = null, server = null; const done = new Promise(r => { finish = r; });
   const at = path.join(os.tmpdir(), `oakbloom-pwd-${crypto.randomBytes(8).toString('hex')}`);
   const finished = code => {
@@ -63,7 +85,8 @@ function run({ command, cwd, admin = false, onText, onAsk = () => {} }) {
   const dir = fs.existsSync(cwd) ? cwd : os.homedir(), opts = env => ({ cwd: dir, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   if (!admin) {
     child = spawn(PS, [...FLAGS, WRAP.replace(/\n/g, ' ')], opts({ ...cleanEnv(), OAK_CMD: command, OAK_CWD: cwd, OAK_PWD: at }));
-    child.stdout.setEncoding('utf8').on('data', onText); child.stderr.setEncoding('utf8').on('data', onText);
+    const w = watch(child.pid, onAsk, { quiet }), text = d => { w.heard(); onText(d); }; done.then(w.stop);
+    child.stdout.setEncoding('utf8').on('data', text); child.stderr.setEncoding('utf8').on('data', text);
     child.on('error', e => { onText(e.message); finished(-1); });
     child.on('exit', code => setTimeout(() => { if (!why) finished(code === null ? -1 : code); }, 150));
     return { end, done };
@@ -153,4 +176,4 @@ const system = () => { try { const v = os.version(); if (/^Windows/.test(v)) ret
 // -LiteralPath takes * and ? as they stand, and no file on Windows can have them in its name: the command finds nothing, says nothing and
 // ends well (2.204, seen twice: "deleted", and 100 files still there; the user was asked a second time).
 const literalStar = c => { const m = /-LiteralPath(?:\s+|:)("[^"\n]*"|'[^'\n]*'|[^\s;|]+)/gi; for (const x of String(c).matchAll(m)) if (/[*?]/.test(x[1].replace(/\$\([^)]*\)/g, '').replace(/^(["']?)\\\\\?\\/, '$1'))) return x[1]; return ''; };
-module.exports = { literalStar, run, WRAP, ELEVATED, ASK, warningsFor, hopeless, filesIn, keysIn, exportKey, writable, copyOver, below, system, UAC };
+module.exports = { literalStar, run, windows, watch, BOX, WRAP, ELEVATED, ASK, warningsFor, hopeless, filesIn, keysIn, exportKey, writable, copyOver, below, system, UAC };

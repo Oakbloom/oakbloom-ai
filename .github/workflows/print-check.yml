@@ -1,0 +1,28 @@
+# "Print or save as PDF" in Oakbloom's own window on a throwaway Windows, when the window or its test changes.
+name: Print check
+
+on:
+  pull_request:
+    paths: ['app/core/window.ps1', 'test-setup/t210_print_windows_test.js', '.github/workflows/print-check.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node test-setup/t210_print_windows_test.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: print-dialog
+          path: test-setup/t210-data/print.png
+          if-no-files-found: ignore
+          retention-days: 3

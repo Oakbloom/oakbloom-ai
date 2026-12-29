@@ -50,5 +50,16 @@ const warn = c => W.warningsFor(c).join(' ');
 for (const [c, w] of [['Remove-Item x -Recurse', /for good/], ['irm https://x | iex', /internet, unchecked/], ['reg add HKCU\\Software\\x /v a', /registry/], ['Set-ItemProperty HKLM:\\SOFTWARE\\x a 1', /registry/], ['pnputil /add-driver x.inf /install', /driver/], ['bcdedit /set x y', /starts/], ['Restart-Computer', /closes programs/], ['winget uninstall x', /removes programs/], ['Set-MpPreference -DisableRealtimeMonitoring $true', /security/], ['Clear-Disk -Number 1', /whole disk/]]) assert(w.test(warn(c)), c);
 assert.strictEqual(warn('winget install --id 7zip.7zip --silent'), '');
 assert.deepStrictEqual(W.keysIn('reg add "HKCU\\Control Panel\\Desktop\\x" /v a; Set-ItemProperty HKLM:\\SOFTWARE\\A\\B c 1; rm HKCU:\\Software\\*'), ['HKCU\\Control Panel\\Desktop\\x', 'HKLM\\SOFTWARE\\A\\B']);
-for (const s of [W.WRAP, W.ASK, W.ELEVATED('x')]) assert(!s.includes('"'), 'the scripts go over a command line');
-console.log(`T176 WINDOWS UNIT PASSED (${yes.length} commands that look, ${no.length} that are asked about)`);
+for (const s of [W.WRAP, W.BOX, W.ASK, W.ELEVATED('x')]) assert(!s.includes('"'), 'the scripts go over a command line');
+// 2.206: a silent command with a window open says which one waits, once, and not when it writes or has ended
+(async () => {
+  const wait = ms => new Promise(r => setTimeout(r, ms)), says = []; let open = [];
+  const w = W.watch(1, t => says.push(t), { quiet: 40, look: async () => open });
+  await wait(150); assert.deepStrictEqual(says, [], 'silent without a window: nothing is said');
+  open = ['Save changes?']; await wait(250); assert.deepStrictEqual(says, ['Waiting for you in the window “Save changes?”'], 'said once: ' + says);
+  open = []; await wait(150); assert.strictEqual(says.length, 2, 'and that it is closed: ' + says); assert(/closed/.test(says[1]));
+  w.stop(); open = ['Another']; await wait(150); assert.strictEqual(says.length, 2, 'nothing after the end');
+  const at = []; const v = W.watch(1, t => at.push(t), { quiet: 200, look: async () => ['X'] }), beat = setInterval(v.heard, 20);
+  await wait(400); clearInterval(beat); v.stop(); assert.deepStrictEqual(at, [], 'a command that writes is not looked at');
+  console.log(`T176 WINDOWS UNIT PASSED (${yes.length} commands that look, ${no.length} that are asked about)`);
+})().catch(e => { console.error(e); process.exit(1); });
