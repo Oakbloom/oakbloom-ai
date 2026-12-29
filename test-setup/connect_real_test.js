@@ -24,11 +24,11 @@ async function connect(id) {
   // Used through the same code as a chat.
   const { client } = require('../app/core/lib/mcp'), use = async (id, steps) => { const c = client({ ...(await connector(id)), defaultCwd: T }, () => {}); await c.start(); try { return await steps(c); } finally { c.stop(true); } };
   await use('solidcraft-own', async c => console.log('SolidCraft tools:', c.tools().map(t => t.name).join(', ')));
-  const b = spawn(found.blender.place, [], { stdio: 'ignore' });
+  const b = spawn(found.blender.place, [], { stdio: ['ignore', 'pipe', 'pipe'] }); let own = '', ended = false, said = '';
+  for (const s of [b.stdout, b.stderr]) s.on('data', d => { own += d; }); b.on('exit', c => { ended = true; own += ` (ended: ${c})`; });
   try {
-    let said = '';
-    await use('blender', async c => { for (let i = 0; i < 40 && !/Cube/.test(said); i++) { await wait(3000); said = JSON.stringify(await c.call('get_scene_info', {}).catch(e => e.message)); } });
-    console.log('Blender:', said.slice(0, 300)); assert.match(said, /Cube/);
+    await use('blender', async c => { for (let i = 0; i < 40 && !ended && !/Cube/.test(said); i++) { await wait(3000); said = JSON.stringify(await c.call('get_scene_info', {}).catch(e => e.message)); } });
+    console.log('Blender:', said.slice(0, 300), '\nBlender itself:', own.slice(-1500)); assert.match(said, /Cube/);
     console.log('Disconnect with Blender open:', await api('DELETE', '/api/tools/blender'));
   } finally { b.kill(); }
   assert(!(await rows()).blender.added);
