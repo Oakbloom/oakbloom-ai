@@ -19,7 +19,7 @@ assert.ok(!/HOLE CIRCLE|TOOTHED|not closed/.test(r.text), 'no pattern, teeth or 
 const holes6 = Array.from({ length: 6 }, (_, i) => circ(32 * Math.cos(i * Math.PI / 3), 32 * Math.sin(i * Math.PI / 3), 4.5, 32));
 stl(D + '/flange.stl', [...extrude(circ(0, 0, 45, 96), [circ(0, 0, 10), ...holes6], 10), ...move(extrude(circ(0, 0, 20, 64), [circ(0, 0, 10)], 12), [0, 0, 10])]);
 r = F.find(D + '/flange.stl'); show('flange', r);
-assert.ok(/HOLE CIRCLE: 6 holes Ø9\.0\d? on a circle Ø64\.0/.test(r.text), 'hole circle');
+assert.ok(/HOLE CIRCLE: 6 holes, each hole Ø9\.0\d?, their centres on a circle of Ø64\.0/.test(r.text), 'hole circle');
 assert.ok(!/OUTLINE/.test(r.text), 'no outline on a flange');
 assert.ok(/boss \(round outside\) Ø90\.0/.test(r.text) && /boss \(round outside\) Ø40\.0/.test(r.text), 'outer and hub');
 assert.ok(/hole Ø20\.0, axis [+-]z through \(0\.00, 0\.00, 11\.0\), 22\.0 long/.test(r.text), 'bore through disc and hub is one hole: ' + r.text);
@@ -30,7 +30,7 @@ assert.ok(/hole Ø20\.0, axis [+-]z through \(0\.00, 0\.00, 11\.0\), 22\.0 long/
   for (let i = 0; i < T.length; i += 3) { const k = `${T[i].toFixed(4)},${T[i + 1].toFixed(4)},${T[i + 2].toFixed(4)}`; if (!key.has(k)) key.set(k, [rnd(), rnd(), rnd()]); const j = key.get(k); out.push(T[i] + j[0], T[i + 1] + j[1], T[i + 2] + j[2]); }
   stl(D + '/flange-rough.stl', out); }
 r = F.find(D + '/flange-rough.stl'); show('flange-rough', r);
-assert.ok(/scan is rough/.test(r.text) && /HOLE CIRCLE: 6 holes Ø9\.\d+ on a circle Ø64\.0/.test(r.text) && /hole Ø20\.0/.test(r.text) && /facing \+z, at z = 22\.0/.test(r.text) && !/TOOTHED/.test(r.text), 'rough flange');
+assert.ok(/scan is rough/.test(r.text) && /HOLE CIRCLE: 6 holes, each hole Ø9\.\d+, their centres on a circle of Ø64\.0/.test(r.text) && /hole Ø20\.0/.test(r.text) && /facing \+z, at z = 22\.0/.test(r.text) && !/TOOTHED/.test(r.text), 'rough flange');
 
 // 3. A keyed bore: Ø25 x 30 shaft collar with a Ø12 bore and a 4 x 2 keyway.
 const key = []; for (let i = 0; i <= 40; i++) { const a = Math.PI * 2 * i / 48 + Math.asin(2 / 6); if (a < 2 * Math.PI - Math.asin(2 / 6)) key.push([6 * Math.cos(a), 6 * Math.sin(a)]); }
@@ -58,7 +58,8 @@ assert.ok(/hole Ø8\.50, axis \+y through \(25\.0, 2\.00, 18\.0\)/.test(r.text) 
 const gear = process.env.OAK_GEAR_SCAN || '/tmp/gear-scan.stl';
 if (fs.existsSync(gear)) {
   const t0 = Date.now(); r = F.find(gear); show('gear', r); console.log('gear took', Date.now() - t0, 'ms');
-  assert.ok(/TOOTHED OUTLINE: 16 teeth/.test(r.text) && /HOLE CIRCLE: 5 holes Ø9\.\d+ on a circle Ø46/.test(r.text) && /turned about 3\d°/.test(r.text), 'gear');
+  assert.ok(/TOOTHED OUTLINE: 16 teeth/.test(r.text) && /HOLE CIRCLE: 5 holes, each hole Ø9\.\d+, their centres on a circle of Ø46/.test(r.text) && /turned about 3\d°/.test(r.text), 'gear');
+  assert.ok(/size as it lies in the file [\d.]+ x [\d.]+ x [\d.]+ mm; along the part's own axes /.test(r.text), 'a turned part: the file\'s size first');
   assert.ok(/hole Ø13\.\d, axis \+z.*cut-out/.test(r.text) && /not closed/.test(r.text) && /boss \(round outside\) Ø30/.test(r.text), 'gear bore and hub');
 }
 console.log('features unit passed');

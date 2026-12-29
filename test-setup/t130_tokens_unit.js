@@ -119,6 +119,11 @@ async function turn(text, script, files) {
   // another part than the finished one is still judged
   fs.appendFileSync(poor, 'x'); assert.strictEqual(agent.finishedStep(stored, poor, D), null);
   stl(poor, extrude(rect(-30, -20, 30, 20, 1), [], 8, 1)); await ask(); assert(!/finished part/.test(last()) && /DOES NOT MATCH|NO CLOSER/.test(last()), last());
+  // 2.204: a part written in this answer that is clearly further from the scan than the first build is said to be so
+  // (after the plain questions above nothing was added)
+  add('assistant', 'Built.', { built: { step: own + '.step', w03: 100, w05: 100 } });
+  await turn('Make it lower.', [['cadquery__call_command', { id: 'file.export_step', params: { path: path.join(D, 'lower.step') } }], ['compare_to_scan', { model: poor, scan }], 'Done, it is lower now.']);
+  assert(/^Done, it is lower now\.\n\n\*Oakbloom: the part made in this answer is further from the scan than the first build \(\d+ % against 100 % within 0\.3 mm\), so the change has not worked\. The first build is untouched: .*own-levels\.step\.\*$/.test(stored.at(-1).content), stored.at(-1).content);
   // 2.132.1: a part is never saved over the scan, and a file is not compared with itself
   const was = fs.readFileSync(scan), calls = cad.length, to = p => ({ path: p });
   await turn('Make the hole 10 mm.', [['cadquery__call_command', { id: 'file.export_stl', params: to(scan) }], ['cadquery__batch', { commands: [{ command: 'file.export_step', params: to(path.join(D, 'x.step')) }, { command: 'file.export_stl', params: { name: 'a', path: scan.toUpperCase() } }] }], ['compare_to_scan', { model: scan, scan }], 'Done.']);

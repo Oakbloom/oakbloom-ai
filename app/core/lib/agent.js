@@ -8,6 +8,7 @@ const path = require('path');
 const BP = require('./bestpart');
 const headway = require('./headway');
 const offertext = require('./offertext');
+const SS = require('./scansay');
 // 2.58: per chat, the programs whose steps the user has said yes to (Oakbloom's own save/build may then go ahead).
 const ALLOWED_IN = new Map();
 // 2.58 app first (test round 259: equal or better on plate/gear/race, 2-4x faster, 40 % of the tokens); off: OAK_OFF=appfirst (tests).
@@ -931,7 +932,16 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     if (!usedConnector || signal.aborted || OFF.has('best')) return '';
     const made = stepExported(rowsNow()) || !!appDoneAt || ownDone, last = prog.last;
     const dn = builtDesign ? designNote(builtDesign) : ''; builtDesign = null;
-    return (await endNote(made, last)) + dn;
+    return (await endNote(made, last)) + dn + worseNote(last);
+  };
+  // 2.204: a part made later in the chat that is clearly further from the scan than Oakbloom's own build is said to
+  // be so, by the app (asked to change a place on the built part, the model drew the part again from nothing: a
+  // whole wall was gone, 75 % against 91 %, and its answer said that it worked). The first build stays as it is.
+  // Not after a plain question, where the model only compared something.
+  const worseNote = last => {
+    if (OFF.has('worsesaid') || !last || typeof last.w03 !== 'number' || !stepExported(rowsNow())) return '';   // only when this answer wrote a part
+    const row = rowsNow().filter(m => m.role === 'assistant' && m.data && m.data.built).pop(), b = row && row.data.built;
+    return SS.worse(last, b, offertext.swedish(asked()));
   };
   const endNote = async (made, last) => {
     if (bestStep) {
@@ -986,6 +996,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     if ((k.drafts || []).length) lines.push(`- Walls with a draft: ${k.drafts.map(d => `${d.deg}° on ${d.walls}`).join(', ')}.`);
     const w = [[0.1, sc.w01], [0.3, sc.w03], [0.5, sc.w05]].filter(x => pc(x[1]) !== null);
     if (w.length) lines.push(`- Against the scan: ${w.map(([t, v]) => `${pc(v)} % within ${t} mm`).join(', ')}.`);
+    // 2.204: where it is off, not only how much: the comparison's own list of places (it stood in the model's tool
+    // result only; the answer gave percentages while a pocket's walls were 2 mm too thick). The three furthest each
+    // way, from 0.5 mm; none is said plainly too.
+    if (b.compare && b.compare.text && !OFF.has('saidplaces')) lines.push(...BP.saidPlaces(b.compare.text));
     return lines.join('\n');
   };
   // 2.74: with CadQuery the design is a Python script: its named sizes stand at its top, and running it writes the STEP again.
@@ -1973,12 +1987,18 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     else if (onlySetup && setups < MAX_ROUNDS) { setups++; spare++; }
     if (appAnswer && !signal.aborted) {                      // 2.91: the answer in Oakbloom's own words, no further model round
       const b = appAnswer; appAnswer = null;
+      // 2.204: the short answer in the user's language (lib/scansay.js); the older list and its paragraph for the builds it does not cover.
+      const own = OFF.has('shortsay') ? null : SS.say(b, { sv: offertext.swedish(asked()), places: !OFF.has('saidplaces') });
+      if (own) builtDesign = null;
       const note = await finishPart().catch(e => { console.log(`[best] ${e.message}`); return ''; });
-      const text = describe(b) + note;
+      const built = b.step && b.score ? { step: b.step, w03: b.score.w03, w05: b.score.w05, volume: typeof b.volume === 'number' ? b.volume : undefined } : undefined;
+      const before = rowsNow().filter(m => m.role === 'assistant' && m.data && m.data.built).pop();
+      const again = OFF.has('samepart') || !own || !before ? '' : SS.same(before.data.built, built, offertext.swedish(asked()));   // 2.204: the same part came out: say so first
+      const text = again + (own || describe(b)) + note;
       emit({ type: 'text', text });
       const partFiles = [...appFiles].filter(f => text.includes(f)).map(f => path.basename(f));
       if (partFiles.length) emit({ type: 'partFiles', files: partFiles });
-      store.addMessage(chatId, 'assistant', text, { stats: totals(), model, partFiles: partFiles.length ? partFiles : undefined, design: inWork });
+      store.addMessage(chatId, 'assistant', text, { stats: totals(), model, partFiles: partFiles.length ? partFiles : undefined, design: inWork, built });
       console.log(`[answer] ${String(chatId).slice(0, 8)}: Oakbloom described the part it built (${b.method})`);
       break;
     }
