@@ -145,14 +145,21 @@ function suggestTools(chat = null) {
     if (cadReady()) return { ok: true, sources: [], summary: 'not on this computer', text: `${missing} was not found on the user's computer, and no tool can work in it without it. Make the part with CadQuery, which you have, and say so: its STEP file opens in ${missing}.` };
     return cadCard(await programs.cad({ ...chat(), cadOpen: true }) || { cad: missing });
   }
-  const self = { cadCard, cadOpen, DEFS: toolboxLib.suggestDefs(open), has: n => n === 'suggest_tool' || n === 'find_tool',
+  // 2.205: a program the user has and that can be connected ("Connect your programs"): a card with Connect, once per chat, instead of the one
+  // that goes on in "This computer", where the model would write scripts for a second, hidden copy of it. want: what is to be connected.
+  const canConnect = want => { const q = norm(want); return q ? toolbox.list(addedTools(), { connect: true }).find(t => t.offer === 'connect' && !t.added && t.place && q.includes(norm(t.name)) && !connected.has(norm(t.name))) : null; };
+  const connectCard = (t, keys) => ({ ok: true, sources: [], summary: 'can be connected', query: t.name, suggest: { id: t.id, name: t.name, what: t.what, licence: t.licence, size: t.size, note: t.thirdParty, connect: true, goOn: true, keys },
+    text: `${t.name} is on the user's computer but not connected to Oakbloom. A card with a "Connect" button is now shown to the user. Do not say it is connected: tell them that you can work in ${t.name} once they press it.` });
+  const orConnect = p => { const t = p && p.install && p.install.installed && !p.install.already && canConnect(p.install.name); return t ? connectCard(t, p.install.keys) : p; };
+  const self = { cadCard, cadOpen, orConnect, DEFS: toolboxLib.suggestDefs(open), has: n => n === 'suggest_tool' || n === 'find_tool',
     label: (n, a) => n === 'find_tool' ? `Looking up tools for ${require('./lib/plainsteps').cut(a && a.query, 40)}` : `Suggesting ${(toolbox.byId(a && a.id) || {}).name || (a && (a.registry || a.id) ? String(a.registry || a.id).split('/').pop() : 'a tool')}`,
     async execute(n, a) {
       if (n === 'find_tool') {
-        const p = chat && await programs.offer(a && a.query, chat()); if (p) return p;         // 2.182: a program for the computer itself
+        const p = orConnect(chat && await programs.offer(a && a.query, chat())); if (p) return p;         // 2.182: a program for the computer itself
         const c = chat && await insteadOfCad(a && a.query); if (c) return c;
         // 2.205: the user's own program, found here but not connected: no unchecked tool from the registry for it.
-        const q = norm(a && a.query), mine = q && toolbox.list(addedTools(), { connect: true }).find(t => t.offer === 'connect' && !t.added && t.place && q.includes(norm(t.name)) && !connected.has(norm(t.name)));
+        const mine = canConnect(a && a.query), key = mine && norm(mine.name);
+        if (mine && chat && !chat().offered.includes(key)) return connectCard(mine, [key]);
         if (mine) return { ok: true, sources: [], summary: `${mine.name} can be connected`, text: `${mine.name} is on the user's computer but not connected to Oakbloom. Only the user can do that: tell them to open Setup, Tools & programs, and press Connect next to ${mine.name}. It works from their next message after that.` };
         // 2.201: a tool of Oakbloom's own is not in the registry; "no tool for that" made a model build the part another way.
         const own = open.find(t => [t.id, t.name].map(norm).includes(norm(a && a.query)));
@@ -985,7 +992,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const aboutPrograms = () => { const all = store.messages(chatId), mine = all.filter(m => m.role === 'user' && !(m.data && m.data.hidden)).map(m => String(m.content || ''));
       return { said: mine.join('\n'), last: mine[mine.length - 1] || '', connected: (readSettings().connectors || []).filter(c => c && c.enabled !== false).map(c => String(c.name || '')),
         worked: all.some(m => m.role === 'tool' && m.data && /^run_/.test(m.data.name || '')), cadShown: all.some(m => m.role === 'tool' && m.data && m.data.suggest && m.data.suggest.id === 'cadquery'),
-        offered: all.flatMap(m => (m.role === 'tool' && m.data && m.data.install && m.data.install.keys) || []) }; };
+        offered: all.flatMap(m => (m.role === 'tool' && m.data && (m.data.install || m.data.suggest || {}).keys) || []) }; };
     // 2.198: a part wanted in a CAD program that is not here, and CadQuery is: it is switched on for the job (a small model offered to add
     // an unchecked SolidCraft tool instead).
     const cadFor = !here && !hasPart && cadReady() ? ((await programs.cad({ ...aboutPrograms(), cadReady: true }).catch(() => null)) || {}).cad : undefined, cadHere = cadFor !== undefined;
@@ -1044,7 +1051,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const suggest = here ? null : suggestTools(aboutPrograms);
     const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
-      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.cadCard(await programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() })), atWork: () => programs.note(aboutPrograms()), copying: a => programs.copying(a, aboutPrograms()) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
+      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.orConnect(await suggest.cadCard(await programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() }))), atWork: () => programs.note(aboutPrograms()), copying: a => programs.copying(a, aboutPrograms()) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
     catch (e) {
       // A model that crashes the engine while loading: fix the known cases in its settings and try once more.

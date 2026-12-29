@@ -22,6 +22,7 @@ fs.writeFileSync(T + '/bin/blender', `#!/bin/sh
 echo "$@" >> ${T}/blender-args
 echo 'OAKBLOOM_RESULT {"ok": true, "error": null, "dir": "/x/5.3/scripts/addons", "opened": '"\${OPENED:-true}}"
 `); fs.chmodSync(T + '/bin/blender', 0o755);
+fs.writeFileSync(T + '/bin/pgrep', '#!/bin/sh\nexit 1\n'); fs.chmodSync(T + '/bin/pgrep', 0o755);   // no Blender is open, whatever runs on this computer
 process.env.PATH = T + '/bin:' + process.env.PATH;
 const lib = require(path.join(__dirname, '../app/core/lib/toolbox.js'));
 const real = id => lib.CATALOG.find(t => t.id === id);

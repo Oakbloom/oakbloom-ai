@@ -1148,8 +1148,9 @@ function renderChat(messages, chat) {
 // 2.40: the model suggests a tool (2.72: a built-in one, or one from the MCP Registry). Only the user adds it, with the button here; the clicked
 // button turns into the download's progress. The card also shows when the chat is opened again.
 function suggestCard(sg) {
+  const verb = sg.connect ? 'Connect' : 'Add', added = sg.connect ? 'connected' : 'added';   // 2.205: a program of the user's own is connected, not added
   const card = el('div', 'approve-card suggest-card'); card.setAttribute('role', 'group');
-  const q = el('div', 'approve-q'); q.append(lineIcon('tool'), el('span', null, `Add ${sg.name}?`));
+  const q = el('div', 'approve-q'); q.append(lineIcon('tool'), el('span', null, `${verb} ${sg.name}?`));
   card.append(q, el('div', 'approve-what', sg.what));
   if (sg.reason) card.append(el('div', 'small suggest-why', `Why: ${sg.reason}`));
   if (sg.unchecked) {
@@ -1158,19 +1159,19 @@ function suggestCard(sg) {
     const meta = el('div', 'quiet small suggest-meta', `From the MCP Registry · ${sg.pkg}`);
     if (sg.repo || sg.website) { const a = el('a', 'quiet small', 'source'); a.href = sg.repo || sg.website; a.target = '_blank'; a.rel = 'noopener noreferrer'; meta.append(' · ', a); }
     card.append(meta, el('div', 'small suggest-warn', 'Not checked by Oakbloom. It runs on this computer with your permissions, so add it only if you trust where it comes from. Oakbloom asks you before every action it takes.'));
-  } else card.append(el('div', 'quiet small suggest-meta', [sg.licence, sg.size, sg.registry ? 'from the MCP Registry, set up by Oakbloom' : 'built into Oakbloom', sg.note].filter(Boolean).join(' · ')));
+  } else card.append(el('div', 'quiet small suggest-meta', [sg.licence, sg.size, sg.connect ? '' : sg.registry ? 'from the MCP Registry, set up by Oakbloom' : 'built into Oakbloom', sg.note].filter(Boolean).join(' · ')));
   const row = el('div', 'actions-row approve-actions');
   const done = (text, good) => { row.textContent = ''; row.append(el('span', `small ${good ? 'good-text' : 'quiet'}`, text)); };
-  const add = el('button', sg.unchecked ? 'btn-quiet' : 'btn-main', sg.unchecked ? `Add ${sg.name} (unchecked)` : `Add ${sg.name}${sg.goOn ? ' and go on' : ''}`); add.type = 'button';
+  const add = el('button', sg.unchecked ? 'btn-quiet' : 'btn-main', sg.unchecked ? `Add ${sg.name} (unchecked)` : `${verb} ${sg.name}${sg.goOn && !sg.connect ? ' and go on' : ''}`); add.type = 'button';
   const no = el('button', sg.unchecked ? 'btn-main' : 'btn-quiet', sg.goOn ? 'Go on without it' : 'Not now'); no.type = 'button';
   // 2.198, sg.goOn: the answer stopped at this card, so its buttons go on with the job, unless the user has written something since.
   const newer = () => !card.isConnected || [...log.querySelectorAll('.msg.user')].some(m => card.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING);
-  const goOn = () => {
-    const send = () => { if (say(sg.says ? sg.says.go : `${sg.name} is added. Use ${sg.name} for what I asked.`)) done(`${sg.name} is added. Going on with it.`, true); };
-    if (newer()) return done(`${sg.name} is added. It works from your next message.`, true);
-    done(`${sg.name} is added.`, true); const b = el('button', 'btn-main', `Go on with ${sg.name}`); b.type = 'button'; b.addEventListener('click', send); row.append(b);
+  const goOn = (note = '') => {
+    const send = () => { if (say(sg.says ? sg.says.go : `${sg.name} is ${added}. Use ${sg.name} for what I asked.`)) done(`${sg.name} is ${added}. Going on with it.`, true); };
+    if (newer()) return done(`${sg.name} is ${added}.${note ? ' ' + note : ''} It works from your next message.`, true);
+    done(`${sg.name} is ${added}.${note ? ' ' + note : ''}`, true); const b = el('button', 'btn-main', `Go on with ${sg.name}`); b.type = 'button'; b.addEventListener('click', send); row.append(b);
   };
-  no.addEventListener('click', () => { if (!sg.goOn || newer()) done(`Not added. You can add ${sg.name} later in Setup → Tools & programs.`, false); else if (say(sg.says ? sg.says.no : 'Go on without it.')) done('Going on without it.', false); });
+  no.addEventListener('click', () => { if (!sg.goOn || newer()) done(`Not ${added}. You can ${verb.toLowerCase()} ${sg.name} later in Setup → Tools & programs.`, false); else if (say(sg.says ? sg.says.no : 'Go on without it.')) done('Going on without it.', false); });
   add.addEventListener('click', async () => {
     no.remove();
     const here = inlineJob(add); here.set('Starting…', null);
@@ -1183,12 +1184,13 @@ function suggestCard(sg) {
       });
     } catch (e) { failed = e.message; }
     if (failed) here.done(failed, true);
+    else if (sg.goOn && sg.connect) goOn(after);              // what the user does first (open the program) stands beside the button
     else if (sg.goOn) { goOn(); const b = row.querySelector('button'); if (b && !state.busy) b.click(); }
     else done(`${sg.name} is added. ${after ? after + ' Then it' : 'It'} works from your next message.`, true);
   });
   row.append(add, no); card.append(row);
   if (sg.unchecked) getJson('/api/connectors').then(r => { if (r.connectors.some(c => c.unchecked === sg.registry) && row.contains(add)) done(`${sg.name} is added (unchecked).`, true); }).catch(() => {});
-  else getJson('/api/tools').then(r => { const t = r.tools.find(x => x.id === sg.id); if (t && t.added && row.contains(add) && sg.goOn) goOn(); else if (t && t.added && row.contains(add)) done(`${sg.name} is added.${t.setupNote ? ' ' + t.setupNote : ''}`, true); }).catch(() => {});
+  else getJson('/api/tools').then(r => { const t = r.tools.find(x => x.id === sg.id); if (t && t.added && row.contains(add) && sg.goOn) goOn(sg.connect ? t.setupNote : ''); else if (t && t.added && row.contains(add)) done(`${sg.name} is ${added}.${t.setupNote ? ' ' + t.setupNote : ''}`, true); }).catch(() => {});
   return card;
 }
 // 2.72: the standard workspace has no terminal (git, npm, pip). The Full workspace has, so the chat offers it: set it

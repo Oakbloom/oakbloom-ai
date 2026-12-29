@@ -32,6 +32,7 @@ const IDLE_MS = Number(process.env.OAK_ARC_IDLE_MS) || 300000;   // as llama.cpp
 const ALIVE_MS = Number(process.env.OAK_ARC_ALIVE_MS) || 20000;
 const START_MS = Number(process.env.OAK_ARC_START_MS) || 120000; // 6-19 s on the test PC
 const QUIET_MS = Number(process.env.OAK_ARC_QUIET_MS) || 45000;  // silence before the first word, on top of the time the text takes to read
+const LET_GO_MS = 3000;
 const PROC = process.env.OAK_ARC_PROC || '/proc';
 const GiB = 1024 ** 3;
 // So much of the card in other programs' hands is too much for ArcAngel; a desktop and a browser stay well below it. It
@@ -233,11 +234,16 @@ function make({ root, logDir, files, on, hw, taken = () => false, log = () => {}
     fs.rmSync(pidFile, { force: true });
   }
   let ending = Promise.resolve();
+  const calls = new Set();                               // the questions ArcAngel is answering: their AbortControllers
   function stop(why = '') {
     clearTimeout(idle);
     const c = child; child = null; ready = false;
     ending = ending.then(async () => {
       if (!c) return killStray();
+      // 2.205: not in the middle of a job on the card: the driver wrote errors each time that was done (the test PC, 2026-12-29).
+      // Its open answers are let go of; it notices that within 16 words, but not while it reads a text, so not longer than this.
+      for (const a of calls) a.abort(new Error('ArcAngel was stopped'));
+      for (const until = Date.now() + LET_GO_MS; Date.now() < until && c.exitCode === null && c.signalCode === null;) { const s = await stats(); if (!s || !s.busy) break; await wait(50); }
       await platform.killTree(c.pid);
       for (let i = 0; i < 100 && c.exitCode === null && c.signalCode === null; i++) await wait(50);   // the card's memory is free once it is gone
       fs.rmSync(pidFile, { force: true });
@@ -390,13 +396,13 @@ function make({ root, logDir, files, on, hw, taken = () => false, log = () => {}
     }
     c = child;
     const signal = init.signal;
-    const letGo = () => { release(); if (signal && signal.aborted) watchStop(); };
+    const letGo = () => { calls.delete(ctl); release(); if (signal && signal.aborted) watchStop(); };
     // Looked at once more before each question: its first job for the card is what died when another program had come (the test PC).
     let r, first = [], it, full = using.arc === 1 ? came() : null;
     if (full) { release(); trouble('ArcAngel makes way'); await stop(); return byLlama(input, init); }
     // A job that died on the card: ArcAngel keeps the connection and says nothing. It does not tell how far it has read, but
     // its count of words grows as soon as it writes (a long tool call comes in one piece at its end).
-    const ctl = new AbortController(), limit = patience(body); let since = Date.now(), may = limit, count;
+    const ctl = new AbortController(), limit = patience(body); calls.add(ctl); let since = Date.now(), may = limit, count;
     const look = setInterval(async () => {
       if (using.arc > 1) { since = Date.now(); return; }  // it answers one after the other: this one may be waiting
       const s = await stats(); if (s && count !== undefined && s.ctx_used !== count) { since = Date.now(); may = QUIET_MS; } if (s) count = s.ctx_used;

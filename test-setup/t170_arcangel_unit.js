@@ -61,6 +61,9 @@ assert(lib.beyond({ tool_choice: 'required' }, true));
     await wait(300); assert.equal(await say('x', { response_format: { type: 'json_schema' } }), 'llama'); assert(await slow > 150, 'the running answer was finished first'); assert(!arc.status().running); assert.equal(await say('again'), HELLO); assert.equal(started(), 2); ok('llama.cpp gets the card after the running answer, and gives it back');
     assert.equal(await say('x', { tool_choice: 'required' }), HELLO); assert.equal(await say('x', { tool_choice: 'required' }, { headers: { 'X-Oak-Strict': '1' } }), 'llama');
     assert.equal(await say('again'), HELLO); await fetch(`${base}/models/unload`, { method: 'POST', body: JSON.stringify({ model: Q }) }); assert(!arc.status().running); ok('unload stops it (pictures need the card)');
+    // 2.205: ended in the middle of an answer (another program comes, Oakbloom closes): ArcAngel lets go of the answer first, its job on the card is not cut off.
+    { const gone = () => fs.readFileSync(arcLog, 'utf8').split('"gone"').length, had = gone(), l = await post('arc:long'), rd = l.body.getReader(), t = Date.now(); await rd.read(); const end = assert.rejects(async () => { for (;;) if ((await rd.read()).done) break; });
+      await arc.stop('test'); assert.equal(gone(), had + 1, 'the answer ended before the process did'); assert(Date.now() - t < 2500); await end; ok('ended in the middle of an answer: the answer first, then the process'); }
     assert.equal(await say('again'), HELLO); await wait(2300); assert(!arc.status().running && !fs.existsSync(path.join(root, 'arcangel.pid')) && !arc.status().failed); ok('rests when nothing is asked');
     // Failures
     let told = 0; const off = arc.onFail(() => told++), t0 = Date.now();
