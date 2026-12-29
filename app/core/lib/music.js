@@ -58,11 +58,17 @@ const madeWith = m => `Made with AI in Oakbloom (${m.name})`;
 const blockedText = process.platform === 'linux' ? 'The music program did not start on this computer.'
   : `Windows blocked the music program because it is not signed. This is most often Smart App Control. ${require('./appcontrol').HOW} The rest of Oakbloom works as before.`;
 
+const sungLines = lyrics => String(lyrics).split('\n').filter(l => /[\p{L}]/u.test(l) && !/^\s*\[.*\]\s*$/.test(l)).length;
 // A song's length when the user named none. About 6 seconds for each line that is sung: with 4, the end of a longer text was left out.
 // MiniMax ends a song by itself, so there it is only a limit, and a wide one.
 function lengthFor(lyrics, wide = false) {
-  const lines = String(lyrics).split('\n').filter(l => /[\p{L}]/u.test(l) && !/^\s*\[.*\]\s*$/.test(l)).length;
+  const lines = sungLines(lyrics);
   return lines ? Math.min(MAX_SECONDS, Math.max(45, Math.round((wide ? lines * 8 + 30 : lines * 6 + 12) / 5) * 5)) : 60;
+}
+// MiniMax stops in the middle of a note when it reaches its limit: the last seconds of the WAV fade out, in place.
+function fadeOut({ pcm, channels, rate }, seconds = 3) {
+  const frames = pcm.length / 2 / channels, n = Math.min(Math.floor(frames / 2), Math.round(seconds * rate));
+  for (let i = 0; i < n; i++) for (let c = 0; c < channels; c++) { const at = ((frames - n + i) * channels + c) * 2; pcm.writeInt16LE(Math.round(pcm.readInt16LE(at) * (1 - (i + 1) / n) ** 1.5), at); }
 }
 // The song's name, and that it is made with AI, written into the file: an ID3 tag (v2.3) in front of an MP3, an INFO list after a WAV.
 function label(sound, title, made) {
@@ -110,6 +116,9 @@ const artistIn = (style, said = '') => {
 };
 // Models like to choose a length by themselves (2 to 4 minutes, where the user said "short"). It only counts when the user named one.
 const LENGTH = /\d|(?<!\p{L})(?:(?:half )?(?:a|one|two|three|four|en|ett|två|tre|fyra|halv) )?(?:minut\p{L}*|second\p{L}*|sekund\p{L}*)/iu;
+// "A short song": the models write a full one all the same, and its words decide the length. What was said last counts.
+const SHORT = 8, SIZE = new RegExp(`(?<!\\p{L})(?:(short|brief|kort|korta|kurz\\p{L}*|court|courte|cort[ao])|longe?r?|lång|långa|längre|lange[nrs]?|larg[ao])(?!\\p{L})[^\\n.,]{0,40}(?<!\\p{L})${MUSIC}(?!\\p{L})`, 'giu');
+const wantsShort = said => { const all = [...String(said).matchAll(SIZE)]; return !!all.length && !!all.at(-1)[1]; };
 
 function makeMusic({ root, log = () => {}, freeChatModel = async () => false, run = null, list = MODELS, platform = process.platform, models = () => path.join(root, 'music', 'models') }) {
   const dir = path.join(root, 'music'), tmp = path.join(dir, 'tmp'), stateFile = path.join(dir, 'state.json');
@@ -240,7 +249,8 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
     });
     const wav = r.code === 0 && fs.existsSync(made) ? fs.readFileSync(made) : null, w = wav && speech.readWav(wav);
     if (!w) return { r, sound: null };
-    const seconds = Math.round(w.pcm.length / 2 / w.channels / w.rate);
+    const long = w.pcm.length / 2 / w.channels / w.rate, seconds = Math.round(long);
+    if (long > duration - 1) fadeOut(w);
     return seconds < MIN_SECONDS / 2 ? { r: { code: 0, out: 'error: the song ended at once' }, sound: null } : { r, seconds, sound: wav };
   }
   async function makeNow(m, { style, lyrics, language, seconds }, signal, onProgress) {
@@ -283,6 +293,7 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
   // ---------- the model's tool ----------
   function tools(about = {}) {
     if (!installed() || !wanted(about)) return null;
+    let shorter = false;                         // asked for once in an answer, then what comes is sung
     return {
       definitions: () => [DEF],
       has: name => name === 'make_music',
@@ -293,6 +304,10 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
         if (!style) return bad('the style was empty.', 'empty style');
         const lyrics = String(a.lyrics || '').replace(/\r/g, '').trim();
         if (lyrics.length > 3000) return bad(`the lyrics are too long (${lyrics.length} characters, at most 3000). Shorten them.`, 'too long');
+        if (!shorter && sungLines(lyrics) > SHORT + 4 && wantsShort(about.said) && !LENGTH.test(about.said)) {
+          shorter = true;
+          return bad(`the user asked for a short song, and these lyrics have ${sungLines(lyrics)} lines. Send it again with one verse and one chorus, at most ${SHORT} lines in all.`, 'too long for a short song');
+        }
         const now = inUse(), who = now && now.id === 'minimax' && artistIn(style, about.said);
         if (who) return bad(`this music model may not copy a real artist (${who}). Describe the sound itself instead: genre, tempo, instruments, kind of voice.`, 'names an artist');
         try {
@@ -313,4 +328,4 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
   return { status, install, use, remove, make, tools, stop, installed, isBusy: () => busy, dir };
 }
 
-module.exports = { makeMusic, wanted, lengthFor, label, DEF, MODELS, artistIn };
+module.exports = { makeMusic, wanted, lengthFor, label, DEF, MODELS, artistIn, wantsShort };

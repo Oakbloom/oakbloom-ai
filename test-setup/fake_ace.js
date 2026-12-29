@@ -1,5 +1,5 @@
 // The music programs, made up for tests: acestep.cpp's "ace-lm" writes song0.json, its "ace-synth" a small MP3 of silence, llama.cpp's
-// "llama-tts" a WAV of silence. FAKE_ACE (a JSON file) steers them: { fail: n (the first n runs fail), delay: ms, blocked: true,
+// "llama-tts" a WAV of one level. FAKE_ACE (a JSON file) steers them: { fail: n (the first n runs fail), delay: ms, blocked: true,
 // frames: n (llama-tts ends the song there) }
 const fs = require('fs');
 const cfgFile = process.env.FAKE_ACE, cfg = cfgFile && fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, 'utf8')) : {};
@@ -17,7 +17,7 @@ if (cfg.fail) { fs.writeFileSync(cfgFile, JSON.stringify({ ...cfg, fail: cfg.fai
   for (const s of steps) { await new Promise(r => setTimeout(r, cfg.delay || 2)); say(s); }
   if (name === 'ace-lm') return fs.writeFileSync(ask.replace(/\.json$/, '0.json'), JSON.stringify(job));
   if (tts) {                                               // 16 bits, two channels, 44.1 kHz
-    const pcm = Buffer.alloc(Math.round((cfg.frames ?? job.frames) / 25 * 44100) * 4), h = Buffer.alloc(44);
+    const pcm = Buffer.alloc(Math.round((cfg.frames ?? job.frames) / 25 * 44100) * 4, Buffer.from([0x10, 0x27])), h = Buffer.alloc(44);   // 10000 all the way: loud to the end
     h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(2, 22);
     h.writeUInt32LE(44100, 24); h.writeUInt32LE(176400, 28); h.writeUInt16LE(4, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
     return fs.writeFileSync(arg('-o'), Buffer.concat([h, pcm]));

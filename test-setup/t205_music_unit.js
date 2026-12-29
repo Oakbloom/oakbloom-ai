@@ -58,6 +58,15 @@ const { readWav } = require('../app/core/lib/speech');
   for (const x of ['Swedish folk in the style of Swedish ballads', 'in the style of French chanson', 'sounds like a rainy evening', 'Voice of a young woman', 'Warm pop, Rhodes piano', 'Latin-style percussion']) assert(!M.artistIn(x, 'make a song like a summer day'), x);
   for (const x of ['sounds like Adele', 'sung by Frank Sinatra', 'in the style of the Beatles', 'imitating Elvis', 'a ballad in the vein of Adele', 'an Adele-style piano ballad']) assert(M.artistIn(x), x);
   assert(M.artistIn('Soulful ballad, Adele, piano', 'Make a song that sounds like Adele about rain')); assert(!M.artistIn('Soulful piano ballad, female voice', 'Make a song that sounds like Adele'));
+  // at its limit the song would stop in the middle of a note: it fades out. One that ended by itself is left alone
+  const level = (b, back) => { const x = readWav(b); return x.pcm.readInt16LE(x.pcm.length - 4 - Math.round(back * 44100) * 4); };
+  set({}); r = await t.execute('make_music', { title: 'x', style: 'piano', seconds: 60 }); assert.deepStrictEqual([level(r.sound, 0), level(r.sound, 4)], [0, 10000]); assert(level(r.sound, 1.5) > 2000 && level(r.sound, 1.5) < 5000);
+  set({ frames: 500 }); r = await t.execute('make_music', { title: 'x', style: 'piano', seconds: 60 }); assert.strictEqual(level(r.sound, 0), 10000);
+  // "short": a full song's words are sent back once
+  for (const x of ['gör en kort låt på svenska', 'make a short happy song', 'make a long song\nno, a shorter one\na short song please']) assert(M.wantsShort(x), x);
+  for (const x of ['make a song', 'make a short song\nnow a long song', 'a song about a short man', 'gör en lång låt']) assert(!M.wantsShort(x), x);
+  { const s = m.tools({ said: 'gör en kort låt om regn' }), full = { title: 'x', style: 'pop', lyrics: '[Verse]\nen rad\n'.repeat(18) };
+    set({}); r = await s.execute('make_music', full); assert(!r.ok && /have 18 lines/.test(r.text) && !fs.existsSync(cfg + '.calls')); r = await s.execute('make_music', full); assert(r.ok, 'only once'); }
   // a length the model chose by itself does not count
   set({}); await m.tools({ said: 'gör en kort låt' }).execute('make_music', { title: 'x', style: 'pop', lyrics: 'en rad\n'.repeat(6), seconds: 180 }); assert.strictEqual(calls()[0].job.frames, 80 * 25);
   m.remove('minimax'); assert(!of('minimax').installed && of('ace').inUse, 'the other one takes over'); m.remove('ace'); assert(!m.installed());
