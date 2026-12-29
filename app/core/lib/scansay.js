@@ -123,8 +123,9 @@ function same(before, now, sv, names = []) {
   if (!before || !now || !before.step || before.step !== now.step || !eq(before.w03, now.w03) || !eq(before.w05, now.w05)) return '';
   if (typeof before.volume === 'number' && typeof now.volume === 'number' && Math.abs(before.volume - now.volume) > 1e-4 * Math.abs(now.volume)) return '';
   const n = names.slice(0, 8).join(', ') + (names.length > 8 ? ', …' : '');
+  const add = !String(process.env.OAK_OFF || '').split(',').map(x => x.trim()).includes('addsteps');   // 2.205: they can be added now (oak_cq.py, added_step)
   return sv
-    ? `**Ingenting ändrades.** Skanningen byggdes en gång till och gav samma del som förut: ${now.step}. Nya hål, urtag och former kan inte läggas till på den delen här: det görs i ett CAD-program, i STEP-filen.${n ? ` Det jag kan ändra är de namngivna måtten: ${n}.` : ''}`
-    : `**Nothing was changed.** The scan was built once more and gave the same part as before: ${now.step}. New holes, cuts and shapes can't be added to that part here: that is done in a CAD program, on the STEP file.${n ? ` What I can change are its named sizes: ${n}.` : ''}`;
+    ? `**Ingenting ändrades.** Skanningen byggdes en gång till och gav samma del som förut: ${now.step}. ${add ? 'Ett nytt hål, ett urtag eller en form lägger jag till på den delen om du säger var och hur stort.' : 'Nya hål, urtag och former kan inte läggas till på den delen här: det görs i ett CAD-program, i STEP-filen.'}${n ? ` Det jag kan ändra är de namngivna måtten: ${n}.` : ''}`
+    : `**Nothing was changed.** The scan was built once more and gave the same part as before: ${now.step}. ${add ? 'A new hole, cut or shape I add to that part when you say where and how big.' : `New holes, cuts and shapes can't be added to that part here: that is done in a CAD program, on the STEP file.`}${n ? ` What I can change are its named sizes: ${n}.` : ''}`;
 }
 module.exports = { say, places, mm, worse, same, inSwedish };
