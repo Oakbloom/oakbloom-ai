@@ -27,6 +27,7 @@ const docs = require('./docs');
 const { build } = require('./office');
 const { searchFiles } = require('./searchfiles');
 const wayback = require('./wayback');
+const notasked = require('./notasked');
 const readonly = require(platform.WIN ? './readonlywin' : './readonly');
 const { onlyLooks, mayRead } = readonly;
 const samejob = require('./samejob');
@@ -258,6 +259,7 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
   // One chat's view. terminal: { cwd, run } when the answer was asked for in a terminal (its commands run there).
   // base: the folder for what the chat makes (2.194: Workspace in the Oakbloom folder; 2.195: or the project's own); whole: it is all this chat's project.
   function forChat(chatId, { terminal = null, title = () => '', said = '', used = false, looked = false, base = null, whole = false } = {}) {
+    { const me = of(chatId); me.opened = me.opened || Date.now(); }
     if (terminal && terminal.cwd) places.set(chatId, terminal.cwd);
     if (terminal) termed.add(chatId);
     if (termed.has(chatId)) base = null;                       // the folder the terminal was opened in is the place
@@ -477,6 +479,13 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
     // 2.204: a whole new file over one of the user's that nobody has looked into in this chat (seen with Qwen 4: hours.xlsx was found by its
     // name and replaced by a table with made-up people). The model reads it first; the user is not asked yet. rows: the chat.
     function unread(name, a, rows) {
+      if (name === 'run_command') {                      // 2.208: files the user never spoke of deleting (lib/notasked.js), held back once in a chat
+        const me = of(chatId), cmd = String((a && a.command) || ''); if (me.heldBack) return '';
+        const list = notasked.goes(cmd, cdsIn(cmd, cwd()), { said, since: me.opened }); if (!list.length) return '';
+        me.heldBack = true;
+        const names = list.slice(0, 8).map(f => path.basename(f)).join(', ') + (list.length > 8 ? ` and ${list.length - 8} more` : '');
+        return `Not run, and the user was not asked: the user has not asked for anything to be deleted, and this deletes their ${names}. You cannot know what they still need. Do the rest without that: leave these files or move them to a fitting folder, and ask in your answer which of them may go. (Only if the user did ask for it in other words: run it again.)`;
+      }
       if (name !== 'create_document' && name !== 'write_file') return '';
       let f, st; try { f = full(a.path); st = fs.statSync(f); } catch { return ''; } if (!st.isFile() || !st.size) return '';
       const base = path.basename(f).toLowerCase(), has = x => JSON.stringify(x || '').toLowerCase().includes(JSON.stringify(base).slice(1, -1));
