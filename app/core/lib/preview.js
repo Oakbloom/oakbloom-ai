@@ -66,6 +66,14 @@ function oneColour(png) {
 }
 
 // fence (lib/ownpages.js): { mayRead, port }: which files the page may open, and the proxy all its traffic goes through.
+// What to click, in order: true, "text", "x,y", [x, y], a list of these, or texts with ; between them.
+function clickSteps(click) {
+  if (typeof click === 'string' && /^\s*\[\s*["[]/.test(click)) { try { click = JSON.parse(click); } catch { /* a text after all */ } }
+  const pair = c => Array.isArray(c) && c.length === 2 && c.every(n => typeof n !== 'boolean' && String(n).trim() !== '' && Number.isFinite(Number(n)));
+  const all = !click ? [] : pair(click) ? [click] : Array.isArray(click) ? click : typeof click === 'string' ? click.split(/\s*[;\n]\s*/) : [click];
+  return all.filter(c => c && (typeof c !== 'string' || c.trim())).slice(0, 12);
+}
+
 async function look({ file, url, keys = [], click = false, wait = 1.5, width = 960, height = 720, profileDir, fence = null }, signal) {
   const exe = browserPath();
   if (!exe) throw new Error('No Edge, Chrome or Brave was found to look at the page with.');
@@ -143,8 +151,10 @@ async function look({ file, url, keys = [], click = false, wait = 1.5, width = 9
     for (let i = 0; i < 100 && !loaded && ws.readyState === 1; i++) await sleep(100);
     const until = Date.now() + Math.min(10, Math.max(0.2, Number(wait) || 1.5)) * 1000;
     while (Date.now() < until && ws.readyState === 1) await sleep(Math.min(200, until - Date.now()));   // not after Stop
-    let clicked = null;
-    if (click) {
+    const did = []; let clicked = null, missed = '';
+    // 2.206: several clicks in one look ("Play; Easy; OK"): a quiz behind a start menu took 8 looks, one for each click.
+    for (const step of clickSteps(click)) {
+      let click = step;
       // true = the middle of the page; [x, y] = a point in the screenshot; "text" = the button or link with that text.
       let x = width / 2, y = height / 2;
       const xy = typeof click === 'string' && /^\s*\[?\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\]?\s*$/.exec(click);
@@ -170,9 +180,10 @@ async function look({ file, url, keys = [], click = false, wait = 1.5, width = 9
       if (!/^nothing/.test(clicked)) {
         await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
         for (const type of ['mousePressed', 'mouseReleased']) await s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-        await sleep(400);
-      }
+        await sleep(400); did.push(clicked);
+      } else { missed = clicked; break; }
     }
+    clicked = did.length ? did.join(', then ') : missed || null;
     const pressed = [], unknown = [];
     for (const k of (Array.isArray(keys) ? keys : []).slice(0, 30)) {
       const info2 = keyInfo(k);
@@ -188,7 +199,7 @@ async function look({ file, url, keys = [], click = false, wait = 1.5, width = 9
     const noWebgl = errors.some(e => /webgl/i.test(e)) && await s('Runtime.evaluate', { expression: "!document.createElement('canvas').getContext('webgl')", returnByValue: true }).then(r => r.result.value === true).catch(() => false);
     const shot = await s('Page.captureScreenshot', { format: 'png' });
     try { await send('Browser.close'); } catch {}
-    return { png: Buffer.from(shot.data, 'base64'), errors: [...new Set(errors)].slice(0, 20), logs: logs.slice(-20), title, pressed, unknown, loaded, clicked, noWebgl };
+    return { png: Buffer.from(shot.data, 'base64'), errors: [...new Set(errors)].slice(0, 20), logs: logs.slice(-20), title, pressed, unknown, loaded, clicked, missed, noWebgl };
   } finally {
     if (signal) signal.removeEventListener('abort', onAbort);
     kill();
@@ -205,7 +216,7 @@ const DEF = { type: 'function', function: { name: 'look_at_page',
   parameters: { type: 'object', properties: {
     file: { type: 'string', description: 'e.g. "snake.html" or "heat-pump.svg"' },
     keys: { type: 'array', items: { type: 'string' }, description: 'Keys to press in order: Space, Enter, Escape, ArrowUp/Down/Left/Right, letters, digits' },
-    click: { type: 'string', description: 'Click once before the keys: the text of a button or link ("Play"), "x,y" in the screenshot, or "center"' },
+    click: { type: 'string', description: 'Before the keys: the text of a button or link ("Play"), "x,y" in the screenshot, or "center"; several in order: "Play; Easy"' },
     wait_seconds: { type: 'number', description: 'Wait after loading before looking (default 1.5)' },
   }, required: ['file'] } } };
 
@@ -219,9 +230,9 @@ async function lookTool(args, fullPath, signal, own = null) {
   try { r = await look({ file: fullPath, ...(own || {}), keys: args.keys, click: args.click, wait: args.wait_seconds, profileDir }, signal); }
   catch (e) { return { ok: false, text: `Could not look at the page: ${e.message}`, summary: 'could not look' }; }
   const lines = [`Opened ${args.file} in a hidden browser (960×720)${r.title ? `, title "${r.title}"` : ''}.${r.loaded ? '' : ' It did not finish loading within 10 seconds.'}`];
-  if (r.clicked && /^nothing/.test(r.clicked)) lines.push(`Click: ${r.clicked}.`);
   const did = [r.clicked && !/^nothing/.test(r.clicked) ? `clicked ${r.clicked}` : '', r.pressed.length ? `pressed: ${r.pressed.join(', ')}` : ''].filter(Boolean);
   if (did.length) lines.push(`Then ${did.join(' and ')}.`);
+  if (r.missed) lines.push(`Click: ${r.missed}.`);
   if (r.unknown.length) lines.push(`Unknown key names (not pressed): ${r.unknown.join(', ')}.`);
   lines.push(r.errors.length ? `JavaScript errors and failed loads:\n- ${r.errors.join('\n- ')}` : 'JavaScript errors: none.');
   if (r.noWebgl) lines.push('This hidden browser has no 3D graphics (WebGL), so a 3D page cannot be checked here. That is not a fault in the page.');
@@ -238,14 +249,15 @@ async function lookTool(args, fullPath, signal, own = null) {
 
 // The step label, the same while it runs and when an old chat is shown again.
 function label(a) {
-  const c = !a.click ? '' : typeof a.click === 'string' ? `click "${a.click.slice(0, 30)}"` : 'click';
+  const c = !a.click ? '' : typeof a.click === 'string' ? `click "${a.click.slice(0, 30)}"` : Array.isArray(a.click) && a.click.every(c => typeof c === 'string') ? `click "${a.click.join('; ').slice(0, 30)}"` : 'click';
   const k = Array.isArray(a.keys) && a.keys.length ? `pressing ${a.keys.slice(0, 4).join(', ')}${a.keys.length > 4 ? '…' : ''}` : '';
   const keys = c || k ? ` (${[c, k].filter(Boolean).join(', ')})` : '';
   return `Looking at: ${String(a.file || '').slice(0, 90)}${keys}`;
 }
 module.exports.DEF = DEF;
 module.exports.label = label;
+module.exports.clickSteps = clickSteps;
 module.exports.lookTool = lookTool;
 // For pages on the computer itself: as above, in fewer words.
 module.exports.OWN_DEF = { type: 'function', function: { name: 'look_at_page', description: 'Open a page (.html) or drawing (.svg) you made in a hidden browser: a screenshot (960×720) and its errors. For a game, press keys and click to see that it reacts.',
-  parameters: { type: 'object', properties: { file: { type: 'string', description: 'Path, or the http://localhost address of a server you started' }, keys: { type: 'array', items: { type: 'string' }, description: 'In order: Space, Enter, ArrowLeft, a…' }, click: { type: 'string', description: 'Before the keys: a button\'s text, or "x,y"' }, wait_seconds: { type: 'number' } }, required: ['file'] } } };
+  parameters: { type: 'object', properties: { file: { type: 'string', description: 'Path, or the http://localhost address of a server you started' }, keys: { type: 'array', items: { type: 'string' }, description: 'In order: Space, Enter, ArrowLeft, a…' }, click: { type: 'string', description: 'Before the keys: a button\'s text, or "x,y"; several in order: "Play; Easy"' }, wait_seconds: { type: 'number' } }, required: ['file'] } } };

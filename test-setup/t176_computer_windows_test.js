@@ -38,6 +38,11 @@ const cmd = (command, o = {}) => run('run_command', { command, ...(o.args || {})
   assert(!/ping\.exe/i.test(execFileSync('tasklist', { encoding: 'utf8' })), 'nothing left');
   const ab = new AbortController(), lines = []; setTimeout(() => ab.abort(), 5000);
   x = await cmd('1..100 | % { "line $_"; Start-Sleep 1 }', { yes: true, signal: ab.signal, on: p => lines.push(p.line) }); assert(/stopped/.test(x.r.text) && lines.some(l => /^line \d/.test(l)), 'comes as it goes: ' + lines);
+  // 2.206: a box that waits is named on the running step; stopping closes it
+  const ab2 = new AbortController(), said = []; t = Date.now(); setTimeout(() => ab2.abort(), 90000).unref();
+  x = await cmd("Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.MessageBox]::Show('Go on?', 'Oak box 206')", { yes: true, signal: ab2.signal, on: p => { said.push(p.line); if (/Oak box 206/.test(p.line)) ab2.abort(); } });
+  assert(said.some(l => /Waiting for you in the window .Oak box 206/.test(l)), 'the box is named: ' + said); assert(/stopped/.test(x.r.text) && Date.now() - t < 85000, x.r.text);
+  console.log(`ok: a box that waits is named after ${Math.round((Date.now() - t) / 1000)} s`);
   console.log('ok: the time limit and stop');
   // Files: CRLF stays, an older encoding is not damaged, copies.
   const f = path.join(T, 'a.ini'); fs.writeFileSync(f, 'a=1\r\nb=2\r\n');
