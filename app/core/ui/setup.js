@@ -385,7 +385,7 @@ async function stream(url, body, onEvent, signal) {
 
 // Inline progress that takes the place of the clicked button, so the response is right where you clicked.
 function inlineJob(anchor) {
-  if (!anchor || !anchor.isConnected) return { set() {}, done() {} };
+  if (!anchor || !anchor.isConnected) return { set() {}, done() {}, back() {} };
   const box = el('div', 'inline-job');
   const txt = el('span', 'ij-text', 'Starting…');
   const bar = el('div', 'ij-bar'); const fill = el('div'); bar.append(fill);
@@ -396,6 +396,8 @@ function inlineJob(anchor) {
     // No percentage known: a sliding bar, so it is clear that something is still happening.
     set(text, frac) { txt.textContent = text; txt.title = text; bar.hidden = false; bar.classList.toggle('busy', frac == null); if (frac != null) fill.style.width = `${Math.max(3, Math.round(frac * 100))}%`; },
     done(text, bad) { txt.textContent = text; bar.hidden = true; box.classList.toggle('bad', !!bad); box.classList.toggle('ok', !bad); },
+    // 2.204: the button again after a job that was stopped or failed (Download for music and pictures stayed away until Setup was opened anew).
+    back() { if (box.isConnected) { anchor.disabled = false; box.replaceWith(anchor); } },
   };
 }
 
@@ -447,7 +449,7 @@ async function runJob(url, body, title, onDone, anchor, opts = {}) {
   document.body.classList.remove('setup-busy');
   if (failed) { show(`${title}: not finished`, failed, null, true); here.done(`Not finished: ${failed}`, true); }
   else { show(`${title}: done`, '', 1); here.done('Done', false); if (onDone) onDone(); if (!opts.quiet) setTimeout(() => { if (!jobAbort) $('setup-job').hidden = true; }, 4000); }
-  if (failed && opts.onFail) opts.onFail(failed);
+  if (failed && opts.onFail) opts.onFail(failed); else if (failed) setTimeout(here.back, 4000);
   // Let the inline result show for a moment before the lists are redrawn.
   if (!opts.quiet) setTimeout(() => { if (!jobAbort) refreshSetup(); }, failed ? 4000 : 1200);
   // 2.100.1: a freshly started engine lists its models a few seconds later; look again so the Model card shows them

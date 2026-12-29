@@ -30,6 +30,7 @@ const LONG = '/home/somebody/Documents/AVeryLongFolderNameThatCannotBreakAnywher
           if (body.scrollWidth > body.clientWidth) got.push(`scrolls sideways, ${body.scrollWidth} of ${body.clientWidth}`);
           const say = e => (e.id ? '#' + e.id : e.className || e.tagName) + ' "' + (e.innerText || e.value || '').slice(0, 30) + '"';
           for (const e of body.querySelectorAll('*')) { if (!e.checkVisibility() || e.closest('svg, option')) continue; const r = e.getBoundingClientRect(); if (r.width && (r.right > W + .5 || r.left < 0)) got.push(`outside: ${say(e)} to ${Math.round(r.right)}`); }
+          for (const i of body.querySelectorAll('.tool-row .folder-info')) if (i.checkVisibility() && i.offsetWidth < 180) got.push(`squeezed to ${i.offsetWidth}: ${say(i)}`);
           for (const row of body.querySelectorAll('.conn-row')) {
             if (!row.checkVisibility()) continue; const parts = [...row.children].filter(e => e.checkVisibility()).map(e => [e, e.getBoundingClientRect()]);
             const n = row.querySelector('.folder-name'), range = document.createRange(); range.selectNodeContents(n); const words = range.getBoundingClientRect();

@@ -23,6 +23,8 @@ let bad = 0; const check = (ok, what, more) => { console.log(ok ? 'ok  ' : 'FAIL
     const card = async pg => { await pg.click('#open-setup'); await pg.click('#setup-tabs [data-tab=pictures]'); await wait(400); const c = pg.locator('#music-models').locator('xpath=..'); await c.scrollIntoViewIfNeeded(); return c; };
     const ask = async (pg, text) => { await pg.fill('#input', text); await pg.keyboard.press('Enter'); };
     for (const scheme of ['light', 'dark']) { const pg = await start(scheme), c = await card(pg); check(await c.getByRole('button', { name: 'Download' }).count() === 2 && /Community License/.test(await c.innerText()) && await c.getByRole('link', { name: 'Read the license' }).isVisible(), `Setup offers both, with the terms (${scheme})`, await c.innerText()); await shot(pg, `offer-${scheme}`); await pg.context().close(); }
+    { const pg = await start(), c = await card(pg), D = c.getByRole('button', { name: 'Download' }); await pg.route('**/api/music/install', r => r.abort()); await D.first().click(); await c.getByText(/^Not finished/).waitFor();
+      await wait(4300); check(await D.count() === 2 && await D.first().isEnabled(), 'Download is there again after a stopped download', await c.innerText()); await pg.context().close(); }
     const pg = await start();
     await ask(pg, 'Please make me a song about summer'); await pg.getByText('NO make_music').waitFor(); check(true, 'not offered to the model before the download');
     const put = i => { for (const f of Object.values(M.MODELS[i].files)) { fs.writeFileSync(path.join(models, f.name), ''); fs.truncateSync(path.join(models, f.name), f.bytes); } }; put(0);

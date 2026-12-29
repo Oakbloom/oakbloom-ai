@@ -726,6 +726,7 @@ ul.approve-list { padding: 0 0 0 16px; color: var(--ink); line-height: 1.5; }
 .tool-row .tool-home { margin-left: 6px; font-weight: normal; }
 .tool-row .tool-act { display: flex; align-items: center; gap: 8px; flex-shrink: 0; align-self: center; }
 .tool-row .inline-job { min-width: 180px; }
+@media (max-width: 560px) { .tool-row { flex-wrap: wrap; } .tool-row .folder-info { flex: 1 1 200px; } .tool-row .tool-act { margin-left: auto; flex-wrap: wrap; } }   /* 2.204: what stands on the right goes to the next line instead of squeezing the text */
 .suggest-card .approve-what { color: var(--ink); }
 .suggest-card .suggest-why, .suggest-card .suggest-meta { margin: 4px 0 0 24px; }
 .tool-row .tool-next { color: var(--accent); margin-top: 2px; }
