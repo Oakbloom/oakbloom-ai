@@ -68,6 +68,7 @@ jobs:
         run: |
           node test-setup/t207_connect_unit.js
           node test-setup/t208_open_program_unit.js
+          node test-setup/t210_print_unit.js
       - name: Setup's Test reads a program's own guidance
         run: node test-setup/t102_guide_unit.js
       - name: Rules said by the tools when they apply
