@@ -87,6 +87,19 @@ out['v_again0'] = vol().Volume()
 out['again'] = call('call_command', {'id': 'design.use', 'params': {'design': os.path.abspath('part.py')}, 'own': True})
 s5 = vol(); out['v_again'], out['solids5'] = s5.Volume(), len(s5.Solids())
 out['again_script'] = '# ---- added afterwards ----' in open('part.py', encoding='utf-8').read()
+# drawn on the wall's outer face and cut just as deep as the wall is thick: that is through, and not called blind; 2 mm is
+def pit(name, at, deep):
+    ax = 'XZ' if abs(nw.y) > 0.5 else 'YZ'
+    face = c.y if ax == 'XZ' else c.x
+    for off in (face, -face):
+        q = call('batch', {'commands': [{'command': 'sketch.create', 'params': {'name': name, 'plane': ax, 'offset': off}}, {'command': 'sketch.circle.center', 'params': {'sketch': name, 'center': [(c.x if ax == 'XZ' else c.y) + at, -(c.z + 6)] if ax == 'XZ' else [c.y + at, -(c.z + 6)], 'diameter': 4}}, {'command': 'solid.extrude', 'params': {'sketch': name, 'distance': deep, 'operation': 'cut'}}]})
+        if 'ERR' not in q:
+            return q
+        q = call('batch', {'commands': [{'command': 'solid.extrude', 'params': {'sketch': name, 'distance': deep, 'operation': 'cut', 'direction': 'negative'}}]})
+        if 'ERR' not in q:
+            return q
+    return q
+out['thru'] = pit('Thru', -14, 5); out['pit'] = pit('Pit', -24, 2)
 # switched off: the refusal of 2.204
 os.environ['OAK_OFF'] = 'addsteps'
 out['off'] = cmd('solid.hole', {'position': [c.x, c.y, c.z], 'diameter': 5})
@@ -120,4 +133,6 @@ if (r.list) {
 }
 ok(r.off.ERR && /cannot be added/.test(r.off.ERR) && r.off_inspect.cannot, 'OAK_OFF=addsteps: refused as in 2.204');
 fs.rmSync(dir, { recursive: true, force: true });
+ok(/-> /.test(JSON.stringify(r.thru)) && !/does not go through/.test(JSON.stringify(r.thru)), `a cut as deep as the wall is thick is a hole (${JSON.stringify(r.thru)})`);
+ok(/2 mm deep and does not go through/.test(JSON.stringify(r.pit)), `one of 2 mm is not (${JSON.stringify(r.pit)})`);
 console.log(`t207_added_steps_unit: ${n} passed`);

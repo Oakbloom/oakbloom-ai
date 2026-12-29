@@ -291,6 +291,8 @@ class Design:
         if not gone:
             return
         at = [x * n.x + y * n.y + z * n.z for x, y, z in gone]
+        long = [v.X * n.x + v.Y * n.y + v.Z * n.z for v in tool.Vertices()]   # (2.205: longer than asked when it begins outside the face: a hole through a 6 mm wall was called blind)
+        distance = max(distance, max(long) - min(long)) if long else distance
         if any(sum(b.intersect(tool.translate(n * (s * distance))).Volume() for b in self.bodies) > 1e-3 for s in (1, -1)):
             self.notes.append(f'this cut is {round(max(at) - min(at), 3):g} mm deep and does not go through the part (through_all: true does)')
 
