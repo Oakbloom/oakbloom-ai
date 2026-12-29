@@ -88,7 +88,7 @@ details.step { container-type: inline-size; }
 .step .res { flex: 1 1 22ch; max-width: max-content; min-width: 0; overflow-wrap: anywhere; } .step .res:empty { display: none; }
 .step .res::before { content: "— "; } .step .res:empty::before { content: ""; }
 @container (max-width: 520px) { details.step summary .lbl { white-space: normal; max-width: 100%; } details.step summary .res { flex-basis: 100%; } details.step summary .res::before { content: none; } }
-.step.running .lbl::after { content: " …"; }
+.step.running .lbl:not(.cut)::after { content: " …"; }
 .step.failed .res { color: var(--bad); }
 .sources { border-left: 2px solid var(--line); margin: 4px 0 4px 6px; padding: 2px 0 2px 12px; }
 .sources div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -574,6 +574,8 @@ header .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; 
 /* 2.19.1 the tabs stay put under the header (not over the scrolling content) */
 
 /* 2.19.2 printing a chat (Print or save as PDF): only the conversation, on white */
+/* 2.208: a page number at the foot of a printed chat, instead of the browser's own lines (the date, and the address of Oakbloom's own page). */
+@page { @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; } @bottom-left { content: ""; } @bottom-right { content: ""; } @bottom-center { content: counter(page); font: 9pt sans-serif; color: #777; } }
 @media print {
   :root, :root[data-theme], :root:not([data-theme="light"]) { color-scheme: light; --bg: #fff; --panel: #fff; --card: #fff; --ink: #111; --quiet: #555; --line: #ddd; --code: #f4f4f4; --accent: #2f6b4f; --accent-soft: #e8f1ec; --c-key: #7a3e9d; --c-str: #35691f; --c-num: #97500a; --c-com: #6b675f; --c-fn: #1f5c9e; --leaf: #2f6b4f; }
   .msg.user .body { background: #e8f1ec !important; color: #111 !important; }

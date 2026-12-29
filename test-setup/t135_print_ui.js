@@ -36,6 +36,15 @@ const kids = [spawn('python3', ['test-setup/fake_llama.py', String(LLAMA)], { ..
   await pg.evaluate(() => { document.querySelector('#panel').hidden = false; });   // a file open beside the chat
 
   // What the page looks like on paper. (To see it: SHOTS=folder, chat.pdf.)
+  // 2.208: the PDF gets the chat's name, and no line of the browser's own (the address of Oakbloom's page) at the foot.
+  const paged = await browser.newPage(), sheet = path.join(OUT, 'foot.pdf');
+  await paged.setContent('<title>t</title><style>' + (fs.readFileSync(path.join(__dirname, '../app/core/ui/style.css'), 'utf8').match(/@page \{.*\}/) || [''])[0] + '</style><p>only this</p>');
+  await paged.pdf({ path: sheet, displayHeaderFooter: true, preferCSSPageSize: true, margin: { top: '1cm', bottom: '1cm', left: '1cm', right: '1cm' } }); await paged.close();
+  const words = require('node:child_process').spawnSync('pdftotext', [sheet, '-'], { encoding: 'utf8' });
+  if (words.error) console.log('--  the foot was not read (no pdftotext here)'); else check(words.stdout.replace(/\s+/g, ' ').trim() === 'only this 1', `only a page number at the foot: ${JSON.stringify(words.stdout)}`);
+  const names = await pg.evaluate(() => { const was = document.title; dispatchEvent(new Event('beforeprint')); const on = document.title; dispatchEvent(new Event('afterprint')); return { was, on, back: document.title, chat: state.current.title }; });
+  check(names.on === names.chat && names.back === names.was && names.on !== names.was, `the paper has the chat's name: ${JSON.stringify(names)}`);
+  await pg.evaluate(() => applyTheme('dark'));
   await pg.pdf({ path: path.join(OUT, 'chat.pdf'), format: 'A4', printBackground: true });
   await pg.emulateMedia({ media: 'print' }); await pg.evaluate(() => dispatchEvent(new Event('beforeprint')));
   const seen = await pg.evaluate(() => {

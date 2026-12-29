@@ -20,6 +20,7 @@ rl.on('line', line => {
     const { name, arguments: a } = m.params;
     if (name === 'execute') {
       if (a.command === 'fail') return send({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'unknown command fail' }] } });
+      if (a.command === 'slow') return setTimeout(() => send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: 'Code executed successfully' }] } }), a.params.ms);   // 2.208
       bodies.push(a.command);
       return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `Created ${a.command} with ${JSON.stringify(a.params || {})}. Bodies: ${bodies.length}` }] } });
     }

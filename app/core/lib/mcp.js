@@ -315,6 +315,24 @@ function toResult(r) {
   return out;
 }
 
+// 2.208: a picture that a program saved during this very step (a render): the model gets to see it. It had only the words
+// "executed successfully" and described a picture it had never seen. Files named in the call or its answer, and new ones in the Parts folder.
+const PICTURE = /\.(png|jpe?g)$/i, PICTURE_MAX = 12e6;
+function savedPicture(args, text, since, dir) {
+  const files = new Set(), words = [];
+  const walk = v => { if (typeof v === 'string') words.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+  walk(args); words.push(String(text || ''));
+  for (const w of words) for (const m of w.slice(0, 60000).matchAll(/(?:[a-z]:[\\/]|\/)[^"'`\r\n<>|*?]{0,300}?\.(?:png|jpe?g)\b/gi)) {
+    const f = m[0].replace(/\\\\/g, '\\');
+    if (path.isAbsolute(f) && !/^[\\/]{2}/.test(f)) files.add(f);     // never a network address
+  }
+  if (dir) try { for (const n of fs.readdirSync(dir)) if (PICTURE.test(n)) files.add(path.join(dir, n)); } catch { /* no such folder yet */ }
+  let best = null;
+  for (const f of files) try { const s = fs.statSync(f); if (s.isFile() && s.size > 0 && s.size <= PICTURE_MAX && s.mtimeMs >= since && (!best || s.mtimeMs > best.at)) best = { file: f, at: s.mtimeMs }; } catch { /* not there */ }
+  if (!best) return null;
+  try { const data = fs.readFileSync(best.file); return (data[0] === 0x89 && data[1] === 0x50) || (data[0] === 0xff && data[1] === 0xd8) ? { name: path.basename(best.file), data } : null; } catch { return null; }
+}
+
 // Readable step line: "SolidCraft: execute solid.extrude".
 function labelFor(conn, tool, args) {
   const a = args || {};
@@ -695,6 +713,7 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
           if (r && !r.isError) { note = ''; log(`[connector] ${m.c.conn.name}: ${path.basename(design)} opened again for its chat`); }
         }
         if (open.note) note += `\n[Oakbloom note: ${open.note}]`;
+        const since = Date.now() - 20;
         try {
           let raw;
           if (m.c.conn.window) {
@@ -724,6 +743,8 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
             }
           } else raw = await m.c.call(m.tool.name, args, signal);
           const r = toResult(raw); if (note && r && typeof r.text === 'string') r.text += note;
+          const pic = r && r.ok !== false && !r.image && savedPicture(args, r.text, since, partsDir);
+          if (pic) { r.image = pic.data; r.text += `\nThe picture saved as ${pic.name} is shown to you. The screenshot follows.`; }
           if (onChange && r && r.ok !== false && !(m.tool.annotations && m.tool.annotations.readOnlyHint) && !(Array.isArray(m.c.conn.readOnly) && m.c.conn.readOnly.includes(m.tool.name))) onChange(m.c, chatId);
           return r;
         }
@@ -793,4 +814,4 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
   return { setPartsDir, forChat, waitApproval, answer, test, sync, stopAll, stopHard, status, picture, lastChatOf, cadPython };
 }
 
-module.exports = { make, client, callMs, shortDefs, shortDef, fitDefs, catalogText, namedIn, roomChars, SEARCH_TOOLS, CALL_TOOL, useProgramDef, CONNECTOR_CHARS, splitArgs, resolveCommand, toResult, slug, cleanSchema, leadingJson, findProgram, pickProgram, guideTool, GUIDE_NAME };
+module.exports = { make, client, callMs, shortDefs, shortDef, fitDefs, catalogText, namedIn, roomChars, SEARCH_TOOLS, CALL_TOOL, useProgramDef, CONNECTOR_CHARS, splitArgs, resolveCommand, toResult, savedPicture, slug, cleanSchema, leadingJson, findProgram, pickProgram, guideTool, GUIDE_NAME };

@@ -1873,7 +1873,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         emit({ type: 'approved', id: call.id, choice });
         if (choice === 'once' || choice === 'chat') allowedHere.add(who.id);
         if (choice === 'stopped') { emit({ type: 'step', id: call.id, name: call.name, status: 'failed', summary: 'stopped' }); emit({ type: 'stopped' }); return; }
-        if (choice === 'deny') refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: `The user did not allow this ${who.name} action, so it was not done. Do not try it again in another way: ask the user what they want instead.` };
+        if (choice === 'deny') refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: `The user answered "Don't allow" to Oakbloom's own question in this chat, so this was not done. ${who.name} itself asked nothing and has nothing to allow. Do not try it again in another way: ask the user what they want instead.` };
       }
       // 2.110: the first click or writing on a site in the browser pane waits for the user's yes; paying, ordering and deleting always do.
       const web = tools.browser;
