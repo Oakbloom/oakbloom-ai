@@ -9,6 +9,11 @@ try:                                                        # 2.202: on Windows,
     oak_speed.full_speed()
 except Exception:
     pass
+try:                                                        # 2.212: and keeps to its share of the memory (oak_limit.py)
+    import oak_limit
+    oak_limit.limit()
+except Exception:
+    pass
 import cadquery as cq
 
 shapes = [o for o in cq.importers.importStep(sys.argv[1]).vals() if isinstance(o, cq.Shape) and o.Faces()]

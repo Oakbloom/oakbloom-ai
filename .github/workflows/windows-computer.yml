@@ -70,6 +70,8 @@ jobs:
           node-version: 22
       - run: node test-setup/t204_cad_stop_unit.js
       - run: python -B test-setup/t204_speed_test.py
+      - run: python -B test-setup/t212_cad_memory_test.py
+      - run: node test-setup/t212_cad_still_test.js
 
   terminal:
     runs-on: windows-latest

@@ -993,6 +993,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   };
   // At the end of a scan job: the line Oakbloom adds to the answer ('' for none).
   const finishPart = async () => {
+    const short = shortOf && !signal.aborted ? `\n\n${SS.SHORT[offertext.swedish(asked()) ? 1 : 0]}` : ''; shortOf = false;   // 2.212: also under the model's own answer
+    try { return short + await finishNotes(); } catch (e) { console.log(`[best] ${e.message}`); return short; }
+  };
+  const finishNotes = async () => {
     if (!usedConnector || signal.aborted || OFF.has('best')) return '';
     const made = stepExported(rowsNow()) || !!appDoneAt || ownDone, last = prog.last;
     const dn = builtDesign ? designNote(builtDesign) : ''; builtDesign = null;
@@ -1100,12 +1104,14 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   // its minutes move in every step (the longest ones, flat levels and the pieces, stood still for up to 20 minutes and
   // the job looked dead), and the minutes no longer start again at 0 when the pieces follow another build.
   let jobT0 = 0, jobLine = null, jobNote = '';
+  let shortOf = false;          // 2.212: a build of this part broke off for lack of memory (said in the answer)
   const sayStage = () => emit({ type: 'status', text: `Oakbloom is building the part: ${jobLine}${jobNote} (${Math.round((Date.now() - jobT0) / 60000)} min so far)…` });
   const stage = t => { jobLine = t; sayStage(); };
   const buildPieces = async scan => {
     const data = require('./parts3d').sketchesOf(scan), call = cadCall();
     if (!data || !call) return null;
     jobT0 = Date.now(); jobLine = null; jobNote = '';
+    shortOf = false;
     const jobTick = setInterval(() => { if (jobLine && !signal.aborted) sayStage(); }, +process.env.OAK_STAGE_MS || 30000);
     // 2.70: the build can take over 5 minutes (round 269: 5-6.5 on the race bracket); the engine would put the model to
     // sleep and the next call would load it and read the whole chat again (65-82 s). Keep it awake while building.
@@ -1146,7 +1152,20 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     // 2.140: with SolidCraft connected, its own program builds the part's feature list before the list is handed out.
     let scExe = null; try { scExe = connectors && connectors.program ? connectors.program(/^solidcraft-cli$/i) : null; } catch {}
     const withSc = scExe ? { solidcraft: scExe } : {};
-    const ask = async (c, q) => { try { const r = await call(c, q); return BP.failed(r) ? { err: String(r && r.text).replace(/\s+/g, ' ').slice(0, 160) } : BP.readJson(r); } catch (e) { return { err: e.message }; } };
+    const ask = async (c, q) => {
+      const t0 = Date.now();
+      try {
+        const r = await call(c, q); if (!BP.failed(r)) return BP.readJson(r);
+        const err = String(r && r.text).replace(/\s+/g, ' ');
+        if (/more memory than Oakbloom lets/.test(err)) {
+          // 2.212: the part itself was finished and only its feature list was not (cad/oak_levels.py, _in_case): it stays, without the list
+          const saved = q.step && BP.savedPart(q.step, t0);
+          if (saved) { console.log(`[best] ${id}: ${c} broke off for lack of memory after the part was saved; the part stays, without its feature list`); return { seconds: Math.round((Date.now() - t0) / 1000), ...saved }; }
+          shortOf = true; console.log(`[best] ${id}: ${c} broke off for lack of memory`); return { err: 'it needed more memory than the CAD work may take' };
+        }
+        return { err: err.slice(0, 160) };
+      } catch (e) { return { err: e.message }; }
+    };
     stage('looking at what kind of part it is');
     const pick = await ask('scan.pick', { scan, ...(frame ? { frame } : {}) });
     if (!pick || pick.err) { console.log(`[skin] ${id}: no picker (${pick ? pick.err : 'no answer'}); pieces only`); return buildPiecesNow(scan, data, call); }

@@ -50,6 +50,9 @@ const SVW = [
 ];
 const inSwedish = s => { for (const [re, to] of SVW) if (re.test(s)) return s.replace(re, to); return s; };
 
+// 2.212: a build of this scan broke off for lack of memory, and another one is the answer (or there is none). English, Swedish.
+const SHORT = ['One of the ways Oakbloom builds a part from this scan needed more memory than its CAD work may take (so that the computer stays usable) and broke off. With other programs closed the part may come closer to the scan: ask for it again.',
+  'Ett av sätten som Oakbloom bygger delen på från skanningen behövde mer minne än CAD-arbetet får ta (så att datorn går att använda) och avbröts. Med andra program stängda kan delen komma närmare skanningen: be om den igen.'];
 function say(b, { sv = false, places: withPlaces = true } = {}) {
   if (!b || !b.step || !(b.method === 'levels' || b.method === 'skin')) return null;
   const k = b.levels || b.skin || {}, sc = b.score || {}, pc = v => (typeof v === 'number' ? Math.round(v) : null);
@@ -130,4 +133,4 @@ function same(before, now, sv, names = []) {
     ? `**Ingenting ändrades.** Skanningen byggdes en gång till och gav samma del som förut: ${now.step}. ${add ? 'Ett nytt hål, ett urtag eller en form lägger jag till på den delen om du säger var och hur stort.' : 'Nya hål, urtag och former kan inte läggas till på den delen här: det görs i ett CAD-program, i STEP-filen.'}${n ? ` Det jag kan ändra är de namngivna måtten: ${n}.` : ''}`
     : `**Nothing was changed.** The scan was built once more and gave the same part as before: ${now.step}. ${add ? 'A new hole, cut or shape I add to that part when you say where and how big.' : `New holes, cuts and shapes can't be added to that part here: that is done in a CAD program, on the STEP file.`}${n ? ` What I can change are its named sizes: ${n}.` : ''}`;
 }
-module.exports = { say, places, mm, worse, same, inSwedish };
+module.exports = { SHORT, say, places, mm, worse, same, inSwedish };
