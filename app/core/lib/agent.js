@@ -307,11 +307,17 @@ const KEEP_IMAGE_TURNS = 3;    // only the newest few messages with images send 
 // They are the newest in the whole chat, not only in this answer, so a new message does not change earlier text.
 const MAX_SHOTS = 2;
 // look_at_page calls per answer: small models rarely improve after a few looks, bigger ones can use more.
-// 2.209: a photo made black and white and nothing else (seen: 171 s, 320 x 240 became 1184 x 880, and the photo was drawn anew).
-const GREY = /\b(?:black[- ]and[- ]white|b ?& ?w|gr[ae]y ?scale|monochrome)\b|svart ?-?vit|gråskala/i;
-function onlyGrey(instruction, said) {
-  const rest = t => String(t || '').replace(new RegExp(GREY.source, 'gi'), ' ').replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(w => w && !/^(?:make|turn|convert|change|get|give|send|save|this|that|the|it|its|a|an|my|photo|photos?|picture|image|into|to|in|and|me|file|as|please|can|could|you|version|of|gör|göra|om|den|det|här|bilden|bild|fotot|foto|till|i|och|ge|mig|filen|fil|en|kan|du|är)$/i.test(w));
-  return GREY.test(instruction || '') && GREY.test(said || '') && rest(said).length === 0;
+// 2.209: a change that is exact work on the photo itself, and nothing else asked for: grey, light, colour, sharpness, size, crop, turn (seen: 171 s
+// for black and white, 320 x 240 became 1184 x 880; "a bit brighter and warmer" gave other trees and another sky). One word more than these, such
+// as "a brighter sky" or "with a red umbrella", and the picture model gets it as before.
+const GREY = String.raw`black[- ]and[- ]white|b ?& ?w|gr[ae]y ?scale|monochrome|svart ?-?(?:och ?-?)?vit(?:t|a)?|gråskala`;
+const PLAIN = new RegExp(String.raw`(?<!\p{L})(?:${GREY}|bright(?:er|en|ness)?|lighter|lighten|dark(?:er|en)|contrast(?:s|en)?|exposure|warm(?:er|th)?|saturat(?:ed?|ion)|desaturate|vivid|sharp(?:er|en|ness)?|crop(?:ped)?|cut|rotate[d]?|flip(?:ped)?|mirror(?:ed)?|resize[d]?|scale|smaller|larger|bigger|compress|` +
+  String.raw`ljusare|ljusa|ljusstyrkan?|mörkare|kontrast(?:en|er)?|varmare|mättad|mättnad(?:en)?|skarpare|skärpan?|beskär(?:a)?|rotera|vrid(?:a)?|vänd(?:a)?|spegelvänd(?:a|n)?|mindre|större|förminska|förstora|komprimera)(?!\p{L})`, 'giu');
+const FILLER = new RegExp(String.raw`^(?:make|turn|convert|change|get|give|send|save|adjust|increase|decrease|reduce|raise|lower|boost|edit|this|that|these|the|it|its|a|an|my|photos?|pictures?|image|into|to|in|and|but|or|by|at|on|from|for|me|i|want|need|would|like|file|as|please|can|could|you|version|of|is|be|bit|little|slightly|somewhat|more|less|much|not|too|very|check|sure|looks?|looking|still|natural|naturally|good|nice|then|also|just|only|same|keep|size|colou?rs?|tones?|cooler|light|level|degrees?|percent|px|x|pixels?|wide|high|width|height|kb|mb|square|left|right|clockwise|counterclockwise|upside|down|horizontally|vertically|under|than|jpe?g|png|` +
+  String.raw`gör|göra|åt|ändra|öka|minska|höj|sänk|om|den|det|dem|här|mitt|min|bilden?|foto(?:t|n)?|till|i|på|av|med|och|men|eller|ge|mig|jag|vill|ha|filen?|en|ett|kan|du|är|lite|litet|något|mer|mycket|inte|för|kolla|kontrollera|att|ser|ut|naturlig|naturligt|bra|fortfarande|sedan|också|bara|samma|behåll|storlek(?:en)?|färg(?:en|er|erna)?|ljus(?:et)?|grader|procent|bred|hög|vänster|höger|kvadratisk|medurs|moturs|än|under|tack|snälla|som)$`, 'iu');
+function plainEdit(instruction, said) {
+  const has = t => { PLAIN.lastIndex = 0; return PLAIN.test(String(t || '')); };
+  return has(instruction) && has(said) && String(said).replace(PLAIN, ' ').replace(/['’]s\b/g, ' ').replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).every(w => !w || FILLER.test(w));
 }
 // 2.209: "Why is there no cone?" after a no to the cone: that is a question, not a yes (seen: the same card came up again at once).
 function asksWhyNot(rows) {
@@ -1900,7 +1906,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (!refused && args && call.name === 'create_document') { const t = ics.instead(String((store.messages(chatId).filter(m => m.role === 'user').pop() || {}).content || ''), args.path); if (t) refused = { ok: false, notWritten: true, summary: 'a calendar file was asked for', text: t }; }
       // 2.209: one asked-for change of a picture, made a second time on its own result (seen: twice the time, "I called it twice by mistake").
       if (!refused && args && call.name === 'edit_picture') {
-        if (toolNames.some(n => n === 'run_python' || n === 'use_workspace') && onlyGrey(args.instruction, asked())) refused = { ok: false, notWritten: true, summary: 'done without drawing it anew', text: 'Not run: the picture model draws the whole photo anew, in another size. For black and white, change the photo itself with run_python and Pillow (convert("L")), keep its size, and save it under a clear name.' };
+        if (toolNames.some(n => n === 'run_python' || n === 'use_workspace') && plainEdit(args.instruction, asked())) refused = { ok: false, notWritten: true, summary: 'done without drawing it anew', text: 'Not run: the picture model draws the whole photo anew, in another size. This change is made on the photo itself: with run_python and Pillow (convert("L"); ImageEnhance for light, contrast, colour and sharpness; warmer is a little more red and a little less blue; crop, rotate, resize). Keep its size unless the user asked for another, save it under a clear name, and look at it with look_at_page before you say how it came out.' };
         const twin = !refused && editedTwice(tried, args, asked());
         if (twin) refused = { ok: true, notWritten: true, summary: 'already done', text: 'Not run again: you made this same change a moment ago, and the user sees the changed picture. Finish your answer. (If they want something else changed too, ask for only that.)' };
       }
@@ -2125,4 +2131,4 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   emit({ type: 'done', stats: totals() });
 }
 
-module.exports = { onlyGrey, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, othersFile, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
+module.exports = { plainEdit, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, othersFile, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };

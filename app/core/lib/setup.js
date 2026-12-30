@@ -48,8 +48,19 @@ async function lookAtHardware() {
   }
   if (hwCache) return hwCache;
   const raw = await psJson(String.raw`
+    # 2.209: the fast cores. Windows gives each core a class; where there are slow ones beside them, the fast ones have the highest.
+    $fast = 0
+    try {
+      Add-Type -Namespace Oak -Name Cores -MemberDefinition '[DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetLogicalProcessorInformationEx(int what, byte[] into, ref int size);'
+      $size = 0; [void][Oak.Cores]::GetLogicalProcessorInformationEx(0, $null, [ref]$size); $b = New-Object byte[] $size
+      if ($size -gt 0 -and [Oak.Cores]::GetLogicalProcessorInformationEx(0, $b, [ref]$size)) {
+        $classes = @(for ($i = 0; $i -lt $size; $i += [BitConverter]::ToInt32($b, $i + 4)) { [int]$b[$i + 9] })
+        $fast = @($classes | Where-Object { $_ -eq ($classes | Measure-Object -Maximum).Maximum }).Count
+      }
+    } catch { }
     $cs = Get-CimInstance Win32_ComputerSystem
-    $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+    $chips = @(Get-CimInstance Win32_Processor); $cpu = $chips[0].Name
+    $cores = ($chips | Measure-Object NumberOfCores -Sum).Sum; $logical = ($chips | Measure-Object NumberOfLogicalProcessors -Sum).Sum
     $gpus = @()
     $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
     foreach ($k in (Get-ChildItem $key -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^\d{4}$' })) {
@@ -64,14 +75,14 @@ async function lookAtHardware() {
     }
     $present = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name })
     $drive = (Get-Item $env:USERPROFILE).PSDrive
-    [pscustomobject]@{ ram = [uint64]$cs.TotalPhysicalMemory; cpu = [string]$cpu; gpus = $gpus; present = $present; freeDisk = [uint64]$drive.Free; diskName = $drive.Name } | ConvertTo-Json -Depth 4 -Compress`);
+    [pscustomobject]@{ ram = [uint64]$cs.TotalPhysicalMemory; cpu = [string]$cpu; cores = [int]$cores; logical = [int]$logical; fast = [int]$fast; gpus = $gpus; present = $present; freeDisk = [uint64]$drive.Free; diskName = $drive.Name } | ConvertTo-Json -Depth 4 -Compress`);
   // Windows remembers the cards that were taken out (2.36): only those it sees now count, unless it names none of them.
   const all = [].concat(raw.gpus || []), seen = [].concat(raw.present || []), here = all.filter(g => seen.includes(g.name));
   const gpus = (here.length ? here : all)
     .filter(g => g.name && !/basic display|basic render|remote|virtual|parsec|hyper-v|indirect display|citrix/i.test(g.name))
     .map(g => ({ ...g, vendor: /nvidia|geforce|rtx|quadro/i.test(g.name) ? 'nvidia' : /intel|arc/i.test(g.name) ? 'intel' : /amd|radeon/i.test(g.name) ? 'amd' : 'other' }))
     .sort((a, b) => b.vram - a.vram);
-  hwCache = { ram: raw.ram, cpu: raw.cpu, gpus, gpu: gpus[0] || null, freeDisk: raw.freeDisk, diskName: raw.diskName };
+  hwCache = { ram: raw.ram, cpu: raw.cpu, cores: raw.cores || 0, logical: raw.logical || 0, fast: raw.fast || 0, gpus, gpu: gpus[0] || null, freeDisk: raw.freeDisk, diskName: raw.diskName };
   return hwCache;
 }
 

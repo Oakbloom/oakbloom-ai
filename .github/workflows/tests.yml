@@ -211,6 +211,7 @@ jobs:
           node test-setup/t218_kept_files_unit.js
           node test-setup/t219_not_yet_unit.js
           node test-setup/t220_hidden_browser_unit.js
+          node test-setup/t221_voice_threads_unit.js
           node test-setup/t217_tune_looks_unit.js
           node test-setup/t217_part_failed_unit.js
           node test-setup/t217_services_unit.js

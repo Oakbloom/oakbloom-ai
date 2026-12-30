@@ -132,14 +132,15 @@ const RISKS = [
   [/\b(set-mppreference|add-mppreference|set-netfirewall\w*|disable-netfirewall\w*|new-netfirewallrule|set-executionpolicy|icacls|takeown|set-acl|cacls|net(\.exe)?\s+(user|localgroup|accounts)|(new|set|remove|add)-local(user|group|groupmember))\b|\badvfirewall\b.*\bset\b|enablelua|unblock-file/i, 'This changes the computer\'s security.'],
   [/\b(restart-computer|stop-computer|logoff|rundll32)\b|\bshutdown(\.exe)?\s+[/-]|\b(stop-process|taskkill|kill|spps)\b/i, 'This closes programs. Save your work first.'],
   // 2.209: a card that said "Placeholder check" held a press of the volume key: what such a program does is said, whatever the model calls it.
-  [/\bSetMasterVolume\w*|\bSetMute\b|\bSetDefaultEndpoint\b|\bset-audiodevice\b|\[char\]\s*\(?17[345]\b|\bVK_VOLUME|\b0xA[DEF]\b(?=[\s\S]*keybd_event)|\bkeybd_event\b[\s\S]*\b0xA[DEF]\b/i, 'This changes the sound: the volume, mute or which output is used.'],
+  [/\bSetMasterVolume\w*|\bSetMute\b|\bSetDefaultEndpoint\b|\bset-audiodevice\b|\[char\]\s*\(?17[345]\b|\bVK_VOLUME|\b0xA[DEF]\b(?=[\s\S]*keybd_event)|\bkeybd_event\b[\s\S]*\b0xA[DEF]\b/i, 'This can change the sound: the volume, mute or which output is used.'],
   [/\bsendkeys\b|\bkeybd_event\b|\bmouse_event\b|\bSendInput\b|\bSendMessage\w*\b|\bPostMessage\w*\b/i, 'This presses keys or controls the windows you have open.'],
   [/\badd-type\b[\s\S]*(?:-typedefinition|-memberdefinition|dllimport|comimport)/i, 'This runs a small program that the model wrote. It can do more than look.'],
 ];
 // 2.209: a program of its own against Windows' sound interface (seen: wrong definitions, "Active output devices: 0" on a computer with sound, and
-// the user was told that it had nowhere to play). Once per chat it is shown the plain way first.
+// the user was told that it had nowhere to play). It is shown the plain way instead, each time (seen: a second,
+// longer one at once). One that sets something is asked about: Windows has no command for the volume, so that is how a wish for it is done.
 // By its names, by the numbers of its classes (seen: no name at all, only CoCreateInstance and the number), or by the reason the model gives.
-const ownSound = (cmd, why = '') => /\badd-type\b/i.test(cmd) && (/IMMDevice|IAudio\w+|MMDeviceEnumerator|mmdeviceapi|waveOut\w+|winmm|BCDE0395-E52F|A95664D2-9614|5CDF2C82-841E/i.test(cmd) || /\bcore ?audio\b/i.test(why));
+const ownSound = (cmd, why = '') => /\badd-type\b/i.test(cmd) && !/[.:]\s*(?:SetMasterVolume\w*|SetMute|SetDefaultEndpoint|SetChannelVolume\w*|VolumeStep\w+)\s*\(/i.test(cmd) && (/IMMDevice|IAudio\w+|MMDeviceEnumerator|mmdeviceapi|waveOut\w+|winmm|BCDE0395-E52F|A95664D2-9614|5CDF2C82-841E/i.test(cmd) || /\bcore ?audio\b/i.test(why));
 const warningsFor = cmd => RISKS.filter(([re]) => re.test(cmd)).map(r => r[1]);
 // Never right: a whole drive, Windows, the programs or a whole home folder; the roots of the registry; the system's disk formatted.
 function hopeless(cmd, home = os.homedir()) {
