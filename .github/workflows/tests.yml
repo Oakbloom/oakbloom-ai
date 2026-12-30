@@ -251,3 +251,4 @@ jobs:
           node test-setup/t81_listen_unit.js
           node test-setup/t162_pyenv_unit.js
           node test-setup/t208_edit_stop_unit.js
+          node test-setup/t225_pages_unit.js

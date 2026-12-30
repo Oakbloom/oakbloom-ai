@@ -284,6 +284,7 @@ function makeTurn() {
       if (onPc(f) || !/\.(html?|svg|png|jpe?g|gif|webp)$/i.test(f)) continue;
       turn.previews = turn.previews || new Map();
       let card = turn.previews.get(f);
+      pageChanged(f);
       if (card) card.reload(); else { card = previewCard({ file: f }, nameOf(f)); turn.previews.set(f, card); }
       root.insertBefore(card, status);
       turn.text = null; turn.textSrc = '';
@@ -412,7 +413,7 @@ function renderMd(node, src, final) {
 // (the code folds away). Pages run in a sandboxed frame served by the Core (see /preview in core.js).
 async function previewId(spec) {
   const r = await getJson('/api/preview', { method: 'POST', body: JSON.stringify(spec) });
-  return `/preview/${r.id}/${encodeURIComponent(r.name)}`;
+  return { ...r, src: `/preview/${r.id}/${encodeURIComponent(r.name)}` };
 }
 const isPage = name => /\.html?$/i.test(name);
 const officeKind = f => /\.docx$/i.test(f) ? ['word', 'W', 'Word', 'Word document'] : /\.xlsx$/i.test(f) ? ['excel', 'X', 'Excel', 'Excel workbook'] : /\.pptx$/i.test(f) ? ['powerpoint', 'P', 'PowerPoint', 'PowerPoint presentation'] : /\.pdf$/i.test(f) ? ['pdf', 'PDF', 'the PDF reader', 'PDF document'] : null;
@@ -536,7 +537,7 @@ function ownPlayer(a) {
   show(); box.append(play, at, time, a); return box;
 }
 function previewCard(spec, title, opts = {}) {
-  const card = el('div', 'preview');
+  const card = el('div', 'preview'); card._file = spec.file; card._html = spec.html;
   const bar = el('div', 'pv-bar');
   const name = el('span', 'pv-name', title);
   const btns = el('span', 'pv-btns');
@@ -549,16 +550,17 @@ function previewCard(spec, title, opts = {}) {
   let loads = 0;   // 2.180.1: a file changed twice in a row was shown twice in its card
   const load = async () => {
     const mine = ++loads; let failed = '';
-    try { src = await previewId(spec); } catch (e) { failed = e.message; }
+    let got = null;
+    try { await Pages.settled(); got = await previewId(spec); src = got.src; } catch (e) { failed = e.message; }
     if (mine !== loads) return;
-    body.textContent = '';
+    body.textContent = ''; if (vers) vers.hidden = !(got && got.versions > 1);
     if (failed) { body.append(el('div', 'pv-err', `Can't show it: ${failed}`)); return; }
     if (page) {
       const f = el('iframe');
-      f.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
+      f.setAttribute('sandbox', 'allow-scripts allow-forms allow-pointer-lock');
       f.setAttribute('referrerpolicy', 'no-referrer');
       f.title = title; f.loading = 'lazy'; f.src = src;
-      body.append(f);
+      body.append(f); Pages.add(f, got, card);        // 2.210: what it saves is kept (library.js)
     } else {
       const img = el('img'); img.alt = title; img.src = src + `?t=${Date.now()}`;
       img.addEventListener('load', keepScrolled);
@@ -567,13 +569,14 @@ function previewCard(spec, title, opts = {}) {
     }
   };
   if (page) btn('Reload', 'Start the page again', () => load());
+  const vers = spec.file && /\.(html?|svg)$/i.test(spec.file) ? btn('Versions', 'See its earlier versions, and go back to one', () => openPanel(spec, title)) : null; if (vers) vers.hidden = true;
   btn('Bigger', 'Show it in a panel next to the chat', () => openPanel(spec, title));
   if (spec.file) btn(page ? 'Open in browser' : 'Open', `Open ${nameOf(spec.file)}`, async b => {
     const r = await getJson(`/api/workspace/open?file=${encodeURIComponent(spec.file)}`, { method: 'POST' }).catch(err => ({ opened: false, error: err.message }));
     flashButton(b, r.opened ? 'Opened' : 'Could not open');
     if (!r.opened && r.error) flashHint(r.error);
   });
-  if (spec.file) btn('Show in folder', `Show ${nameOf(spec.file)} in ${whereOf(spec.file)}`, b => openWorkspace(b, null, spec.file));
+  if (spec.file) btn('Show in folder', `Show ${nameOf(spec.file)} in ${whereOf(spec.file)}`, b => openWorkspace(b, null, spec.file)).classList.add('pv-more');
   // 2.203: a page or drawing that is only in the answer can be kept as a file too.
   if (!spec.file && opts.save) btn('Save', 'Save it as a file in your Downloads folder', b => {
     const text = spec.html || spec.svg, called = /<title[^>]*>([^<]{1,200})<\/title>/i.exec(text);
@@ -597,14 +600,14 @@ function showBlockPreviews(node) {
     fold.addEventListener('click', () => { const open = code.classList.toggle('unfolded'); fold.textContent = open ? 'Hide code' : 'Show code'; });
     code.classList.add('folded');
     code.querySelector('.code-bar').insertBefore(fold, code.querySelector('.code-bar .copy'));
-    code.before(previewCard(svg ? { svg: text } : { html: text }, svg ? 'Drawing' : 'Page', { save: true }));
+    code.before(previewCard(svg ? { svg: text } : { html: text, chat: state.current ? state.current.id : undefined }, svg ? 'Drawing' : 'Page', { save: true }));
   }
 }
 
 // The side panel: a bigger view of a page or picture, next to the chat.
 // 2.180.1: something else takes the panel's place: a live page there is no longer sent, and a 3D part lets go of the graphics card.
 function leavePanel() { Part3D.closed(); if (liveAbort) { liveAbort.abort(); liveAbort = null; } }
-function openPanel(spec, title) {
+function openPanel(spec, title, look = null) {
   leavePanel();
   const pane = $('panel');
   $('panel-title').textContent = title;
@@ -614,7 +617,8 @@ function openPanel(spec, title) {
   card.querySelector('.pv-bar').remove();
   body.append(card);
   $('panel-reload').onclick = () => card.reload();
-  $('panel-reload').hidden = false; $('panel-back').hidden = true; pane.dataset.mode = 'view';
+  $('panel-reload').hidden = false; $('panel-back').hidden = true; pane.dataset.mode = 'view'; pane.dataset.file = spec.file || '';
+  if (spec.file && /\.(html?|svg)$/i.test(spec.file)) versionBar({ file: spec.file }, title, look);
   pane.hidden = false;
   document.body.classList.add('with-panel');
 }
@@ -1828,7 +1832,7 @@ function rename(row, c) {
 
 let opening = 0;   // the newest chat asked for: a slower, older answer from the Core must not replace it
 // 2.127: a chat picked in the list opened behind Setup, as if nothing happened.
-const leaveSetup = () => { if (!$('setup').hidden) closeSetup(); };
+const leaveSetup = () => { if (!$('setup').hidden) closeSetup(); Library.close(); };
 function newChat(project = null) {
   opening++; stopPolling(); detachStream(); dropMedia(); clearHint();
   state.current = null;
@@ -2194,7 +2198,7 @@ function drawAttachments() {
 
 function flashHint(text, ms = 4000) {
   // 2.127: Setup lies over the line under the message box, so what happened there was never seen.
-  if (!$('setup').hidden) { const n = $('setup-note'); n.textContent = n.title = text; clearTimeout(flashHint.s); flashHint.s = setTimeout(() => { n.textContent = n.title = ''; }, Math.max(ms, 5000)); return; }
+  if (!$('setup').hidden || Library.isOpen()) { const n = $(Library.isOpen() ? 'lib-note' : 'setup-note'); n.textContent = n.title = text; clearTimeout(flashHint.s); flashHint.s = setTimeout(() => { n.textContent = n.title = ''; }, Math.max(ms, 5000)); return; }
   const h = $('hint');
   h.textContent = text; h.classList.add('warn');
   clearTimeout(flashHint.t); flashHint.t = setTimeout(clearHint, ms);

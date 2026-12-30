@@ -102,6 +102,8 @@ const ABOUT_COMPUTER = LINUX || process.platform === 'win32' ? 'To install progr
 const ABOUT_SETUP = 'Setup → General: theme, keep running when the window is closed, keyboard shortcuts (Ctrl+/). Setup → Model: also the engine, this computer\'s parts, and where the models are saved. ' +
   'Setup → Files & folders → Change folder moves the folder where files are saved, with its files. Setup → Tools & programs: connectors (MCP: other programs and services you can then use) are added, switched on and off and removed there, and tools like CadQuery; the user can also ask for one in a chat. It also lets other programs use Oakbloom\'s model. ' +
   'Setup → About & updates: the version, and updates from GitHub or from a file. ';
+// 2.210: read only when the user asks how the app works.
+const ABOUT_LIBRARY = 'Library in the left side list shows everything made in the chats. A page keeps what it saves with localStorage, also when Oakbloom is closed (opened in another browser it has its own); its earlier versions are under Versions on its card. ';
 const ABOUT_MODELS = 'Qwen 4 (the standard one), Gemma 4 (faster, simpler; the standard one on graphics cards under 8 GB) and Muse Glimmer 1.5 (strong at code and jobs with many steps, needs a graphics card with 24 GB), each also in an uncensored version. ';
 const ABOUT =
     'About Oakbloom AI: ' +
@@ -113,7 +115,7 @@ const ABOUT =
       'The waveform button next to the microphone starts talk mode: the user talks, Oakbloom writes it down, you answer, and your answer is read aloud. You cannot change how you sound yourself; point the user to Setup → Voice. ' +
       'Word, Excel, PowerPoint and PDF files you make with create_document appear in the chat with an Open button and are saved in the workspace folder (' + (LINUX ? 'Documents/Oakbloom/Workspace' : 'Documents\\Oakbloom\\Workspace') + '; in a project\'s chats the project\'s own folder, Projects in the Oakbloom folder). ' +
       'Jobs that need a terminal (git, npm, pip) need the Full workspace: Setup → Files & folders → Full workspace, a sealed Linux ' + (LINUX ? 'container' : 'computer inside Windows') + '. ' +
-      ABOUT_SETUP + ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH +
+      ABOUT_SETUP + ABOUT_LIBRARY + ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH +
       'You can also search the user\'s earlier chats when they refer to one (this can be switched off in Setup → Memory). ' +
       'The user can let you read their own folders (Setup → Files & folders → Your folders); you can never change files there. ' +
       'Memory (facts you remember about the user) can be seen and edited in "Setup" → Memory; there the user can also write their own instructions for how you answer in every chat. Everything runs on this computer; only web searches go to the internet.';
@@ -137,7 +139,7 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
   const date = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const byTool = tools.some(t => t.function.name === 'oakbloom_help');
   // 2.49: with the tool, its own description says when to call it, and its result says to answer only from it.
-  const HELP_LINE = byTool ? null : '(Use this when the user asks how the app works; do not search the web for it.) ' + ABOUT.replace(ABOUT_SETUP + ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH, '');
+  const HELP_LINE = byTool ? null : '(Use this when the user asks how the app works; do not search the web for it.) ' + ABOUT.replace(ABOUT_SETUP + ABOUT_LIBRARY + ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH, '');
   const hasLook = tools.some(t => t.function.name === 'look_at_page');
   const lines = [
     `You are ${who.name}${who.maker ? `, an open AI model by ${who.maker}` : ''}${who.uncensored ? ' (an uncensored version, changed by someone else)' : ''}, a helpful assistant running on the user's own computer${computerRules || !SYSTEM ? '' : ` (${SYSTEM})`} in the app Oakbloom AI. Oakbloom is the app, not your name: if asked who you are, say ${who.name}${who.maker ? ` by ${who.maker}` : ''}, running in Oakbloom AI.`,
@@ -696,7 +698,8 @@ function toModelMessages(rows, dataUrl, { toolImages = true, budget = CONTEXT_CH
     if (r.role === 'user') {
       const imgs = d.images || [];
       const there = imgs.filter(i => i.at).map(i => i.at), saved = there.length ? `\n\n[Saved as ${there.join(', ')}]` : '';     // 2.204: for the steps that work with them (lib/attached.js)
-      const text = withFiles(r.content, d.files) + offertext.noCad(rows, rows.indexOf(r)) + (String(r.content || '').trim() ? saved : '');
+      const text = withFiles(r.content, d.files) + offertext.noCad(rows, rows.indexOf(r)) + (String(r.content || '').trim() ? saved : '') +
+        (d.pagesBack && d.pagesBack.length ? `\n\n[The user put ${d.pagesBack.map(f => f.replace(/^\.\.\/Projects\/[^/]+\//, '')).join(', ')} back to an earlier version. Read it before changing it.]` : '');
       // 2.47: every message keeps the time it was sent (and the language rule) for good. Until 2.46 only the newest message
       // carried it, so each new message changed the one before it and the engine read that whole exchange again.
       const tag = (d.talk ? (r === firstSaid ? SPOKEN : SPOKEN_AGAIN) : '') + (stamp && r.at && !(d.hidden) ? sentTag(r.at, String(r.content || '')) : '');
