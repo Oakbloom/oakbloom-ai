@@ -16,7 +16,7 @@ const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML
     if (/through/.test(look)) await pg.evaluate(() => document.documentElement.classList.add('oak-window', 'oak-mica'));
     let layers = []; const c = await pg.context().newCDPSession(pg); c.on('LayerTree.layerTreeDidChange', e => { if (e.layers) layers = e.layers; }); await c.send('DOM.enable'); await c.send('LayerTree.enable');
     const own = async (name, sel) => {
-      const high = await pg.evaluate(s => { const e = document.querySelector(s); e.scrollTop = 40; return e.scrollHeight > e.clientHeight + 40 ? e.scrollHeight : 0; }, sel); assert(high, `${name} has nothing to scroll`);
+      const high = await pg.evaluate(s => { const e = [...document.querySelectorAll(s)].find(x => x.clientHeight); if (!e) return 0; e.scrollTop = 40; return e.scrollHeight > e.clientHeight + 40 ? e.scrollHeight : 0; }, sel); assert(high, `${name} has nothing to scroll`);
       let ok = false; for (let i = 0; i < 20 && !ok; i++) { await wait(100); ok = layers.some(l => l.drawsContent && Math.abs(l.height - high) < 40); }
       if (!ok) bad.push(`${look}: ${name}`);
     };
