@@ -3,7 +3,7 @@
 // Output: { base: [{ command, params }], edges: [{ command, params, line }] } in the shapes checked for SolidCraft 0.65.
 'use strict';
 const fs = require('fs');
-const S = require('../app/core/lib/sketches.js');
+const S = require('../addons/scan-to-cad/lib/sketches.js');
 const file = process.argv[2]; if (!file) { console.error('usage: node replay_cmds.js <scan.stl> [out.json]'); process.exit(2); }
 const r = S.find(file, { edges: true }), d = r.data, base = [], r2 = v => Math.round(v * 100) / 100;
 let n = 0, first = true;

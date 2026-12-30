@@ -18,9 +18,10 @@ assert(wantsVideo({ said: 'ja tack', offered: 'Jag kan också göra en kort vide
 assert(!wantsVideo({ said: 'ok', offered: 'The film won three prizes.' }) && wantsVideo({ said: 'again', used: true }));
 
 // 3. the scan steps
-assert(/Keep hole sizes as measured/.test(tb.SCAN_STEPS) && !/common sizes|SolidCraft|5\.33/.test(tb.SCAN_STEPS));
-for (const w of ['view_part', 'find_features', 'part_sketches', 'compare_to_scan', 'STEP and STL']) assert(tb.SCAN_STEPS.includes(w), w);
-assert.strictEqual(tb.SCAN_STEPS.split('\n')[0], 'Turning a scan into a CAD part, in small steps:', 'the first line is how old settings are recognised');
+const STEPS = L('addons.js').get('scan-to-cad').steps;
+assert(/Keep hole sizes as measured/.test(STEPS) && !/common sizes|SolidCraft|5\.33/.test(STEPS));
+for (const w of ['view_part', 'find_features', 'part_sketches', 'compare_to_scan', 'STEP and STL']) assert(STEPS.includes(w), w);
+assert.strictEqual(STEPS.split('\n')[0], 'Turning a scan into a CAD part, in small steps:', 'the first line is how old settings are recognised');
 
 // 4. CadQuery's own tool list (read from oak_cq.py, without CadQuery) is sent whole
 const src = fs.readFileSync(path.join(__dirname, '../app/core/cad/oak_cq.py'), 'utf8'), py = src.slice(src.indexOf('COMMANDS = {'), src.indexOf('S = Session()')) + '\nimport json\nprint(json.dumps([TOOLS, list(COMMANDS)]))';
@@ -37,7 +38,7 @@ assert(!agent.sameDef(wordy[0], mcp.fitDefs(wordy).defs[0]));
 const args = tb.CATALOG.find(t => t.id === 'cadquery').connector('/tools/cadquery', { partsDir: '/home/me/Oakbloom Parts' }).args;
 assert.strictEqual(mcp.callMs({ args }), 1200000); assert.strictEqual(mcp.callMs({ args: args.join(' ') }), 1200000);
 for (const c of [{ args: ['-y', 'scanruler-mcp@latest'] }, { args: [] }, {}, null]) assert.strictEqual(mcp.callMs(c), 300000);
-assert(!/Round the numbers|round them/.test(fs.readFileSync(path.join(__dirname, '../app/core/lib/features.js'), 'utf8')), 'find_features does not ask for rounded holes either');
+assert(!/Round the numbers|round them/.test(fs.readFileSync(path.join(__dirname, '../addons/scan-to-cad/lib/features.js'), 'utf8')), 'find_features does not ask for rounded holes either');
 
 // a ring as a CAD program writes it (long, thin triangles) is not a rough scan; the same ring with noise on it still is
 const ring = (seg, rows, shake) => { const T = [], at = (r, i, z) => { const a = 2 * Math.PI * (i % seg) / seg; return shake([r * Math.cos(a), r * Math.sin(a), z]); }, quad = (a, b, c, d) => T.push(...a, ...b, ...c, ...a, ...c, ...d);

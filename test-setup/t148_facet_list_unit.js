@@ -9,7 +9,7 @@ const assert = require('assert'), path = require('path'), fs = require('fs'), os
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const PY = process.env.CQ_PY;
 if (!PY) { console.log('t148_facet_list_unit: 0 passed (skipped: set CQ_PY to a python with CadQuery)'); process.exit(0); }
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't148-')), CAD = path.join(__dirname, '..', 'app', 'core', 'cad');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't148-')), CAD = path.join(__dirname, '..', 'addons', 'scan-to-cad', 'cad');
 if (process.env.KEEP) console.log(dir);
 fs.writeFileSync(path.join(dir, 'fake.py'), `
 import sys, os, json; sys.path.insert(0, ${JSON.stringify(CAD)})

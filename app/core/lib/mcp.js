@@ -98,6 +98,7 @@ function childEnv(extra, own) {
   if (own) {
     for (const k of ['OAK_CAD_MEM_GB', 'OAK_CAD_STILL_S']) if (process.env[k]) env[k] = process.env[k];
     if (/\bcadmem\b/.test(process.env.OAK_OFF || '')) env.OAK_OFF = 'cadmem';
+    const scan = require('./addons').dirOf('scan-to-cad'); if (scan) env.OAK_SCAN_DIR = path.join(scan, 'cad');   // 2.214: the add-on's part of it (oak_cq.py, scan_dir)
   }
   // 2.41: Python tools print UTF-8 (a Windows console code page can't print every character and stops them).
   if (!env.PYTHONIOENCODING) env.PYTHONIOENCODING = 'utf-8';

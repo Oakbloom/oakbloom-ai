@@ -1,0 +1,53 @@
+# Publishes a new version of the add-on Scan to CAD on its own, apart from Oakbloom's releases.
+# When "version" in addons/scan-to-cad/addon.json is new on main, this builds oakbloom-scan-to-cad-<version>-api<api>.zip and puts it
+# on the one release with the tag scan-to-cad, beside the earlier versions. One release for all of them, because every Oakbloom looks
+# for its own update among the ten newest releases of this repository: a release per add-on version would push those off that page.
+# Oakbloom (lib/toolbox.js) reads that release, takes the newest file with the api number it knows, and checks it against GitHub's SHA-256.
+name: Scan to CAD
+
+on:
+  push:
+    branches: [main]
+    paths: ['addons/scan-to-cad/**', '.github/workflows/addon.yml']
+  workflow_dispatch:
+  workflow_call:      # release.yml: the add-on is there before the Oakbloom that asks for it
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan-to-cad
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Publish the version, if it is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir=addons/scan-to-cad
+          ver=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' $dir/addon.json)
+          api=$(jq -er '.api | select(type == "number")' $dir/addon.json)
+          zip="oakbloom-scan-to-cad-$ver-api$api.zip"
+          if ! gh release view scan-to-cad >/dev/null 2>&1; then
+            gh release create scan-to-cad --target "$GITHUB_SHA" --prerelease --latest=false --title "Scan to CAD (add-on)" \
+              --notes "The add-on Scan to CAD for Oakbloom AI, every version. Oakbloom downloads it itself: attach a 3D scan, or open Setup → Tools & programs."
+          fi
+          if gh release view scan-to-cad --json assets --jq '.assets[].name' | grep -qF "oakbloom-scan-to-cad-$ver-"; then
+            echo "$ver is already published, nothing to do."
+            changed=$(git rev-list -1 HEAD -- $dir); bumped=$(git log -1 --format=%H -G'"version"' -- $dir/addon.json)
+            [ "$changed" = "$bumped" ] || echo "::warning::$dir has changed since version $ver was set. Raise \"version\" in addon.json to publish the change."
+            exit 0
+          fi
+          git archive --format=zip -o "$zip" "HEAD:$dir"
+          for f in addon.json index.js host.js lib/build.js cad/oak_scan.py cad/oak_levels.py; do
+            unzip -l "$zip" | grep -q " $f\$" || { echo "::error::$f missing from the zip"; exit 1; }
+          done
+          sha256sum "$zip"
+          gh release upload scan-to-cad "$zip"

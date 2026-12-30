@@ -6,7 +6,7 @@
 // - part_sketches' text keeps hole sizes as measured (no "round to common drills")
 'use strict';
 const path = require('path'), fs = require('fs'), os = require('os'), assert = require('assert');
-const BP = require('../app/core/lib/bestpart.js');
+const BP = require('../addons/scan-to-cad/lib/bestpart.js');
 const p3 = require('../app/core/lib/parts3d.js');
 const { stl } = require('./meshmaker.js');
 
@@ -67,7 +67,7 @@ const { stl } = require('./meshmaker.js');
   assert.deepStrictEqual(Object.keys(none), ['scanVolume'], 'a program without inspect.measure: only the scan is read');
 
   // ---- 3. curved edges (lib/curves.js) and how they are drawn ----
-  const CV = require('../app/core/lib/curves.js');
+  const CV = require('../addons/scan-to-cad/lib/curves.js');
   // a 40 x 20 outline whose top side bulges up by 3 mm (an arc), drawn as a plain rectangle
   const loop = [];
   for (let x = 0; x <= 40; x += 0.25) loop.push([x, 0]);
@@ -102,7 +102,7 @@ const { stl } = require('./meshmaker.js');
   assert.deepStrictEqual(BP.commands(M).filter(c => c.command === 'sketch.circle.center').map(c => c.params.center)[0], [30, 40.05], 'without names: as measured');
 
   // ---- 5. hole sizes as measured ----
-  const src = fs.readFileSync(path.join(__dirname, '../app/core/lib/sketches.js'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '../addons/scan-to-cad/lib/sketches.js'), 'utf8');
   assert.ok(!/common drills/.test(src) && /Keep hole sizes as written\./.test(src));
   console.log('t69 guide unit: all passed');
 })().catch(e => { console.error(e); process.exit(1); });

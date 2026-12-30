@@ -2,7 +2,7 @@
 // node t50_sketches_unit.js
 'use strict';
 const path = require('path'), fs = require('fs'), os = require('os'), assert = require('assert');
-const S = require('../app/core/lib/sketches.js');
+const S = require('../addons/scan-to-cad/lib/sketches.js');
 const { circ, rect, inside, extrude, move, stl } = require('./meshmaker.js');
 const D = fs.mkdtempSync(path.join(os.tmpdir(), 'oak50-'));
 const run = (name, tris, opts) => { const f = path.join(D, name + '.stl'); stl(f, tris); const r = S.find(f, opts); if (process.env.SHOW) console.log(`--- ${name}: ${r.summary}\n${r.text}\n`); return r; };

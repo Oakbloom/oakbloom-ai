@@ -7,7 +7,7 @@
 // walls and guessed outlines. The outline itself, in the sketch's own coordinates, leaves nothing to work out.
 'use strict';
 const path = require('node:path');
-const p3 = require('./parts3d');
+const p3 = require('../host').lib('parts3d');
 
 const PLANES = [
   // slicing direction, the sketch plane, how sketch (x, y) come from part (x, y, z), and where an extrusion goes

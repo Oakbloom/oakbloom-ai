@@ -4,7 +4,7 @@
 // themselves, on a made-up block (a "scan" meshed from CadQuery, turned in space).
 'use strict';
 const assert = require('assert'), path = require('path'), fs = require('fs'), os = require('os'), { execFileSync } = require('child_process');
-const BP = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'bestpart.js'));
+const BP = require(path.join(__dirname, '..', 'addons', 'scan-to-cad', 'lib', 'bestpart.js'));
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const sc = (w05, b05 = w05) => ({ w01: 50, w03: 80, b03: 80, w05, b05 });
 // round holes found in the unseen rest count as seen: a block with cross holes is worth a skin when the slices fit badly
@@ -15,8 +15,8 @@ ok(BP.wantsSkin({ share: [0.5, 0.6, 0.9], axis: 2, first: 'slices' }, sc(70)) ==
 
 const PY = process.env.CQ_PY;
 if (!PY) { console.log(`t86_skin_unit: ${n} passed (CadQuery part skipped: set CQ_PY to a python with CadQuery)`); process.exit(0); }
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't86-')), CAD = path.join(__dirname, '..', 'app', 'core', 'cad');
-const py = code => execFileSync(PY, ['-c', `import sys, json; sys.path.insert(0, ${JSON.stringify(CAD)})\n${code}`], { cwd: dir, maxBuffer: 1 << 26 }).toString().trim();
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't86-')), CAD = path.join(__dirname, '..', 'app', 'core', 'cad'), SCAN = path.join(__dirname, '..', 'addons', 'scan-to-cad', 'cad');
+const py = code => execFileSync(PY, ['-c', `import sys, json; sys.path[:0] = ${JSON.stringify([CAD, SCAN])}\n${code}`], { cwd: dir, maxBuffer: 1 << 26 }).toString().trim();
 
 // a 60 x 40 x 30 block: a blind hole from the side (d 10, 26 deep), one drilled at 35 degrees from the top (d 6), a cross
 // hole right through (d 5) and a hole from the top (d 8, seen by the maps as it is)

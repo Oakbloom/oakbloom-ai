@@ -9,10 +9,10 @@ const assert = require('assert'), path = require('path'), os = require('os'), fs
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const PY = process.env.CQ_PY;
 if (!PY) { console.log('t207_added_steps_unit: 0 passed (skipped: set CQ_PY to a python with CadQuery)'); process.exit(0); }
-const CAD = path.join(__dirname, '..', 'app', 'core', 'cad');
+const CAD = path.join(__dirname, '..', 'app', 'core', 'cad'), SCAN = path.join(__dirname, '..', 'addons', 'scan-to-cad', 'cad');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't207-'));
 const r = JSON.parse(execFileSync(PY, ['-c', `
-import sys, json, os, subprocess, math; sys.path.insert(0, ${JSON.stringify(CAD)})
+import sys, json, os, subprocess, math; sys.path[:0] = ${JSON.stringify([CAD, SCAN])}
 import cadquery as cq, oak_levels as L, oak_features as F
 os.chdir(${JSON.stringify(dir)})
 # an angle bracket: a plate 70 x 44 x 6 with two holes, and an upright wall 70 x 5 x 30 along its back

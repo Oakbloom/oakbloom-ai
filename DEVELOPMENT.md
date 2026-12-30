@@ -26,12 +26,25 @@
     `pictures.js` and `longclip.js` (pictures and video), `listen.js` and `speech.js`, `music.js` (songs; its program is built by `.github/workflows/music-program.yml`), `browser.js` (browser pane), `computer.js` and `readonly.js` ("This computer": commands on the real computer, asked first; which commands only look), `programs.js` (a program the user names that is not installed: looked up in dnf, Flathub or winget, and offered), `computerwin.js` and `readonlywin.js` (the same for Windows: PowerShell, administrator rights, the registry), `searchfiles.js` (searching a folder there), `office.js`, `pdf.js`, `pptx.js` and `markdown.js` (making Word, Excel, PDF and PowerPoint files), `parts3d.js` and `partview.js` (meshes; the 3D viewer), `pages.js` (what a page made in a chat saves, and its earlier versions) and `library.js` (the list of everything made).
   - `core/terminal.js`: the `oakbloom` command (`start.sh` and `start.ps1` write it); it runs the commands itself in the terminal, so `sudo` asks there.
     A `terminal-only` file in Oakbloom's folder (2.175, `install.sh --terminal`) means: no window, no app-grid entry, no workspaces.
-  - `core/cad/`: scan to CAD in Python (CadQuery), run by the Core. `core/ui/`: the window (plain JavaScript and CSS;
+  - `core/cad/`: the CAD program Oakbloom builds parts with, in Python (CadQuery), run by the Core. What turns a 3D scan into a part is the add-on below. `core/ui/`: the window (plain JavaScript and CSS;
     `windows.css` and `gnome.css` give each system its own look: corners, edges, shadows and buttons have names at the top of
     `style.css`, and each look gives them its values. New parts use the names; `t227_looks_unit.js` fails otherwise). `core/vendor/pdfjs`: Mozilla pdf.js.
+- `addons/scan-to-cad/`: the add-on Scan to CAD, with versions of its own (`cad/` in Python, `lib/` for the Core). See "The add-on Scan to CAD".
 - `install/`: the one-line installs. `installer/`: the Windows setup program (Inno Setup).
 - `logo/`: `final.py` makes icon.png and oakbloom.ico.
-- `.github/workflows/`: `tests.yml` on every pull request, `release.yml` and `windows-installer.yml` when a new `VERSION` is merged.
+- `.github/workflows/`: `tests.yml` on every pull request, `release.yml` and `windows-installer.yml` when a new `VERSION` is merged, `addon.yml` when a new version of the add-on is.
+
+## The add-on Scan to CAD
+
+- Oakbloom (`core/lib/addons.js`) opens `addons/scan-to-cad/index.js`; the add-on asks Oakbloom's own files through `host.js`. Nothing else of the one
+  reaches into the other. `lib/build.js` is the build in a chat, `cad/oak_scan.py` the commands `scan.*` of the CAD program.
+- **A change inside the add-on** needs only a higher `version` in `addon.json`: when it is merged, `addon.yml` puts
+  `oakbloom-scan-to-cad-<version>-api<api>.zip` on the one release with the tag `scan-to-cad`, and Setup → Tools & programs offers the update. Oakbloom itself needs no release.
+- **A change of what the two use of each other** (a function's name or arguments, a file the add-on reads from the app) raises `API` in `addons.js`, and `api` and
+  `version` in `addon.json`, in one pull request that also raises Oakbloom's `VERSION`. An Oakbloom takes only files with its own number, so earlier ones keep the add-on they have.
+- It is downloaded when the user says yes (beside the first scan, on a card in the chat, or in Setup), checked against GitHub's SHA-256, and lies in `tools/scan-to-cad/<version>`,
+  which both uninstallers remove. Who had scan to CAD when it was part of Oakbloom (before 2.214) gets it by itself.
+- In a checkout the folder is used as it is; `OAK_ADDONS=downloaded` leaves it out, as on a user's computer. `t229_scan_addon_unit.js` and `t229_scan_addon_ui.js` try the whole way with a made-up release.
 
 ## How it is tested (folder `test-setup`)
 

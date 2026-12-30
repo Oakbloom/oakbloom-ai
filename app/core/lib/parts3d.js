@@ -2,7 +2,7 @@
 // - view_part: draws an STL or OBJ from four sides into one PNG (shown in the chat, and given to models that see
 //   pictures), or shows a PNG/JPG picture file. Models misread numbers about shapes (a gear with 13 teeth became a
 //   "5-lobed star" from a 52-point outline), so they get to look.
-// - find_features (2.45, lib/features.js): the faces, holes, hole circles and teeth, measured in one step.
+// - find_features and part_sketches come from the add-on Scan to CAD when it is here (2.214, lib/addons.js); find_features (2.45): the faces, holes, hole circles and teeth, measured in one step.
 // - compare_to_scan: how far the scan is from the CAD model (both as meshes), with a picture of the scan coloured by
 //   the difference and a list of the places that are off. This is the check after building.
 'use strict';
@@ -835,30 +835,32 @@ const DEFS = [
     parameters: { type: 'object', properties: { path: { type: 'string', description: 'The STL, OBJ or PNG file.' } }, required: ['path'] } } },
   { type: 'function', function: { name: 'compare_to_scan', description: 'Check a built part against the scan: how far the scan is from the model, in millimetres, the places that are off (with coordinates), and (for the user) a picture of the scan coloured by the difference. Both files must be meshes (STL or OBJ): export the CAD model as STL into the Parts folder first. Use it after building and before saying the part is done.',
     parameters: { type: 'object', properties: { model: { type: 'string', description: 'The built part as STL (or OBJ).' }, scan: { type: 'string', description: 'The scan (STL or OBJ).' } }, required: ['model', 'scan'] } } },
-  { type: 'function', function: { name: 'find_features', description: 'Measure a scan (or any STL/OBJ part) in one step: Oakbloom finds its flat faces (direction, position, size), round holes and bosses (diameter, axis, length, keyways), hole circles (count and pitch circle) and teeth (count, tip and root diameter), in the part\'s own axes. Use it right after view_part, before measuring anything else.',
-    parameters: { type: 'object', properties: { path: { type: 'string', description: 'The STL or OBJ file.' } }, required: ['path'] } } },
-  // 2.50 (lib/sketches.js): the outlines themselves, as sketch points.
-  { type: 'function', function: { name: 'part_sketches', description: 'Get a scan\'s outlines as ready sketches: each solid piece of the part with its outline as sketch points, and the holes with their depth (a gear comes as one tooth gap to cut and repeat). Use it after find_features and draw these points instead of working out an outline yourself.',
-    parameters: { type: 'object', properties: { path: { type: 'string', description: 'The STL or OBJ file.' }, along: { type: 'string', enum: ['x', 'y', 'z'], description: 'Slicing direction; normally left out' } }, required: ['path'] } } },
 ];
 const NAMES = new Set(DEFS.map(d => d.function.name));
+// 2.214: measuring a scan (find_features) and its outlines (part_sketches) are tools of the add-on Scan to CAD.
+const scanTools = () => { const a = require('./addons').get('scan-to-cad'); return a && a.DEFS ? a : null; };
 
 // resolve(p): a full path to a readable file (Parts folder or workspace), or throws.
 function tools(resolve) {
   return {
-    DEFS,
-    has: name => NAMES.has(name),
+    get DEFS() { const a = scanTools(); return a ? [...DEFS, ...a.DEFS] : DEFS; },
+    has: name => { const a = scanTools(); return NAMES.has(name) || !!(a && a.has(name)); },
     label(name, args) {
       if (name === 'view_part') return `Looking at: ${path.basename(String(args.path || ''))}`;
-      if (name === 'find_features') return `Finding faces and holes: ${path.basename(String(args.path || ''))}`;
-      if (name === 'part_sketches') return `Tracing outlines: ${path.basename(String(args.path || ''))}`;
+      if (!NAMES.has(name)) { const a = scanTools(); return a ? a.label(name, args) : name; }
       return `Comparing ${path.basename(String(args.model || ''))} with ${path.basename(String(args.scan || ''))}`;
     },
     async execute(name, args, chatId = '') {
       try {
         if (name === 'view_part') return view(resolve(args.path));
-        if (name === 'find_features') { const r = require('./features').find(resolve(args.path)); delete r.data; return r; }
-        if (name === 'part_sketches') { const f = resolve(args.path), r = require('./sketches').find(f, { along: args.along, measure: !String(process.env.OAK_OFF || '').split(',').includes('edges') }); if (r.data && typeof r.data.share === 'number') sketched.set(f, r.data.share); if (r.data) sketchData.set(f, r.data); delete r.data; r.scan = f; return r; }
+        if (!NAMES.has(name)) {
+          const a = scanTools(); if (!a) throw new Error('the add-on Scan to CAD is not here (any more)');
+          const f = resolve(args.path), { data, ...r } = a.execute(name, f, args);
+          if (name !== 'part_sketches') return r;
+          if (data && typeof data.share === 'number') sketched.set(f, data.share);
+          if (data) sketchData.set(f, data);
+          return { ...r, scan: f };
+        }
         // 2.58: the score stays on the result for Oakbloom itself (agent.js keeps the best part so far); it is not sent to the model.
         { const scan = resolve(args.scan), model = resolve(args.model); if (path.resolve(scan) === path.resolve(model)) throw new Error('model and scan are the same file, so there is nothing to compare: give the STL of the built part as model'); const r = compare(model, scan, { sketched: sketched.get(scan), before: compared.get(chatId + '|' + scan) }); if (r.score) { compared.set(chatId + '|' + scan, r.score); r.score = { ...r.score, scan, model }; } return r; }
       } catch (e) {

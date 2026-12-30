@@ -12,7 +12,7 @@ const assert = require('assert'), path = require('path'), fs = require('fs'), os
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const PY = process.env.CQ_PY;
 if (!PY) { console.log('t125_features_unit: 0 passed (skipped: set CQ_PY to a python with CadQuery)'); process.exit(0); }
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't125-')), CAD = path.join(__dirname, '..', 'app', 'core', 'cad');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't125-')), CAD = path.join(__dirname, '..', 'addons', 'scan-to-cad', 'cad');
 const r = JSON.parse(execFileSync(PY, ['-c', `import sys, json, os; sys.path.insert(0, ${JSON.stringify(CAD)})
 import numpy as np, cadquery as cq, oak_levels as L, oak_features as F
 plate = cq.Workplane('XY').box(90, 60, 12, centered=False).edges('|Z').fillet(6).val()

@@ -11,7 +11,7 @@
 // the way round but is not a circle is an outline, and its radius around the axis rises and falls once per tooth.
 'use strict';
 const path = require('node:path');
-const p3 = require('./parts3d');
+const p3 = require('../host').lib('parts3d');
 
 const fmt = n => (Math.abs(n) >= 10 ? n.toFixed(1) : n.toFixed(2));
 const r2 = n => (Math.abs(n) < 0.005 ? 0 : n);

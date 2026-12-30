@@ -5,7 +5,7 @@
 // stepped block (a "scan" meshed from CadQuery, turned in space) and on a dome, which it must turn down.
 'use strict';
 const assert = require('assert'), path = require('path'), fs = require('fs'), os = require('os'), { execFileSync } = require('child_process');
-const BP = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'bestpart.js'));
+const BP = require(path.join(__dirname, '..', 'addons', 'scan-to-cad', 'lib', 'bestpart.js'));
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const sc = (w05, b05 = w05) => ({ w01: 50, w03: 80, b03: 80, w05, b05 });
 ok(BP.levelsDone(sc(98, 97)) && !BP.levelsDone(sc(96)) && !BP.levelsDone(sc(99, 90)), 'close in both directions: nothing else is built');
@@ -21,7 +21,7 @@ ok(BP.levelsKept(sc(72)) && !BP.levelsKept(sc(55)), 'kept next to a skin only wh
 const PY = process.env.CQ_PY;
 if (!PY) { console.log(`t87_levels_unit: ${n} passed (CadQuery part skipped: set CQ_PY to a python with CadQuery)`); process.exit(0); }
 const keepDir = d => { if (process.env.KEEP) console.log(d); return d; };
-const dir = keepDir(fs.mkdtempSync(path.join(os.tmpdir(), 't87-'))), CAD = path.join(__dirname, '..', 'app', 'core', 'cad');
+const dir = keepDir(fs.mkdtempSync(path.join(os.tmpdir(), 't87-'))), CAD = path.join(__dirname, '..', 'addons', 'scan-to-cad', 'cad');
 const py = code => execFileSync(PY, ['-c', `import sys, json; sys.path.insert(0, ${JSON.stringify(CAD)})\n${code}`], { cwd: dir, maxBuffer: 1 << 26 }).toString().trim();
 const MESH = `
 import math, numpy as np, cadquery as cq, oak_skin as S

@@ -8,7 +8,7 @@ const assert = require('assert'), path = require('path'), os = require('os'), fs
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const PY = process.env.CQ_PY;
 if (!PY) { console.log('t206_turn_mid_unit: 0 passed (skipped: set CQ_PY to a python with CadQuery)'); process.exit(0); }
-const CAD = path.join(__dirname, '..', 'app', 'core', 'cad'), P3 = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'parts3d.js'));
+const CAD = path.join(__dirname, '..', 'addons', 'scan-to-cad', 'cad'), P3 = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'parts3d.js'));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't205t-'));
 const r = JSON.parse(execFileSync(PY, ['-c', `
 import sys, json, os, math; sys.path.insert(0, ${JSON.stringify(CAD)})

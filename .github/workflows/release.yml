@@ -1,4 +1,5 @@
 # Publishes a release on its own whenever a new version lands on main, so nobody has to make releases by hand.
+# First the add-on Scan to CAD, when it has a new version (addon.yml), so that it is there for the Oakbloom that asks for it.
 # When VERSION in app/core/core.js changes on main and there is no tag v<version> yet, this:
 #   1. builds oakbloom-<version>.zip (one top folder oakbloom-<version>/ holding everything in app/),
 #   2. creates tag v<version> and a normal (not pre-release) GitHub release with that zip attached,
@@ -20,7 +21,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  addon:
+    uses: ./.github/workflows/addon.yml
+    permissions:
+      contents: write
+
   release:
+    needs: addon
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.ver.outputs.tag }}

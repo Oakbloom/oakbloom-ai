@@ -1,7 +1,7 @@
 // 2.45 unit test: find_features on made-up parts (a plate with a bore and holes, a flange with a hole circle, a
 // hexagon, a keyed bore) and, when it is there, a real gear scan. Writes pictures to /tmp/t45.
 const path = require('path'), fs = require('fs'), assert = require('assert');
-const F = require(path.join(__dirname, '../app/core/lib/features.js'));
+const F = require(path.join(__dirname, '../addons/scan-to-cad/lib/features.js'));
 const D = '/tmp/t45'; fs.mkdirSync(D, { recursive: true });
 
 const { circ, rect, inside, segDist, extrude, move, stl } = require('./meshmaker.js');

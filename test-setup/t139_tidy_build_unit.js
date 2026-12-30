@@ -3,7 +3,7 @@
 // to 356 faces of strips at 97/98 %). The earlier rules must hold as they were.
 'use strict';
 const assert = require('assert'), path = require('path');
-const BP = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'bestpart.js'));
+const BP = require(path.join(__dirname, '..', 'addons', 'scan-to-cad', 'lib', 'bestpart.js'));
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const sc = (w01, w03, w05, b01, b03, b05) => ({ w01, w03, w05, w10: 100, b01, b03, b05, b10: 100, n: 1 });
 // the joint plate
@@ -23,7 +23,7 @@ ok(!BP.sidesBetter(sc(36, 80, 90, 26, 60, 68), sc(36, 73, 88, 27, 57, 68), { sid
 // 2.152: far closer and of at most 300 faces, the sides build wins over a levels build of few faces that lost features
 {
   const sc = (w01, w03, w05, b01, b03, b05) => ({ w01, w03, w05, b01, b03, b05 });
-  const BPx = require('../app/core/lib/bestpart.js');
+  const BPx = require('../addons/scan-to-cad/lib/bestpart.js');
   ok(BPx.sidesBetter(sc(72, 87, 91, 60, 68, 88), sc(60, 70, 75, 60, 67, 83), { sides: 249, levels: 52 }), 'the X end idler: 249 faces far closer than 52 faces win');
   ok(!BPx.sidesBetter(sc(44, 83, 88, 30, 33, 68), sc(56, 84, 94, 40, 44, 75), { sides: 1373, levels: 123 }), 'a free-form part: 1373 faces of strips do not');
   ok(!BPx.sidesBetter(sc(67, 81, 83, 70, 80, 99), sc(49, 65, 67, 60, 71, 97), { sides: 451, levels: 84 }), 'nor 451 faces against 84, though closer');

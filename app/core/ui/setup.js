@@ -1589,7 +1589,7 @@ async function refreshTools(check) {
       } else act.append(readyMark());
       // A helper that an added tool runs with stays; its row says which tool uses it instead of a Remove that can't work.
       if (t.usedBy && t.usedBy.length) act.append(el('span', 'quiet small', `Used by ${t.usedBy.join(', ')}`));
-      else act.append(removeTool(t, 'Remove', t.helper ? 'Remove the downloaded files' : 'Remove the connector and the files Oakbloom downloaded for it'));
+      else act.append(removeTool(t, 'Remove', t.helper || t.addon ? 'Remove the downloaded files' : 'Remove the connector and the files Oakbloom downloaded for it'));
     } else if (t.helper) act.append(el('span', 'quiet small', 'Added with the tools that need it'));
     else {
       const add = el('button', 'btn-main small-btn', 'Add'); add.type = 'button'; add.title = `Download and add ${t.name}`;

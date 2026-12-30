@@ -5,7 +5,7 @@
 'use strict';
 const { spawn } = require('child_process'), fs = require('fs'), path = require('path');
 const LIB = path.join(__dirname, '..', 'app', 'core', 'lib');
-const SK = require(path.join(LIB, 'sketches.js')), BP = require(path.join(LIB, 'bestpart.js')), P3 = require(path.join(LIB, 'parts3d.js'));
+const SK = require(path.join(__dirname, '..', 'addons', 'scan-to-cad', 'lib', 'sketches.js')), BP = require(path.join(__dirname, '..', 'addons', 'scan-to-cad', 'lib', 'bestpart.js')), P3 = require(path.join(LIB, 'parts3d.js'));
 const [scan, OUT0, label = 'part'] = process.argv.slice(2);
 const OUT = path.resolve(OUT0); fs.mkdirSync(OUT, { recursive: true });
 const CAD = JSON.parse(process.env.CAD || '["python3","app/core/cad/oak_cq.py"]');

@@ -56,7 +56,7 @@ function make(dir) {
     }
     // 2.47: this note said "You cannot see this file's geometry yourself" while the steps for a scan say to look at it first
     // with view_part (2.44); the two now agree.
-    lines.push((/^(stl|obj)$/i.test(ext) ? 'Look at it with view_part and measure it with find_features (full path above). ' : 'You cannot look at this kind of file yourself. ') +
+    lines.push((/^(stl|obj)$/i.test(ext) ? `Look at it with view_part${require('./addons').get('scan-to-cad') ? ' and measure it with find_features' : ''} (full path above). ` : 'You cannot look at this kind of file yourself. ') +
       'To change or convert it, use a connected program\'s tool with the full path above (first look for a direct command for what the user asks, such as converting STL to STEP). ' +
       'If no such program is connected, say so plainly: the user can add one under Setup → Tools & programs. Do not pretend you converted or changed the file.');
     return { path: full, name: file, text: lines.join('\n') };

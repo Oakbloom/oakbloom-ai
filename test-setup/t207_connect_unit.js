@@ -32,7 +32,7 @@ const gone = f => fs.rmSync(path.join(T, f), { recursive: true });
   // The list: asked for by Setup only. What the model may suggest, and its text, stay as they were.
   const places = { blender: { found: { command: '/usr/bin/blender', args: [], where: '/usr/bin/blender' } }, quicksurface: { almost: true }, 'solidcraft-own': { found: { command: '/usr/bin/solidcraft-cli', args: [], where: '/usr/bin/solidcraft-cli' } } };
   const tb = lib.make({ root: path.join(T, 'root'), locate: t => places[t.id] || {} });
-  assert.deepStrictEqual(tb.list({}).map(t => t.id), ['cadquery', 'uv']);
+  assert.deepStrictEqual(tb.list({}).map(t => t.id), ['cadquery', 'scan-to-cad', 'uv']);
   const shown = Object.fromEntries(tb.list({}, { connect: true }).filter(t => t.offer === 'connect').map(t => [t.id, t]));
   assert.strictEqual(shown.blender.place, '/usr/bin/blender'); assert.match(shown.blender.thirdParty, /not made or checked by the Blender Foundation/); assert.match(shown.quicksurface.almost, /switch on QUICKSURFACE AI/);
   // SolidCraft: nothing is looked up or downloaded, its own session (never the user's open window), and no steps of Oakbloom's for one program.

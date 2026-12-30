@@ -1,7 +1,7 @@
 // 2.84: the rule that chooses between the two builds of a scan (pieces from sketches, or the skin). Needs only Node.
 'use strict';
 const assert = require('assert'), path = require('path');
-const BP = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'bestpart.js'));
+const BP = require(path.join(__dirname, '..', 'addons', 'scan-to-cad', 'lib', 'bestpart.js'));
 const sc = (w05, b05 = w05) => ({ w01: 50, w03: 80, b03: 80, w05, b05 });
 // the picker's word decides whether the skin is built at all
 assert.strictEqual(BP.wantsSkin({ share: [0.4, 0.4, 0.98], axis: 2, first: 'skin' }, sc(99)), true);
