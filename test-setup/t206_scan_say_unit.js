@@ -52,4 +52,9 @@ console.log(`T205 SCAN SAY UNIT TEST PASSED (${n} checks)`);
   ok(/x 3\.03 till 41\.0 /.test(SS.places('Places where the scan has shape the model does not match\n- x 3.03 to 41.0 mm, top: up to 2.1 mm', true).join(' ')) && /x 3\.03 to 41\.0 /.test(SS.places('Places where the scan has shape the model does not match\n- x 3.03 to 41.0 mm, top: up to 2.1 mm').join(' ')), 'ranges in the places are Swedish in a Swedish answer'); }
 { const sy = n => SS.say({ method: 'levels', step: '/p/a-levels.step', design: '/p/a-levels.py', names: n, faces: 20, score: { w03: 95, w05: 97, w01: 90 }, kinds: {}, info: {} }, {}) || '';
   ok(/moves that wall only: holes and cuts stay where they are\./.test(sy(['size_x', 'top_1'])) && !/moves that wall only/.test(sy(['top_1', 'hole_1_d'])), 'with wall sizes among the names the answer says that holes do not follow a wall'); }
+{ // 2.213: the note for a part built from pieces, in Swedish
+  const b = { design: '/p/x-pieces.py', names: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7'], clean: null }, c = require('../app/core/lib/bestpart.js').checksNote({ bodies: 1, closed: true, volume: 192612, scanVolume: 192961, flex: { ok: true, name: 'h2' } }, true);
+  const x = SS.pieces(b, c);
+  ok(/namngivna mått \(h1, h2, h3, h4, h5, h6, …\) i \/p\/x-pieces\.py/.test(x) && /en hel solid; volym 192\s612 mm³ \(skanningen 192\s961 mm³, -0,2 %\); en ändring av h2 bygger om delen\./.test(x) && !/undefined|\b(the|with|saved)\b/.test(x), 'the pieces note in Swedish: ' + x);
+}
 console.log(en + '\n----\n' + sv);

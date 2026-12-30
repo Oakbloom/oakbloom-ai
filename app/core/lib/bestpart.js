@@ -460,9 +460,16 @@ async function checks(call0, scanFile, cmds, { flex = true } = {}) {
 }
 // The checks as one sentence for the user: "Checks: one solid body; volume 121,500 mm³ (scan 119,400 mm³, +1.8 %);
 // changing h3 rebuilds the part."
-function checksNote(k) {
+function checksNote(k, sv) {
   if (!k) return '';
   const fmt = v => Math.round(v).toLocaleString('en-US'), parts = [];
+  if (sv) {
+    const n = v => Math.round(v).toLocaleString('sv-SE'), d = k.scanVolume ? 100 * (k.volume - k.scanVolume) / k.scanVolume : 0;
+    if (typeof k.bodies === 'number') parts.push(k.bodies === 1 && k.closed !== false ? 'en hel solid' : `${k.bodies} kroppar${k.closed === false ? ', inte alla slutna' : ''} (ska vara en solid)`);
+    if (typeof k.volume === 'number' && k.volume > 0) parts.push(`volym ${n(k.volume)} mm³${k.scanVolume ? ` (skanningen ${n(k.scanVolume)} mm³, ${d >= 0 ? '+' : ''}${d.toFixed(1).replace('.', ',')} %)` : ''}`);
+    if (k.flex) parts.push(k.flex.ok ? (k.extras ? `en ändring av ${k.flex.name} bygger om bitarna (de rundade kanterna och övergångarna som lagts till efteråt följer kanske inte med)` : `en ändring av ${k.flex.name} bygger om delen`) : `en ändring av ${k.flex.name} gick inte att bygga om utan fel`);
+    return parts.length ? `Kontroller: ${parts.join('; ')}.` : '';
+  }
   if (typeof k.bodies === 'number') parts.push(k.bodies === 1 && k.closed !== false ? 'one solid body' : `${k.bodies} bodies${k.closed === false ? ', not all closed' : ''} (should be one solid)`);
   if (typeof k.volume === 'number' && k.volume > 0) parts.push(`volume ${fmt(k.volume)} mm³${k.scanVolume ? ` (scan ${fmt(k.scanVolume)} mm³, ${k.volume >= k.scanVolume ? '+' : ''}${(100 * (k.volume - k.scanVolume) / k.scanVolume).toFixed(1)} %)` : ''}`);
   // (with rounds or lofts added after the pieces, the check ran on the pieces alone: rounds picked by points may not
