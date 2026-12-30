@@ -2764,7 +2764,7 @@ async function startTalk() {
   talk.on = true; $('talk').classList.add('on'); $('talk').title = 'End talk mode (Esc)';
   $('talk-bar').hidden = false;
   if (!voiceState.installed) flashHint('Tip: download the natural voice in "Setup" → Voice for a much better voice.');
-  if ($('model').value) api('/api/talk/ready', { method: 'POST', body: JSON.stringify({ model: $('model').value, webSearch: $('web').checked }) }).catch(() => {});   // and the model
+  if ($('model').value) api('/api/talk/ready', { method: 'POST', body: JSON.stringify({ model: $('model').value, webSearch: $('web').checked, chat: state.current ? state.current.id : '' }) }).catch(() => {});   // and the model
   if (voiceState.installed && !voiceState.running) api('/api/voice/warm', { method: 'POST' }).then(() => { voiceState.running = true; }).catch(() => {});   // ready before the first answer
   talkLoop();
 }
