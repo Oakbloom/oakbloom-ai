@@ -878,8 +878,20 @@ function rebuiltPart(rows, stl) {
 function openDesign(rows, dir) {
   const fs = require('fs');
   const own = f => { try { return fs.readFileSync(f, 'utf8').slice(0, 2000).includes('the part Oakbloom built from the scan'); } catch { return false; } };
-  for (const r of [...rows].reverse()) {
-    const d = r.data || {};
+  // 2.215: an earlier part that was opened again (file.open)
+  const opened = r => {
+    const d = (r.role === 'tool' && r.data) || {}, a = d.args || {}; if (d.ok === false) return null;
+    const s = [a, ...(Array.isArray(a.commands) ? a.commands : [])].reverse().find(x => x && (x.id || x.command) === 'file.open' && x.params && typeof x.params.path === 'string');
+    const f = s && path.resolve(dir || '.', s.params.path).replace(/\.[^.\\/]+$/, '') + '.py';
+    return f && own(f) ? f : null;
+  };
+  const back = [...rows].reverse();
+  for (const [i, r] of back.entries()) {
+    const d = r.data || {}, again = opened(r); if (again) return again;
+    if (r.role === 'assistant' && d.design) for (const x of back.slice(i + 1)) {   // opened after the build of the same answer
+      if (x.role === 'user' || (x.data || {}).name === 'part_sketches') break;
+      const f = opened(x); if (f) return f;
+    }
     if (r.role === 'tool' && d.ok !== false && /"file\.new"/.test(JSON.stringify(d.args || {}))) return null;
     if (r.role !== 'assistant') continue;
     if (d.design) return own(d.design) ? d.design : null;
@@ -990,9 +1002,16 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     if (!n || (connectors.needsApproval(n) && !(who && allowedHere.has(who.id)))) return null;
     return (command, params) => connectors.execute(n, { id: command, params, ...(/cadquery/i.test(who.name) ? { own: true } : {}) }, signal);   // own (2.200): a cut that finds nothing left to cut is no error here
   };
+  // 2.215: a scan's part never takes the place of another chat's (partjob.js, numberFor); one number for the whole answer.
+  const partNo = new Map();
+  const partName = (dir, scan, tag, ext) => {
+    const key = `${dir}|${scan}`;
+    if (!partNo.has(key)) partNo.set(key, BP.numberFor(dir, scan, store.messages(chatId).flatMap(r => (r.role === 'assistant' && r.data ? [...(Array.isArray(r.data.partFiles) ? r.data.partFiles : []), ...(r.data.design ? [r.data.design] : [])] : []))));
+    return BP.nameFor(dir, scan, tag, ext, partNo.get(key));
+  };
   const saveBest = async score => {
     const call = cadCall(); if (!call || !score.model) return;
-    const file = BP.nameFor(path.dirname(score.model), score.scan, 'best', 'step');
+    const file = partName(path.dirname(score.model), score.scan, 'best', 'step');
     const r = await call('file.export_step', { path: file });
     if (BP.failed(r)) { console.log(`[best] ${String(chatId).slice(0, 8)}: export failed: ${String(r && r.text).slice(0, 120)}`); return; }
     bestStep = { file, score: { ...(prog.best || score) } }; appFiles.add(file);   // prog.best carries m (both directions), used at the end
@@ -1038,7 +1057,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   // 2.214: Oakbloom's own build of the scan, by the add-on Scan to CAD (null without it): addons/scan-to-cad/lib/build.js.
   const scanAddon = addons.get('scan-to-cad');
   const scanJob = scanAddon ? scanAddon.job({ chatId, model, llama, emit, signal, tools, connectors, cadCall, cadName, appFiles, saveImage, buildPictures,
-    partsDir: () => connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir, sv: () => offertext.swedish(asked()) }) : null;
+    partsDir: () => connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir, sv: () => offertext.swedish(asked()), nameFor: partName }) : null;
   // A job that ends with an error still gets its part (the note is kept as an answer).
   const failWith = async msg => {
     const note = await finishPart().catch(() => '');
@@ -1087,7 +1106,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       const other = !!(connectors && connectors.namedAny && connectors.namedAny()) && !/cad[- ]?query/i.test(String((lastU || {}).content || ''));
       // 2.215: the next one of several scans, named by the user and not traced yet, begins like the first one did.
       const mineScans = [...new Set(mine.flatMap(filesOf))].filter(n => /\.(stl|obj)$/i.test(n)), next = before && mineScans.length > 1 && lastU ? require('./scanask').next(String(lastU.content), mineScans) : null;
-      const fresh = next && !all.some(r => r.role === 'tool' && r.data && r.data.name === 'part_sketches' && path.basename(String((r.data.args || {}).path || '').replace(/\\/g, '/')) === next) ? next : null;
+      const traced = f => all.some(r => r.role === 'tool' && r.data && r.data.name === 'part_sketches' && path.basename(String((r.data.args || {}).path || '').replace(/\\/g, '/')) === f);
+      // And a new scan sent along with this very message ("make a CAD part from this scan"), after another part was built.
+      const sent = before && !next && lastU && filesOf(lastU).some(n => /\.(stl|obj)$/i.test(n)) ? (require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: [], parts: [] }) || {}).file : null;
+      const fresh = next && !traced(next) ? next : sent && !traced(sent) ? sent : null;
       if (fresh && scanJob && all[all.length - 1] === lastU && !other) { scanFirst = { file: fresh, where: 'attached' }; console.log(`[first] ${String(chatId).slice(0, 8)}: the next scan of several, ${fresh}`); }
       if (lastU && all[all.length - 1] === lastU && !before && !other) {
         const j = require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: mine.slice(0, -1).flatMap(filesOf), parts: tools.partsList ? tools.partsList() : [], before: String((mine.at(-2) || {}).content || '') });

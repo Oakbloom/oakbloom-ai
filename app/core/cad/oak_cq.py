@@ -100,6 +100,7 @@ class Session:
         self.clean = None   # 2.93: the script of a part Oakbloom built itself (levels, sides, skin), when that is the part in work
         self.add = None     # 2.205: that part as it stands, for holes, cuts and shapes added to it
         self.adding = False
+        self.seen = []      # 2.215: the built parts this chat has had open here, latest last
 
     def value(self, v, what='value'):
         if isinstance(v, bool):
@@ -184,7 +185,18 @@ class Session:
             path = p.get('design')
             self.clean = self.path(path) if isinstance(path, str) and path.lower().endswith('.py') and os.path.isfile(path) else None
             self.asked_new, self.add = False, None
+            self.was_open()
             return {'design': self.clean, **(self.added_again() if self.clean else {})}
+        if cmd == 'file.open':    # 2.215: a part Oakbloom built earlier, after another one was started (seen: it was drawn anew by hand)
+            path = p.get('path')
+            if not isinstance(path, str) or not path:
+                raise CadError('give path: the .step or .py file of a part Oakbloom built from a scan')
+            py = os.path.splitext(path if os.path.isabs(path) or not ALLOWED else os.path.join(ALLOWED[0], path))[0] + '.py'
+            if not os.path.isfile(py) or self.sizes_of(py, strict=False) is None:
+                raise CadError(f'{os.path.basename(path)} is not a part Oakbloom built from a scan: only those can be opened here')
+            self.clean, self.asked_new, self.add = self.path(py), False, None
+            self.was_open()
+            return {'design': os.path.basename(self.clean), 'parameters': {k: v[1] for k, v in self.sizes_of(self.clean)[1].items()}, **self.added_again()}
         if self.clean and cmd == 'file.new' and not self.asked_new:   # said once: this part is changed by its sizes, not drawn again
             self.asked_new = True
             raise CadError(f"the part Oakbloom built from the scan ({os.path.basename(self.clean)}) is open. To change it, use id \"parameters.list\" and "
@@ -243,7 +255,7 @@ class Session:
                 raise CadError('give changes: {name: "12 mm"}')
             for k in ch:
                 if k not in self.params:
-                    raise CadError(f'no named value {k}')
+                    raise CadError(f'no named value {k}' + self.other_part(k))
             return self.change(ch)
         # modelling commands
         d.missed = False
@@ -316,6 +328,21 @@ class Session:
 
     # ---- 2.93: a part Oakbloom built itself (a script with named sizes on top): its sizes through the same commands ----
     MARK = '# ---- sizes ---'
+
+    def was_open(self):
+        if self.clean:
+            self.seen = [f for f in self.seen if f != self.clean] + [self.clean]
+
+    def others(self):
+        """The built parts this chat had open before the one that is open now."""
+        return [f for f in self.seen if f != self.clean and os.path.isfile(f)]
+
+    def other_part(self, name):
+        for f in reversed(self.others()):
+            got = self.sizes_of(f, strict=False)
+            if got and name in got[1]:
+                return f'. {os.path.basename(f)} has {name}: file.open with params {{path: {json.dumps(f)}}} opens that part'
+        return ''
 
     def sizes_of(self, script, strict=True):
         """(text, {name: (line number, value)}) of a design script of Oakbloom's own builds; None when it is not one."""
@@ -416,7 +443,7 @@ class Session:
             lines, said = text.split('\n'), []
             for k, v in ch.items():
                 if k not in sizes:
-                    raise CadError(f'no named value {k}. Named values: ' + ', '.join(sizes))
+                    raise CadError(f'no named value {k}. Named values: ' + ', '.join(sizes) + self.other_part(k))
                 new, was, note = round(float(self.value(v, k)), 4), sizes[k][1], sizes[k][2]
                 m = re.search(r'(-?\d+(?:\.\d+)?) in the scan$', note)
                 if m:
@@ -743,6 +770,7 @@ COMMANDS = {
     'parameters.list': '{}',
     'inspect.measure': '{}',
     'file.new': '{}',
+    'file.open': '{path} (a part Oakbloom built from a scan)',
     'file.export_step': '{path}',
     'file.export_stl': '{path}',
     'file.save_as': '{path} (a .py CadQuery script)',
@@ -813,6 +841,7 @@ def call_tool(name, a):
                     'parameters': {k: v[1] for k, v in S.sizes_of(S.clean)[1].items()},
                     'change': 'call_command {id: "parameters.change", params: {changes: {name: "12 mm"}}} changes sizes and builds the part again; '
                               'file.export_step {path} saves a copy; parameters.list shows what each size is',
+                    **({'other_parts': {'files': S.others(), 'open': 'file.open {path}'}} if S.others() else {}),
                     **S.inspect_added()}
         return {**S.d.measure(), 'sketches': list(S.d.sketches), 'features': list(S.d.features), 'parameters': {k: S.num_param(k) for k in S.params}}
     raise CadError(f'unknown tool {name}')

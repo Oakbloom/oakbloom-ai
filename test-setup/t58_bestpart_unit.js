@@ -74,6 +74,8 @@ const worse2 = path.join(D, 'worse2.stl'), parts = p3.tools(p => p);
 let edgeFile = null, rounded = false, fakeBuilds = null, slowMs = 0;
 const BROKE = { ok: false, text: 'Error: CadQuery could not do this: the CAD program broke off in the middle of this step, before it was done. Most often the step needed more memory than Oakbloom lets its CAD work take', summary: 'broke off' };
 async function job(script, { approval = false, choice = 'once', chat = 'x', before = false, pics = null } = {}) {
+  // every job here is a chat of its own: an earlier chat's parts would keep their names (2.215, t231_own_parts_unit.js)
+  for (const f of fs.readdirSync(D)) if (/^scan-plate-(levels|sides|skin|pieces|best)(-\d+)?\./.test(f)) fs.unlinkSync(path.join(D, f));
   const stored = [], events = [], cad = [], reqs = []; let id = 0;
   const store = { messages: () => stored, addMessage: (c, role, content, d) => { stored.push({ id: ++id, role, content, data: d || {} }); return id; }, getChat: () => null };
   stored.push({ id: ++id, role: 'user', content: 'This is a 3D scan of a part.', data: { files: [{ name: 'scan-plate.stl' }] } });   // (2.203: words that ask for a CAD part start Oakbloom's own build without the model: t203_scan_ask_unit.js; here the model asks)

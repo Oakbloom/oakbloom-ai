@@ -251,6 +251,7 @@ jobs:
           node test-setup/t135_fixes_unit.js
           node test-setup/t143_viewer_unit.js
           node test-setup/t130_reopen_unit.js
+          node test-setup/t231_own_parts_unit.js
           node test-setup/t105_drafter_unit.js
           node test-setup/t74_cadquery_unit.js
           node test-setup/t81_listen_unit.js
