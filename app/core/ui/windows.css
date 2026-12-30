@@ -36,7 +36,7 @@
   --r-ctl: 4px; --r-card: 8px; --r-in: 4px; --r-pill: 4px; --r-box: 8px; --r-seg: 4px; --r-seg-in: 3px; --r-tiny: 4px;
   --edge: 1px solid var(--card-line); --edge-shadow: none; --edge-hover: none; --card-shadow: none; --lift: var(--pop-shadow); --lift-high: 0 32px 64px rgb(0 0 0 / 19%), 0 2px 21px rgb(0 0 0 / 15%);
   --ctl-edge: 1px solid var(--ctl-line); --ctl-low: var(--ctl-line-b); --btn: var(--ctl); --btn-hover: var(--ctl-hover);
-  --field-edge: 1px solid var(--ctl-line); --field-low: var(--strong-line); --field: var(--ctl); --field-focus: inset 0 -1px var(--acc), 0 1px var(--acc);
+  --field-edge: 1px solid var(--ctl-line); --field-low: var(--strong-line); --field: var(--ctl); --field-focus: inset 0 -1px var(--acc);
   --hover: var(--fill); --sel: var(--fill2);
 }
 body { font-size: 14px; }

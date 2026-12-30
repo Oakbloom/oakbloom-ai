@@ -505,7 +505,7 @@ header .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; 
 #del-files-box ul { margin: 6px 0 0; padding: 0; list-style: none; max-height: 180px; overflow: auto; font-size: 12.5px; } #del-files-box li { padding: 2px 0; overflow-wrap: anywhere; }
 .del-yes, #del-dialog .del-yes { background: var(--bad); color: var(--bg); border-color: transparent; }
 
-:is(.pd-input, .mem-edit, .tool-search input, .web-addr):focus { outline: none; box-shadow: var(--field-focus); }
+:is(.pd-input, .mem-edit, .tool-search input, .web-addr):focus { outline: none; border-bottom-color: var(--accent); box-shadow: var(--field-focus); }
 
 /* 2.16 natural voice */
 .act.act-label { width: auto; padding: 0 10px 0 8px; gap: 6px; display: inline-flex; align-items: center; font: inherit; font-size: 13px; color: var(--ink); border: var(--ctl-edge); border-bottom-color: var(--ctl-low); background: var(--btn); }

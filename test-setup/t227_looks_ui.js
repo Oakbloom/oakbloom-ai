@@ -53,7 +53,8 @@ const measure = () => [...document.querySelectorAll('body *')].filter(e => !e.cl
     await pg.click('#tools'); await pg.locator('.tool-item').nth(1).hover(); await snap('menu-tools'); await pg.click('#tools');
     await pg.click('#files-btn'); await snap('files'); await pg.click('#panel-close');
     await pg.locator('#log .pv-btn:visible', { hasText: 'Versions' }).last().click(); await pg.waitForSelector('.ver-bar'); await snap('versions'); await pg.click('#panel-close');
-    await pg.click('#new-project'); await pg.waitForSelector('#pd-name'); await snap('project'); await pg.keyboard.press('Escape'); await pg.evaluate(() => document.querySelectorAll('.dialog-back').forEach(d => { d.hidden = true; }));
+    await pg.click('#new-project'); await pg.waitForSelector('#pd-name'); await pg.focus('#pd-name'); await snap('project');
+    if (look === 'windows') check(await pg.evaluate(() => { const c = getComputedStyle(document.getElementById('pd-name')); return c.boxShadow.startsWith(c.borderBottomColor); }), `${look}, ${scheme}: the line under a text box you type in is one colour`); await pg.keyboard.press('Escape'); await pg.evaluate(() => document.querySelectorAll('.dialog-back').forEach(d => { d.hidden = true; }));
     await more(pg.locator('nav .chat:not(.project)').first(), 'Select'); await snap('select'); await pg.click('#sel-cancel');
     await pg.evaluate(h => { document.getElementById('log').innerHTML = h; }, RARE); await snap('rare');
     await pg.click('#lib-row'); await pg.waitForSelector('.lib-card'); await snap('library'); await more(pg.locator('.lib-card').first()); await menuRow(); await snap('menu-library'); await shut();
