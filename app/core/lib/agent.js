@@ -76,6 +76,11 @@ function modelIdentity(id) {
 // an English message with "41 300 SEK" and a long English text got a Swedish answer now and then.
 // 2.47: the tag for one message, from the time the chat stored it (UTC "YYYY-MM-DD HH:MM:SS").
 // 2.209: a short message that is plainly English says so by name (seen: "Remind me tomorrow at 9" with a Swedish time zone, answered in Swedish).
+// 2.210: how to answer in talk mode stands on the message that was spoken, no longer in the system prompt: there it made the engine read
+// all instructions anew at the first spoken question (14 s of 19 s on a laptop). In full on a chat's first one, then in short.
+const SPOKEN = '\n\n[I said this out loud, and a voice reads your answer to me while you write it. Answer like in a spoken conversation: 1 to 4 short sentences, natural and friendly. ' +
+  'No headings, lists, tables, bold text, code, links or emoji: they cannot be spoken. Ask a short question back when it helps. Say so when you do not know something about Oakbloom.]';
+const SPOKEN_AGAIN = '\n\n[said out loud: answer in 1 to 4 spoken sentences, no lists]';
 function sentTag(at, said = '') {
   const d = at instanceof Date ? at : new Date(String(at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(at)) ? '' : 'Z'));
   if (isNaN(d)) return '';
@@ -199,11 +204,6 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
   // 2.110: only in a chat that uses the browser pane.
   if (names.has('browser_open')) lines.push(require('./browser').RULE);
   // (Also in the last round, which has no tools: the report format still applies.)
-  // Talk mode: the answer is read aloud right away, so it should sound like speech, not look like a page.
-  if (talk) lines.push('TALK MODE: the user is talking with you out loud, and your answer is read aloud by a voice as soon as it is written. ' +
-    'Answer like in a spoken conversation: short (usually 1-4 sentences), natural and friendly, in the language the user speaks. ' +
-    'Never use headings, tables, bullet or numbered lists, bold text, code blocks, links or emoji: they cannot be spoken. Ask a short question back when it helps the conversation. ' +
-    (byTool ? 'Say so when you do not know something about Oakbloom.' : 'If the user asks about Oakbloom, use only the facts in "About Oakbloom AI" above; never invent settings, buttons or options, and say so when you do not know.'));
   if (research) lines.push(
       'RESEARCH MODE: the user switched on Research and wants a thorough, well-sourced answer, even if it takes a few minutes. Work like this:',
       '1. Split the question into its parts. 2. Search each part separately, with several different searches (other words, the local language, e.g. Swedish for Swedish topics). ' +
@@ -689,6 +689,7 @@ function toModelMessages(rows, dataUrl, { toolImages = true, budget = CONTEXT_CH
       ...urls.map(url => ({ type: 'image_url', image_url: { url } })) ] });
     shots = [];
   };
+  const firstSaid = rows.find(r => r.role === 'user' && r.data && r.data.talk);
   for (const r of rows) {
     if (r.role !== 'tool') flushShots();
     const d = r.data || {};
@@ -698,7 +699,7 @@ function toModelMessages(rows, dataUrl, { toolImages = true, budget = CONTEXT_CH
       const text = withFiles(r.content, d.files) + offertext.noCad(rows, rows.indexOf(r)) + (String(r.content || '').trim() ? saved : '');
       // 2.47: every message keeps the time it was sent (and the language rule) for good. Until 2.46 only the newest message
       // carried it, so each new message changed the one before it and the engine read that whole exchange again.
-      const tag = stamp && r.at && !(d.hidden) ? sentTag(r.at, String(r.content || '')) : '';
+      const tag = (d.talk ? (r === firstSaid ? SPOKEN : SPOKEN_AGAIN) : '') + (stamp && r.at && !(d.hidden) ? sentTag(r.at, String(r.content || '')) : '');
       if (!imgs.length) { out.push({ role: 'user', content: text + tag }); continue; }
       const urls = keep.has(r) && dataUrl ? imgs.map(dataUrl).filter(Boolean) : [];
       if (!urls.length) {

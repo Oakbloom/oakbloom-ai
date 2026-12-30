@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.209.0';
+const VERSION = '2.210.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -1295,6 +1295,7 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
     const data = {};
     if (saved.length) data.images = saved;
     if (files.length) data.files = files;
+    if (body.talk === true) data.talk = true;                 // lib/agent.js: how to answer something said out loud
     const userId = store.addMessage(chatId, 'user', content, Object.keys(data).length ? data : null);
     emit({ type: 'user', id: userId });
     if (first && !old) {

@@ -437,6 +437,12 @@ class H(BaseHTTPRequestHandler):
                 for i in range(300):
                     w(chunk({"content": f"Sentence {i} about Stockholm, number {i * 37 % 101}. "})); time.sleep(0.05)
                 w(chunk({}, "stop", tim)); w(b"data: [DONE]\n\n"); return
+        # 2.210: a spoken question, answered slowly (t222_talk_ui.js).
+        if not str(msgs[0]["content"]).startswith("You name chats") and "talk test" in str(text):
+            LOG.write(json.dumps({"talk": [m["content"] if isinstance(m["content"], str) else " ".join(p.get("text", "") for p in m["content"]) for m in msgs]}) + "\n"); LOG.flush()
+            for i in range(12 if "long" in str(text) else 2):
+                w(chunk({"content": f"This is spoken sentence number {'abcdefghijklm'[i]} of them. "})); self.wfile.flush(); time.sleep(0.6)
+            w(chunk({}, "stop", tim)); w(b"data: [DONE]\n\n"); return
         # 2.21 long chats: summary calls, long answers, and a question that shows what the model got
         import re as _re
         if msgs and msgs[0]["role"] == "system" and str(msgs[0]["content"]).startswith("You write the summary"):

@@ -880,32 +880,6 @@ function plainText(md) {
     .replace(/^#+\s*/gm, '').replace(/^\s*[-*+]\s+/gm, '').replace(/[*_~>|]/g, '').replace(/https?:\/\/\S+/g, 'a link')
     .replace(/\n{2,}/g, '. ').replace(/\s+/g, ' ').trim();
 }
-// For the natural voice: leave out what does not read well (code, tables, pictures, links) and end list items
-// and headings with a full stop so the voice pauses.
-function speakableText(md) {
-  return md.replace(/```[\s\S]*?```/g, '\n').replace(/^\s*\|.*\|\s*$/gm, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/`([^`]*)`/g, '$1')
-    .replace(/^\s*(#+|[-*+]|\d+\.)\s+(.*?)[.:!?]?\s*$/gm, (m, a, t) => t ? `${t}.` : '')
-    .replace(/[*_~>|#]/g, '').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
-    .replace(/\s*\n+\s*/g, ' ').replace(/\s{2,}/g, ' ').replace(/\.\s*\./g, '.').trim();
-}
-// Pieces of at most ~220 characters, cut after a sentence (or else after a comma or a space).
-// The voice makes speech about 1.5x faster than it is spoken (i9-9900K test PC), so the pieces grow (100, 150, then
-// 220 characters): the voice starts talking sooner, and each next piece is ready before the one playing ends.
-function speechPieces(text, maxRest = 220, first = [100, 150]) {
-  const out = []; let cur = '';
-  for (let sent of text.split(/(?<=[.!?…])\s+/)) {
-    const max = first[out.length] || maxRest;
-    while (sent.length > max) {
-      let cut = sent.lastIndexOf(', ', max); if (cut < 60) cut = sent.lastIndexOf(' ', max); if (cut < 60) cut = max;
-      if (cur) { out.push(cur); cur = ''; }
-      out.push(sent.slice(0, cut + 1).trim()); sent = sent.slice(cut + 1).trim();
-    }
-    if (cur && (cur + ' ' + sent).length > max) { out.push(cur); cur = sent; } else cur = cur ? cur + ' ' + sent : sent;
-  }
-  if (cur) out.push(cur);
-  return out.filter(p => /[\p{L}\p{N}]/u.test(p));
-}
 const looksSwedish = text => (text.match(/[åäöÅÄÖ]/g) || []).length > text.length / 200 || /\b(och|att|det|är|inte)\b/i.test(text.slice(0, 400));
 function pickVoice(text) {
   const voices = speechSynthesis.getVoices();
@@ -985,6 +959,52 @@ async function speakNatural(md, button, voice = '') {
   if (speaking === me) stopSpeaking();
 }
 // 2.120: with a Chatterbox voice. The pieces are made one after the other, and playing starts when it will not run dry.
+// 2.210: reads an answer while it is written. source(): { md, done }; begun(): called when the first words are heard.
+async function speakLive(source, button, asked, begun) {
+  stopSpeaking();
+  const abort = new AbortController(), heard = {};
+  let audio = null, playing = false, said = '', count = 0, whole = '';
+  const me = { button, stop: () => { abort.abort(); if (audio) { audio.pause(); audio.src = ''; } if (heard.end) heard.end(); } };
+  speaking = me; button.classList.add('on'); button.title = 'Stop reading';
+  const make = async () => {
+    while (speaking === me) {
+      const s = source(); whole = s.md;
+      const n = nextAloud(s.md, s.done, said, count, !playing);
+      if (n) {
+        said = n.said; count++;
+        const lang = looksSwedish(said.length < 80 ? `${said} ${asked}` : said) ? 'sv' : 'en';
+        const r = await api('/api/speak', { method: 'POST', body: JSON.stringify({ text: n.piece, lang }), signal: abort.signal });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+        return URL.createObjectURL(await r.blob());
+      }
+      if (s.done) return null;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return null;
+  };
+  try {
+    let next = make();
+    for (;;) {
+      const url = await next;
+      if (!url || speaking !== me) { if (url) URL.revokeObjectURL(url); break; }
+      voiceState.running = playing = true;
+      if (begun) { begun(); begun = null; }
+      next = make(); next.catch(() => {});                              // made while this piece plays
+      audio = new Audio(url);
+      await new Promise((resolve, reject) => { heard.end = audio.onended = resolve; audio.onerror = () => (speaking === me ? reject(new Error('The speech could not be played.')) : resolve()); audio.play().catch(e => (speaking === me ? reject(e) : resolve())); });
+      playing = false; URL.revokeObjectURL(url);
+      if (speaking !== me) return;
+    }
+  } catch (e) {
+    if (speaking !== me || abort.signal.aborted) return;
+    flashHint(`The natural voice failed (${e.message}). Using the ${LINUX ? 'system' : 'Windows'} voice instead.`);
+    await waitFor(() => speaking !== me || source().done, 30 * 60 * 1000);
+    if (speaking !== me) return;
+    const left = speakableText(source().md); stopSpeaking(); if (begun) begun();
+    speakWindows(left.startsWith(said) ? left.slice(said.length) || left : left, button); return;
+  }
+  if (speaking === me) stopSpeaking();
+}
 async function speakSlow(pieces, lang, voice, button, abort) {
   let audio = null, wake = () => {}, playing = false;
   const me = { button, stop: () => { abort.abort(); wake(); if (!playing) clearHint(); if (audio) { audio.pause(); audio.src = ''; } } };
@@ -2764,34 +2784,47 @@ async function talkLoop() {
     text = (text || '').trim();
     if (!text) { talkStatus('', 'No words were heard. Listening again…'); await new Promise(r => setTimeout(r, 900)); continue; }
 
-    // Send it like a typed message, and wait for the whole answer.
+    // Send it like a typed message. 2.210: the voice starts with the first sentence, while the rest is still being written.
     talkStatus('working', `Thinking… (“${text.length > 60 ? text.slice(0, 59) + '…' : text}”)`);
     input.value = text; autosize(); updateSend();
     const before = log.querySelectorAll('.msg.ai').length, sentAt = Date.now();
     $('ask').requestSubmit();
     await waitFor(() => !talk.on || (document.body.classList.contains('busy') || log.querySelectorAll('.msg.ai').length > before), 15000);
     // The answer is complete at "answered"; the chat title is made after it, and talk mode need not wait for that.
-    await waitFor(() => !talk.on || !document.body.classList.contains('busy') || (state.answeredAt || 0) > sentAt, 30 * 60 * 1000);
+    const done = () => !document.body.classList.contains('busy') || (state.answeredAt || 0) > sentAt;
+    const mine = () => { const turns = log.querySelectorAll('.msg.ai'); return turns.length > before ? turns[turns.length - 1] : null; };
+    if (!voiceState.installed) await refreshVoiceState();
+    const live = voiceState.installed;
+    if (!live) await waitFor(() => !talk.on || done(), 30 * 60 * 1000);
     if (!talk.on) return;
-    const turns = log.querySelectorAll('.msg.ai'), last = turns[turns.length - 1];
-    const failed = last && last.querySelector('.error');
-    if (failed) { const msg = failed.textContent; endTalk(); micHint(`Talk mode stopped: ${msg}`, 'warn'); return; }
-    const md = last ? turnText(last) : '';
-    if (!md) continue;
 
     // Read it aloud, then listen again. Interrupt (or Space) stops the reading.
-    talkStatus('speaking', 'Speaking… (just talk to interrupt)');
-    const btn = last.querySelector('.act[title="Read aloud"]') || document.createElement('button');
-    stopSpeaking();
     let skipped = false, reading = true;
     talk.skip = () => { skipped = true; talk.skip = null; stopSpeaking(); };
     // Listen while the answer is read: talking over it stops the reading (a stricter level while it plays,
     // so the voice itself is not taken for you). What you say then becomes the next message.
-    pending = listenOnce({ during: () => reading, onStart: () => { if (reading && talk.skip) talk.skip(); } });
-    pending.catch(() => {});
-    await speak(md, btn, { talk: true });                                         // the natural voice returns when it has finished
-    if (!skipped) await waitFor(() => !speaking || !talk.on || skipped, 30 * 60 * 1000);   // Windows' voice does not
+    const begun = () => {
+      if (!talk.on) return;
+      talkStatus('speaking', 'Speaking… (just talk to interrupt)');
+      pending = listenOnce({ during: () => reading, onStart: () => { if (reading && talk.skip) talk.skip(); } });
+      pending.catch(() => {});
+    };
+    const failure = () => { const e = mine() && mine().querySelector('.error'); if (!e || skipped) return false; const msg = e.textContent; endTalk(); micHint(`Talk mode stopped: ${msg}`, 'warn'); return true; };
+    if (live) {
+      await speakLive(() => ({ md: mine() ? turnText(mine()) : '', done: done() }), document.createElement('button'), text, begun);
+      // Interrupted while it was still writing: a plain answer ends here, one that does a job goes on to its end.
+      if (skipped && talk.on && !done()) { if (!mine() || !mine().querySelector('.step')) $('stop').click(); else talkStatus('working', 'Finishing the job…'); }
+      if (talk.on) await waitFor(() => !talk.on || done(), 30 * 60 * 1000);
+    } else {
+      if (failure()) return;
+      const md = mine() ? turnText(mine()) : '';
+      if (!md) { talk.skip = null; continue; }
+      stopSpeaking(); begun();
+      await speak(md, mine().querySelector('.act[title="Read aloud"]') || document.createElement('button'), { talk: true });
+    }
+    if (!skipped) await waitFor(() => !speaking || !talk.on || skipped, 30 * 60 * 1000);   // Windows' voice does not wait for its end
     reading = false; talk.skip = null;
+    if (!talk.on || failure()) return;
     if (talk.on) talkStatus('listening', skipped ? 'Listening… go on' : 'Listening… just talk');
   }
 }
