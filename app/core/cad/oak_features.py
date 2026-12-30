@@ -674,7 +674,7 @@ def _sides(g, sizes):
         if q.get('cyl'):                                     # 2.204: a round hole that is wider at an end
             y = q['cyl']
             nm_ = {'hole': 'SmallHole', 'depth': 'HoleDepth'}.get(q.get('made'), 'WideEnd')
-            if y.get('plug'):                                # (2.209: a hole drawn to another depth: closed, then drilled again)
+            if y.get('plug'):                                # (2.210: a hole drawn to another depth: closed, then drilled again)
                 a3 = np.array(y['a'], float)
                 u3 = np.cross(a3, [1.0, 0.0, 0.0] if abs(a3[0]) < 0.9 else [0.0, 1.0, 0.0])
                 u3 /= np.linalg.norm(u3)
@@ -1427,7 +1427,7 @@ def _levels(g, sizes, pfx='', plain=False):
             d = [round(v / nrm, 6) for v in d]
             d = [int(v) if abs(v) in (0.0, 1.0) else v for v in d]
             nm_ = {'hole': 'SmallHole', 'depth': 'HoleDepth'}.get(c.get('made'), 'SideSlotEnd')
-            if y.get('plug'):                                # (2.209: a hole drawn to another depth: closed, then drilled again)
+            if y.get('plug'):                                # (2.210: a hole drawn to another depth: closed, then drilled again)
                 a3 = np.array(d, float)
                 u3 = np.cross(a3, [1.0, 0.0, 0.0] if abs(a3[0]) < 0.9 else [0.0, 1.0, 0.0])
                 u3 /= np.linalg.norm(u3)

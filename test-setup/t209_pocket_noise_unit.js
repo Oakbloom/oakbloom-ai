@@ -1,4 +1,4 @@
-// 2.209: the pocket under a lip (t208_room_corners) on a scan with noise. On a real scan the rooms of one pocket were
+// 2.210: the pocket under a lip (t208_room_corners) on a scan with noise. On a real scan the rooms of one pocket were
 // read a little differently at each wall: a hidden wall left out because a third of its points look more than 5
 // degrees off it, a rounding found at one wall's end and missed at the next, four corners of four sizes within half a
 // millimetre, the lip's underside at four heights, a room's floor 0.02 above the pocket's. Each left slivers, and the

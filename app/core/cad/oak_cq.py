@@ -222,7 +222,7 @@ class Session:
                 os.environ.pop('OAK_SOLIDCRAFT', None)
             if cmd in ('scan.levels', 'scan.sides'):
                 # 2.87: the part from real faces (flat levels, upright walls, round holes, rounds); 2.89: a part with
-                # faces in more than one direction, as what its three sides agree on. 2.209: what the build read and
+                # faces in more than one direction, as what its three sides agree on. 2.210: what the build read and
                 # decided is kept next to the part, in <name>-build.log (why a face was left as it is was in no log)
                 import oak_levels
                 said = []

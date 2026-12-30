@@ -1,4 +1,4 @@
-// 2.209: a hole that goes through its wall keeps going through it when the wall is made thicker. A hole cut in from
+// 2.210: a hole that goes through its wall keeps going through it when the wall is made thicker. A hole cut in from
 // another side than the levels' is written into the design script with its length; after a size was changed (the
 // wall made 10 mm thicker) it stopped inside the wall at its old length, and nothing said so. cut_side_holes now runs
 // a through hole on to where the part ends. Needs CQ_PY=<python that has CadQuery>.

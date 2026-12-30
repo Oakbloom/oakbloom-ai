@@ -517,7 +517,7 @@ def sew_leaning(rec, log=lambda s: None):
 
 
 def _edge_mids(es):
-    """The edges that have a middle, and those middles. 2.209: an edge of no length has none (the kernel raises), and
+    """The edges that have a middle, and those middles. 2.210: an edge of no length has none (the kernel raises), and
     one such edge in a part stopped the whole build where its edges were to be rounded."""
     ok_, mids = [], []
     for e in es:
@@ -647,7 +647,7 @@ def cut_side_holes(body, holes, log=lambda s: None):
                 continue
         more0 = more1 = 0.0
         if h['through'] and not h.get('plug') and 'holethrough' not in os.environ.get('OAK_OFF', ''):
-            # 2.209: a hole that goes through its wall goes through it whatever the wall's thickness: after a size
+            # 2.210: a hole that goes through its wall goes through it whatever the wall's thickness: after a size
             # was changed in the design script (the wall made 10 mm thicker) the hole stopped inside the wall, at
             # its old length. Where the part is solid on the hole's axis past an end, the hole runs on to the air.
             try:
@@ -1229,7 +1229,7 @@ def room_tool(cq, g, fills=None, keeps=None):
         for f2 in g['fillets']:
             if int(f2['j']) == j and f2['at'] == fl['at'] and int(f2['q']) == w:
                 re[int(f2['end'])] = min(float(f2['r']), r - 0.05)
-        if re[0] + re[1] > L - 0.05 or 'roomfill' in os.environ.get('OAK_OFF', ''):   # (2.209: only when the two do not both fit in the height: a low room under a gap has one, and it is the wall's own size)
+        if re[0] + re[1] > L - 0.05 or 'roomfill' in os.environ.get('OAK_OFF', ''):   # (2.210: only when the two do not both fit in the height: a low room under a gap has one, and it is the wall's own size)
             re = [min(v_, 0.5 * L - 0.05) for v_ in re]
         c, x, y = np.zeros(3), np.zeros(3), np.zeros(3)
         c[j], c[q], c[w] = cj + sj * r, cq_ + sq * r, lo[w]
@@ -1252,7 +1252,7 @@ def room_tool(cq, g, fills=None, keeps=None):
                 if re[e_]:
                     b0, b1 = a0.copy(), a1.copy()
                     b0[w], b1[w] = (lo[w], lo[w] + re[e_]) if not e_ else (hi[w] - re[e_], hi[w])
-                    if g.get('low') and 'roomfill' not in os.environ.get('OAK_OFF', ''):   # (2.209: a low room under a gap, over its whole height: there the corner stands in the open, and what lay between its round wall and the part's straight one above the rounding was left as a strip 0.02 wide)
+                    if g.get('low') and 'roomfill' not in os.environ.get('OAK_OFF', ''):   # (2.210: a low room under a gap, over its whole height: there the corner stands in the open, and what lay between its round wall and the part's straight one above the rounding was left as a strip 0.02 wide)
                         b0[w], b1[w] = lo[w], hi[w]
                     fills.append(quad.cut(rnd).intersect(cq.Solid.makeBox(*(b1 - b0).tolist(), cq.Vector(*b0.tolist()))))
         # the wall it turns into, when that is only a stub with no room of its own ('stub': how long): cut as deep as this box
@@ -1375,7 +1375,7 @@ def hair_faces(b_):
 
 def cut_tidy(body, tool, fuzz=None):
     """body minus tool. When the plain cut brings faces under 0.5 mm2 (a face of no area where the tool's end lies
-    on the floor), it is made again with a hair's width (0.001) counted as touching. 2.209, `fuzz`: the kernel is
+    on the floor), it is made again with a hair's width (0.001) counted as touching. 2.210, `fuzz`: the kernel is
     told to take faces closer than that as one (on a real scan the hidden faces lie a few hundredths off the
     part's own, and each such pair left a sliver)."""
     if fuzz:
@@ -1416,7 +1416,7 @@ def room_group(cq, body, gs):
         for d_ in [g2] + g2['stay']:
             for e_ in ('lo', 'hi'):
                 n_ = min(zs_, key=lambda z: abs(z - d_[e_][2]), default=None)
-                if n_ is not None and abs(n_ - d_[e_][2]) < (0.003 if 'roomown' in os.environ.get('OAK_OFF', '') else 0.06):   # (2.209: a few hundredths off on a real scan)
+                if n_ is not None and abs(n_ - d_[e_][2]) < (0.003 if 'roomown' in os.environ.get('OAK_OFF', '') else 0.06):   # (2.210: a few hundredths off on a real scan)
                     d_[e_][2] = n_
         if g2.get('posts'):
             g2['posts'] = [dict(p_) for p_ in g2['posts']]
@@ -1426,7 +1426,7 @@ def room_group(cq, body, gs):
                     if n_ is not None and abs(n_ - p_[e_]) < 0.5:   # (a post's ends are where its scan points end: half a millimetre short of the face is that face)
                         p_[e_] = n_
                 if 'postown' not in os.environ.get('OAK_OFF', '') and int(p_['a']) == 2:
-                    # (2.209: the part has this post already, drawn through the opening, a few hundredths beside the
+                    # (2.210: the part has this post already, drawn through the opening, a few hundredths beside the
                     # scan's reading of it: two round walls that close left crescents. The part's own round wall is it.)
                     for f_ in cyl_:
                         if abs(f_[2] - float(p_['r'])) < 0.15 and math.hypot(f_[0] - float(p_['c'][0]), f_[1] - float(p_['c'][1])) < 0.15:
@@ -1436,7 +1436,7 @@ def room_group(cq, body, gs):
         g2s.append(g2)
         g3 = g2
         if 'roompast' not in os.environ.get('OAK_OFF', ''):
-            # 2.209: a room's end that lies flush on a wall of the part with air (or another room) behind it runs
+            # 2.210: a room's end that lies flush on a wall of the part with air (or another room) behind it runs
             # 0.5 mm past it, as the room's open side always did. The part's walls stand a hair off each other's
             # direction, and an end 0.001 mm short of such a wall left a skin that thick standing.
             try:
@@ -1472,7 +1472,7 @@ def room_group(cq, body, gs):
         tool = t_ if tool is None else tool.fuse(t_)
     tool = tool.clean()
     best, h0 = None, hair_faces(body)
-    for fz in (None,) if 'cutfuzz' in os.environ.get('OAK_OFF', '') else (None, 1e-2, 3e-2):   # (2.209: closer faces taken as one only when the cut ends with slivers)
+    for fz in (None,) if 'cutfuzz' in os.environ.get('OAK_OFF', '') else (None, 1e-2, 3e-2):   # (2.210: closer faces taken as one only when the cut ends with slivers)
         try:
             nb = cut_tidy(body, tool, fz)
             if not (nb.isValid() and len(nb.Solids()) == 1):
@@ -1606,7 +1606,7 @@ def cut_boxes(body, boxes, log=lambda s: None):
                 continue
             if g.get('cyl'):                                 # (the round roof of a slot closed at both ends: a cylinder between its end walls)
                 c_ = g['cyl']
-                if c_.get('plug'):                           # (2.209: a small hole drawn to another depth than the scan shows: closed first; r, from where, how long)
+                if c_.get('plug'):                           # (2.210: a small hole drawn to another depth than the scan shows: closed first; r, from where, how long)
                     try:
                         r_, t_, l_ = (float(v) for v in c_['plug'])
                         nb = body.fuse(cq.Solid.makeCylinder(r_, l_, cq.Vector(*(np.asarray(c_['p'], float) + t_ * np.asarray(c_['a'], float)).tolist()), cq.Vector(*c_['a']))).clean()
@@ -1677,7 +1677,7 @@ def cut_boxes(body, boxes, log=lambda s: None):
                     for d_ in [g2] + g2['stay']:
                         for e_ in ('lo', 'hi'):
                             n_ = min(zs_, key=lambda z: abs(z - d_[e_][2]), default=None)
-                            if n_ is not None and abs(n_ - d_[e_][2]) < (0.003 if 'roomown' in os.environ.get('OAK_OFF', '') else 0.06):   # (2.209: a few hundredths off on a real scan)
+                            if n_ is not None and abs(n_ - d_[e_][2]) < (0.003 if 'roomown' in os.environ.get('OAK_OFF', '') else 0.06):   # (2.210: a few hundredths off on a real scan)
                                 d_[e_][2] = n_
                 tool = room_tool(cq, g2)
             if g.get('fillets'):                             # (as lip_room made it: a face of no area where the tool's end lies on the floor)
@@ -5594,7 +5594,7 @@ def snap(chains, log, axes=False, sides=False):
             q['c'], q['r'] = c, r
     for kind in ('arc', 'circle'):                           # equal sizes: radii that agree within 0.3 mm
         run = []
-        # (2.209: whole round holes within 0.1 mm: holes of d 2.2 and d 2.6 on one part were drawn as five of d 2.52)
+        # (2.210: whole round holes within 0.1 mm: holes of d 2.2 and d 2.6 on one part were drawn as five of d 2.52)
         same_ = 0.1 if kind == 'circle' and 'holefam' not in os.environ.get('OAK_OFF', '') else 0.3
         for g in sorted((g for g in groups if all(q['kind'] == kind for q in g['m'])), key=lambda g: g['m'][0]['r']) + [None]:
             if g is not None and (not run or g['m'][0]['r'] - run[0]['m'][0]['r'] < same_):
@@ -7835,7 +7835,7 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
             if n2 > near - 0.005:
                 best = (max(near, n2), dict(r, cuts=list(r.get('cuts') or []) + we_), mk, b2)
                 near, r, body = best[0], best[1], b2
-        b2, sh_ = small_holes(body, Pf, Nf, log)             # 2.209: small blind holes that the levels lost
+        b2, sh_ = small_holes(body, Pf, Nf, log)             # 2.210: small blind holes that the levels lost
         if sh_:
             n2 = closeness(b2, mk)
             if n2 > near - 0.005:
@@ -8649,7 +8649,7 @@ def _wall_sizes(rec, f):
             i = j
     free = [sorted({root(a, i) for i in range(len(place[a]))} - {FIX}, key=lambda i: place[a][i]) for a in (0, 1)]
     sizes, names, defs, var = [], [], [], [{}, {}]
-    exact_ = 'scriptnums' not in os.environ.get('OAK_OFF', '')   # (2.209: all decimals, see _write_design)
+    exact_ = 'scriptnums' not in os.environ.get('OAK_OFF', '')   # (2.210: all decimals, see _write_design)
     num = lambda v: repr(float(v) if exact_ else round(float(v), 7))
     plus = lambda base, d: base if abs(d) < (0.0 if exact_ else 5e-8) or d == 0 else f'{base} {"+" if d > 0 else "-"} {num(abs(d))}'
     shared = {}
@@ -12275,7 +12275,7 @@ def wide_ends(body, P, Np, log=lambda s: None):
 
 
 def small_holes(body, P, Np, log=lambda s: None):
-    """2.209: small round blind holes that the levels lost (screw holes in the top of posts: a floor of a few mm2 at a
+    """2.210: small round blind holes that the levels lost (screw holes in the top of posts: a floor of a few mm2 at a
     height where no other face lies gets no level of its own). On the finished part, along each of its axes: the
     scan's walls (P, the ways they look Np, in the body's axes) that look at one axis from one radius of 0.8 to 3 mm,
     all the way round, where the body is solid. The hole is cut from the body's face at its mouth down to its floor
@@ -12479,7 +12479,7 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
         t_ = t_ + float((((ang[k_] - t_ + 45.0) % 90.0 - 45.0) * wt[k_]).sum() / wt[k_].sum())
         turn = t_ if abs(t_) > 0.005 else 0.0
     if 'roomframe' not in os.environ.get('OAK_OFF', ''):
-        # 2.209: the rooms stand in the part's own direction. The part's upright flat walls stand a few thousandths
+        # 2.210: the rooms stand in the part's own direction. The part's upright flat walls stand a few thousandths
         # of a degree turned (the fit of its outlines); rooms drawn square to the axes then lay that hair askew to
         # them, and a rounding of the part and the same rounding of a room, 0.0005 mm apart over a few mm, cut
         # each other into slivers. When the hidden walls' direction is the part's within 0.05 degrees, it is the part's.
@@ -12585,7 +12585,7 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
     for (j, s), v in flats.items():
         own.setdefault(j, []).extend(v)
     if 'roomown' not in os.environ.get('OAK_OFF', ''):
-        # 2.209: on a real scan a hidden face lies a few hundredths off the face of the part that it is (the floor
+        # 2.210: on a real scan a hidden face lies a few hundredths off the face of the part that it is (the floor
         # of a room 0.02 above the pocket's floor, a room's end 0.01 beside the part's wall): a box end that took
         # the scan's height there left a sliver along the whole room, and the room was thrown away. The scan's
         # heights within 0.1 of a face of the part are that face.
@@ -12623,7 +12623,7 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
                     tops = [float(np.percentile((P[k2, w] - wend) * dw, 98)) for b2 in range(nb_) for k2 in [k_[np.floor(dv[k_] / 0.5).astype(int) == b2]] if len(k2) * per > 0.02]
                     top = wend + dw * (r_ if len(tops) < 0.5 * nb_ else float(np.median(tops)))
                     if len(tops) < 0.5 * nb_ and 'roomalike' not in os.environ.get('OAK_OFF', ''):
-                        # (2.209: the strip of flat wall above the rounding was not seen: the wall runs up to the part's
+                        # (2.210: the strip of flat wall above the rounding was not seen: the wall runs up to the part's
                         # next face there, the gap's floor, when that lies within 4 mm; it stopped at the rounding's top)
                         up_ = [z for (a_, sg_), v_ in flats.items() if a_ == w and sg_ * dw > 0 for z in v_ if r_ - 0.05 < (z - wend) * dw < r_ + 4.0]
                         if up_:
@@ -12649,7 +12649,7 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
             lo[q], hi[q] = a_, b_
         if hi[u] - lo[u] < 2.0 or hi[v] - lo[v] < 2.0:
             continue
-        # (2.209: or by the 1 mm cells it was found on: on a real scan a third of a wall's points look more than 5 degrees
+        # (2.210: or by the 1 mm cells it was found on: on a real scan a third of a wall's points look more than 5 degrees
         # off it, and a whole wall was left out as no rectangle)
         if len(idx) * per < 0.75 * (hi[u] - lo[u]) * (hi[v] - lo[v]) and ('roomcells' in os.environ.get('OAK_OFF', '') or ncell.get(id(idx), 0) < 0.8 * (hi[u] - lo[u]) * (hi[v] - lo[v])):
             log(f"a flat wall of {len(idx) * per:.0f} mm2 hidden inside the part along {'xyz'[j]} that is no rectangle: left out" + (f' ({np.round(lo, 2).tolist()} {np.round(hi, 2).tolist()} at {c0:.3f} {s:+d})' if os.environ.get('OAK_LDBG') else ''))
@@ -12789,7 +12789,7 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
         cuts.append((j, s, lo, hi, fls, psts, c0))
     at_ = lambda j, lo, hi, c0: 0 if abs(lo[j] - c0) <= abs(hi[j] - c0) else 1
     if 'roomalike' not in os.environ.get('OAK_OFF', ''):
-        # 2.209 (a), see (b) below: a rounding along the floor or under the lip that one wall of the rooms has is given to
+        # 2.210 (a), see (b) below: a rounding along the floor or under the lip that one wall of the rooms has is given to
         # every wall that stops within its radius of the same face; such a wall is then looked at again for running on lower
         got_ = []
         for q in range(3):
@@ -12862,7 +12862,7 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
             else:
                 posts.append({'c': [round(float(v_), 7) for v_ in c], 'a': w, 'r': p_['r'], 'len': round(float(hi[w] - lo[w] + 1.0), 7)})
     if 'roomalike' not in os.environ.get('OAK_OFF', ''):
-        # 2.209: a post in a corner is seen past the end of one wall and missed past the end of the other (noise): that
+        # 2.210: a post in a corner is seen past the end of one wall and missed past the end of the other (noise): that
         # wall's room stopped before the post, and the two rooms did not meet. It runs on past the post as well.
         for o in posts:
             w = o['a']
@@ -12912,10 +12912,10 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
     rr_ = sorted(fl['r'] for c_ in cuts for fl in c_[4])        # roundings of nearly one size are one size
     for c_ in cuts:
         for fl in c_[4]:
-            same_ = [q for q in rr_ if abs(q - fl['r']) <= (0.35 if fl['r'] > 4.0 and 'roomalike' not in os.environ.get('OAK_OFF', '') else 0.1)]   # (2.209: a wide corner's size is read less surely)
+            same_ = [q for q in rr_ if abs(q - fl['r']) <= (0.35 if fl['r'] > 4.0 and 'roomalike' not in os.environ.get('OAK_OFF', '') else 0.1)]   # (2.210: a wide corner's size is read less surely)
             fl['r'] = round(float(np.median(same_)) * 20.0) / 20.0
     if 'roomalike' not in os.environ.get('OAK_OFF', ''):
-        # 2.209: one pocket, one corner size and one size along each of its faces: read on a real scan, four corners
+        # 2.210: one pocket, one corner size and one size along each of its faces: read on a real scan, four corners
         # came out as four sizes within half a millimetre, and each corner was cut with two of them (slivers)
         for pick in (lambda c_, fl: fl['r'] > 4.0,) + tuple((lambda c_, fl, q=q, e=e: fl['r'] <= 4.0 and fl['q'] == q and fl['end'] == e) for q in range(3) for e in (0, 1)):
             grp = [fl for c_ in cuts for fl in c_[4] if pick(c_, fl)]
@@ -12926,7 +12926,7 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
         pass
     wider_ = [False]
     if 'roomalike' not in os.environ.get('OAK_OFF', ''):
-        # 2.209: a rounding along the floor (or under the lip) a little wider than the lip is deep would reach on into
+        # 2.210: a rounding along the floor (or under the lip) a little wider than the lip is deep would reach on into
         # the opening as a wedge a few hundredths high, and stand as a step where the opening's wall is; the lip is
         # not equally deep at every wall of a traced part, so the wedges and steps did not meet in the corners
         # (slivers). Such a rounding ends at the opening's wall: one size for the pocket, the shallowest lip's depth.
@@ -12972,7 +12972,7 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
                         log(f"   the rounding r {fl['r']:.2f} at the {'low' if not end else 'high'} end along {'xyz'[q]} of the wall along {'xyz'[c_[0]]} ends at the opening's wall: r {d_:.2f}") if os.environ.get('OAK_LDBG') else None
                         fl['r'] = d_
     if 'roomalike' not in os.environ.get('OAK_OFF', ''):
-        # 2.209: one pocket is one design. On a real scan a rounding is found at one wall's end and missed at the
+        # 2.210: one pocket is one design. On a real scan a rounding is found at one wall's end and missed at the
         # next (noise, a wall with gaps), and the rooms then end at different heights: slivers, and the whole shape
         # thrown away. (a) A rounding along the floor or under the lip that one wall has is given to every wall of
         # the rooms that stops within its radius of the same face. (b) A corner rounding that one wall has at its
@@ -14247,7 +14247,7 @@ def _write_design(path, rec, R, scan='', named=True):
     import json
     name = os.path.basename(os.path.splitext(path)[0])
     f = lambda v: repr(round(float(v), 3))
-    # 2.209: the build's own numbers are written with all their decimals. With 7 the kernel built a rounded edge or
+    # 2.210: the build's own numbers are written with all their decimals. With 7 the kernel built a rounded edge or
     # not on that hair (an arc that meets its line 1e-8 off is no longer in line with it, and a round that ran on
     # along it stops; leaning walls that sewed did not): the script alone gave another part than the STEP beside it.
     EXACT = 'scriptnums' not in os.environ.get('OAK_OFF', '')

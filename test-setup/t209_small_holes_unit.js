@@ -1,4 +1,4 @@
-// 2.209: small blind holes that the levels lose or draw to the wrong depth. A screw hole in the top of a post has a
+// 2.210: small blind holes that the levels lose or draw to the wrong depth. A screw hole in the top of a post has a
 // floor of a few mm2: at a height where no other face of the part lies it got no level of its own, so the hole was
 // left out (every hole in a post that stands in a pocket's corner), or its floor took the nearest level of the part
 // (2 mm too deep or too shallow). oak_levels.small_holes reads the finished part against the scan: walls that look
