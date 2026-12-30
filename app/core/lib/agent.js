@@ -1001,7 +1001,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   // At the end of a scan job: the line Oakbloom adds to the answer ('' for none).
   const finishPart = async () => {
     const said = scanJob ? scanJob.short() : '', short = signal.aborted ? '' : said;   // 2.212: also under the model's own answer
-    try { return short + await finishNotes(); } catch (e) { console.log(`[best] ${e.message}`); return short; }
+    const rest = !signal.aborted && scanFirst && scanFirst.rest || [], sv = offertext.swedish(asked()), list = rest.length > 1 ? `${rest.slice(0, -1).join(', ')} ${sv ? 'och' : 'and'} ${rest.at(-1)}` : rest[0]; if (rest.length) scanFirst.rest = null;
+    // 2.215: several scans were attached and one part is built at a time (seen: a part of the first one under the third one's name, not a word about the others)
+    const left = !rest.length ? '' : sv ? `\n\n*Det här gäller ${scanFirst.file}. Kvar är ${list}: skriv namnet på den du vill ha härnäst.*` : `\n\n*This is about ${scanFirst.file}. Still to do: ${list}. Write the name of the one you want next.*`;
+    try { return short + await finishNotes() + left; } catch (e) { console.log(`[best] ${e.message}`); return short + left; }
   };
   const finishNotes = async () => {
     if (!usedConnector || signal.aborted || OFF.has('best')) return '';
@@ -1082,8 +1085,12 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       const filesOf = r => (r.data && Array.isArray(r.data.files) ? r.data.files.map(f => String((f && f.name) || '')) : []);
       const before = all.some(r => (r.role === 'tool' && r.data && (r.data.name === 'part_sketches' || /^This step was not run\. A part is built from a scan/.test(String(r.content || '')))) || (r.role === 'assistant' && r.data && Array.isArray(r.data.partFiles) && r.data.partFiles.length));
       const other = !!(connectors && connectors.namedAny && connectors.namedAny()) && !/cad[- ]?query/i.test(String((lastU || {}).content || ''));
+      // 2.215: the next one of several scans, named by the user and not traced yet, begins like the first one did.
+      const mineScans = [...new Set(mine.flatMap(filesOf))].filter(n => /\.(stl|obj)$/i.test(n)), next = before && mineScans.length > 1 && lastU ? require('./scanask').next(String(lastU.content), mineScans) : null;
+      const fresh = next && !all.some(r => r.role === 'tool' && r.data && r.data.name === 'part_sketches' && path.basename(String((r.data.args || {}).path || '').replace(/\\/g, '/')) === next) ? next : null;
+      if (fresh && scanJob && all[all.length - 1] === lastU && !other) { scanFirst = { file: fresh, where: 'attached' }; console.log(`[first] ${String(chatId).slice(0, 8)}: the next scan of several, ${fresh}`); }
       if (lastU && all[all.length - 1] === lastU && !before && !other) {
-        const j = require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: mine.slice(0, -1).flatMap(filesOf), parts: tools.partsList ? tools.partsList() : [] });
+        const j = require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: mine.slice(0, -1).flatMap(filesOf), parts: tools.partsList ? tools.partsList() : [], before: String((mine.at(-2) || {}).content || '') });
         // 2.214: without the add-on Scan to CAD the job begins with the card that offers it, once per chat.
         if (j && !scanJob) { if (!scanOffered()) early = tools.scanOffer(j.file); }
         else if (j) { scanFirst = j; console.log(`[first] ${String(chatId).slice(0, 8)}: a scan job in plain words; Oakbloom reads ${j.file} itself as the first step`); }
@@ -1560,7 +1567,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       if (!refused && args !== null && !namedJob && !early && !scanJob && tools.scanOffer && connectors && connectors.has(call.name) && /__(call_command|batch)$/.test(call.name) && !scanOffered()
         && !store.messages(chatId).some(r => r.role === 'assistant' && r.data && ((r.data.partFiles || []).length || r.data.design))) {   // a part made here before: its sizes are changed without the add-on
         const scans = [...new Set(store.messages(chatId).filter(r => r.role === 'user' && r.data && Array.isArray(r.data.files)).flatMap(r => r.data.files.map(f => String((f && f.name) || ''))).filter(n => /\.(stl|obj)$/i.test(n)))];
-        const r = scans.length === 1 ? tools.scanOffer(scans[0]) : null;
+        const r = scans.length ? tools.scanOffer(scans[0]) : null;
         if (r) { refused = { ...r, ok: false, notWritten: true, text: `This step was not run. ${r.text} Stop there.` }; console.log(`[addon] ${String(chatId).slice(0, 8)}: a scan job without Scan to CAD; its card is shown instead of ${call.name}`); }
       }
       if (!refused && args !== null && scanJob && !namedJob && toolNames.includes('suggest_tool') && !/cadquery/i.test(cadName() || '') &&

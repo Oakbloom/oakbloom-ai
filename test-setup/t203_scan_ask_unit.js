@@ -57,21 +57,29 @@ for (const [t, a, w] of yes) { const j = SA.job({ text: t, attached: a, parts })
 for (const [t, a] of no) { const j = SA.job({ text: t, attached: a, parts }); ok(!j, `starts no build: "${t}" -> ${j && j.file}`); }
 ok(SA.job({ text: 'Now make a STEP file of it', attached: [], earlier: ['old.stl'], parts }).file === 'old.stl', 'the one scan attached earlier in the chat');
 ok(!SA.job({ text: 'Now make a STEP file of it', attached: [], earlier: ['old.stl', 'other.stl'], parts }), 'two earlier scans: not guessed');
+// 2.215: several scans attached: the one that is named, or the first with the others left
+{ const three = ['fot.stl', 'arm.stl', 'lock.stl'], sv = 'Gör en CAD-del som STEP-fil av den här skanningen.', J = (text, o = {}) => { const j = SA.job({ text, attached: three, parts: [], ...o }); return j && [j.file, ...(j.rest || [])].join(' '); };
+  ok(J(sv) === 'fot.stl arm.stl lock.stl', 'the first, and which are left: ' + J(sv)); ok(J('Gör en CAD-del av skanningen arm') === 'arm.stl', 'the named one: ' + J('Gör en CAD-del av skanningen arm'));
+  ok(J('Gör CAD-delar av de här skanningarna') === 'fot.stl arm.stl lock.stl', 'several parts'); ok(J('Make CAD parts from arm.stl and lock.stl') === 'arm.stl lock.stl', 'two of the three'); ok(!J('Make a CAD part from these three scans'), 'perhaps one part');
+  ok(J('Scan to CAD is added. Make the CAD part from the scan fot.stl.', { attached: [], earlier: three, parts: three, before: sv }) === 'fot.stl arm.stl lock.stl', "the card's button"); ok(J('Scan to CAD is added. Use Scan to CAD for what I asked.', { attached: [], earlier: three, before: 'Make a STEP file from arm.stl' }) === 'arm.stl', "the card's button, one named"); }
 ok(JSON.stringify(SA.named('open plate.step and bracket.stl', parts)) === JSON.stringify(['bracket.stl', 'plate.step']), 'files named with their endings');
 ok(SA.named('make a bracket 40 mm wide', parts).length === 0, 'a word that is also a file name, with nothing about a scan: no file');
 ok(SA.named('the scan gear in my Parts folder', parts)[0] === 'gear.stl', 'a file named without its ending, as a scan');
+
+for (const x of ['arm.stl', 'now arm.stl please', 'nu arm', 'Gör en CAD-del av skanningen arm']) ok(SA.next(x, ['fot.stl', 'arm.stl']) === 'arm.stl', 'the next one: ' + x);
+for (const x of ['Compare it with arm.stl', 'Jämför med arm.stl', 'How big is arm.stl?', 'arm.stl should be 3 mm thicker', 'make the foot thicker', 'fot.stl and arm.stl']) ok(!SA.next(x, ['fot.stl', 'arm.stl']), 'not a next one: ' + x);
 
 // ---- 2. the loop ----
 const D = fs.mkdtempSync(path.join(os.tmpdir(), 't203a-'));
 const scan = path.join(D, 'scan-plate.stl');
 stl(scan, extrude(rect(-30, -20, 30, 20, 1), [circ(0, 0, 4, 32, true)], 5, 1));
 const ptools = p3.tools(p => p);
-async function job(words, script, { attached = true, before = false, named = false, cadquery = true, list = ['scan-plate.stl'], stopIn = null } = {}) {
+async function job(words, script, { attached = true, before = false, named = false, cadquery = true, list = ['scan-plate.stl'], stopIn = null, files = ['scan-plate.stl'] } = {}) {
   const stopper = new AbortController();
   const stored = [], events = [], cad = [], reqs = [], ran = []; let id = 0;
   const store = { messages: () => stored, addMessage: (c, role, content, d) => { stored.push({ id: ++id, role, content, data: d || {} }); return id; }, getChat: () => null };
-  if (before) stored.push({ id: ++id, role: 'user', content: 'Make a CAD part of this scan.', data: { files: [{ name: 'scan-plate.stl' }] } }, { id: ++id, role: 'assistant', content: 'The part is built.', data: { partFiles: ['scan-plate-levels.step'] } });
-  stored.push({ id: ++id, role: 'user', content: words, data: attached && !before ? { files: [{ name: 'scan-plate.stl' }] } : {} });
+  if (before) stored.push({ id: ++id, role: 'user', content: 'Make a CAD part of this scan.', data: { files: files.map(name => ({ name })) } }, { id: ++id, role: 'assistant', content: 'The part is built.', data: { partFiles: ['scan-plate-levels.step'] } });
+  stored.push({ id: ++id, role: 'user', content: words, data: attached && !before ? { files: files.map(name => ({ name })) } : {} });
   const cadDef = { type: 'function', function: { name: 'cad__call_command', description: '[CAD] Run one command.', parameters: { type: 'object', properties: { id: { type: 'string' }, params: { type: 'object' } } } } };
   const sugDef = { type: 'function', function: { name: 'suggest_tool', description: 'Offer a program.', parameters: { type: 'object', properties: { id: { type: 'string', enum: ['cadquery'] }, reason: { type: 'string' } } } } };
   const cadRun = async args => {
@@ -129,6 +137,13 @@ async function job(words, script, { attached = true, before = false, named = fal
   // a part of this scan is built already: the next message is the model's
   r = await job('Now make the STEP file with a bigger hole from the scan', ['Done.'], { before: true });
   ok(r.reqs.length === 1 && !r.traced.length, 'not again after a part is built');
+  // 2.215: two scans attached: the first is built, the answer names the other; named, that one is built next. A question about it is not a job
+  fs.copyFileSync(scan, path.join(D, 'scan-lid.stl')); const both = ['scan-plate.stl', 'scan-lid.stl'];
+  r = await job('Make a CAD part as a STEP file from this scan.', ['Never asked for.'], { files: both, list: both });
+  ok(r.traced.length === 1 && /scan-plate\.stl/.test(JSON.stringify(r.traced[0].data.args)) && /This is about scan-plate\.stl\. Still to do: scan-lid\.stl\./.test(r.answer), 'two scans: ' + r.answer.slice(-200));
+  r = await job('Gör en CAD-del som STEP-fil av den här skanningen.', ['Aldrig.'], { files: both, list: both }); ok(/Det här gäller scan-plate\.stl\. Kvar är scan-lid\.stl:/.test(r.answer), r.answer.slice(-200));
+  r = await job('scan-lid.stl', ['Never asked for.'], { before: true, files: both, list: both }); ok(r.traced.length === 1 && /scan-lid/.test(JSON.stringify(r.traced[0].data.args)), 'the next one, by its name');
+  r = await job('How big is scan-lid.stl?', ['60 by 40.'], { before: true, files: both, list: both }); ok(!r.traced.length, 'a question about the other one');
   // the user named another program for the job: it does the job
   r = await job('Use OtherCAD to make a CAD part from this scan', ['Done.'], { named: true, cadquery: false });
   ok(!r.traced.length && !r.ran.includes('suggest_tool'), 'another program named: Oakbloom stays out: ' + r.ran.join(' '));

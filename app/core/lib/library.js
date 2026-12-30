@@ -13,6 +13,16 @@ const MADE = /^(make_picture|edit_picture|make_video|make_speech|make_music)$/, 
 const bare = f => f.replace(/^\.\.\/Projects\/[^/]+\//, '');   // as a chat in that project names it
 const first = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 120);
 
+// The part files that a step in a connected program exported or saved, by its own words ({ id: 'file.export_step', params: { path } }, also in a batch).
+function exported(name, args) {
+  const out = new Set(), OUT = /export|save/i;
+  const files = v => { if (typeof v === 'string') { if (kindOf(v.trim()) === 'part') out.add(v.trim().split(/[\\/]/).pop()); } else if (v && typeof v === 'object') Object.values(v).forEach(files); };
+  const walk = v => { if (!v || typeof v !== 'object') return; if (!Array.isArray(v) && [v.id, v.command, v.action, v.tool].some(x => typeof x === 'string' && OUT.test(x))) files(v); else Object.values(v).forEach(walk); };
+  let a = null; try { a = JSON.parse(args); } catch { /* none kept */ }
+  if (OUT.test(String(name).split('__').pop())) files(a); else walk(a);
+  return out;
+}
+
 // rows: store.makers(). there(file): { title, mtime } of a file that is there (title: a page's own), else null. part(name): is this part there?
 // image(id): is the picture there? folderOf(project): its folder's name.
 function make(rows, { there, part, image, folderOf = () => null }) {
@@ -21,7 +31,7 @@ function make(rows, { there, part, image, folderOf = () => null }) {
   for (const r of rows) {
     const from = { chat: r.chat, chatTitle: r.title, at: time(r.at) };
     if (r.role === 'assistant') {
-      for (const p of list(r.partFiles)) if (typeof p === 'string') add(`part:${path.basename(p)}`, { kind: 'part', part: path.basename(p), name: path.basename(p), ...from });
+      for (const p of list(r.partFiles)) if (typeof p === 'string' && kindOf(p) === 'part') add(`part:${path.basename(p)}`, { kind: 'part', part: path.basename(p), name: path.basename(p), ...from });
       for (const m of String(r.content).matchAll(/^[ \t]*```html[^\n]*\n([\s\S]*?)^[ \t]*```/gim)) if (m[1].length > 80 && /<(html|body|canvas|script|div|svg|style)[\s>]/i.test(m[1])) {
         const page = pages.answerPage(r.chat, m[1]), title = /<title/i.test(m[1]) ? pages.nameOf(pages.nameOf(page)) : '';
         add(page, { kind: 'page', html: m[1], page, name: title || first(r.title), inAnswer: true, ...from });
@@ -34,6 +44,10 @@ function make(rows, { there, part, image, folderOf = () => null }) {
       continue;
     }
     if (!r.ok || r.notWritten) continue;
+    if (/__/.test(r.name || '')) {                           // 2.215: a part that a CAD program wrote for the model
+      for (const f of exported(r.name, r.args)) add(`part:${f}`, { kind: 'part', part: f, name: f, ...from });
+      continue;
+    }
     if (MADE.test(r.name)) {
       for (const i of list(r.images)) if (i && i.id) add(`image:${i.id}`, { kind: /\.(mp4|wav|mp3)$/.test(i.id) ? 'sound' : 'picture', image: i.id, name: first(r.asked) || 'Picture', ...from });
       continue;
@@ -61,4 +75,4 @@ function make(rows, { there, part, image, folderOf = () => null }) {
   }
   return out;
 }
-module.exports = { make, kindOf };
+module.exports = { make, kindOf, exported };

@@ -6,7 +6,8 @@
 //   a letter wrong in the name).
 // - ask(text): do the words want a CAD part made from a scan (English or Swedish, small spelling mistakes)? Not a
 //   question about the file, a comparison, a measurement or a print.
-// - job({ text, attached, earlier, parts }): the one scan the job is about, or null.
+// - job({ text, attached, earlier, parts, before }): the one scan the job is about, or null. 2.215: with several attached, the one the words
+//   name, or else the first, with the others in `rest` (the answer says so). before: the message before, for the card's "Scan to CAD is added.".
 'use strict';
 const SCAN = /\.(stl|obj)$/i, CAD = /\.(stl|step|stp|3mf|obj|iges|igs|ply)$/i;
 const low = s => String(s || '').toLowerCase();
@@ -58,17 +59,33 @@ function ask(text) {
   return any(ws, MAKE) && any(ws, TARGET);
 }
 
-function job({ text = '', attached = [], earlier = [], parts = [] } = {}) {
+// Of several scans: the one that the words name (then nothing is left), or the first and which ones are left.
+function pick(text, scans, where) {
+  const said = named(text, scans);
+  if (said.length === 1) return { file: said[0], where };
+  // "a CAD part from these two scans": perhaps one part, scanned in halves. That is for the model to ask about.
+  const many = /\b(parts|\p{L}*delar\p{L}*|each|every|separate\p{L}*|separat\p{L}*|varje|var och en|varsin)(?!\p{L})/iu.test(text);
+  if (!many && (said.length > 1 || /(?<!\p{L})(these|those|two|both|dessa|de här|båda|bägge|två|\d)(?!\p{L})[^.!?]{0,20}(scans|skanningar|files|filer|stl)/iu.test(text))) return null;
+  const list = said.length ? said : scans;
+  return { file: list[0], where, ...(list.length > 1 ? { rest: list.slice(1) } : {}) };
+}
+// After one of several scans: the next one, named by the user ("arm.stl", "now arm.stl please", "gör en CAD-del av arm"). Null for a question, a comparison, a change.
+function next(text, scans) {
+  const said = named(`scan ${text}`, scans); if (said.length !== 1 || /\?\s*$/.test(text)) return null;
+  const ws = words(low(text).replace(low(said[0]), ' ').replace(low(said[0]).replace(/\.[^.]+$/, ''), ' '));
+  return ask(text) || (ws.length <= 4 && !any(ws, NOT) && !ws.some(w => /\d/.test(w))) ? said[0] : null;
+}
+function job({ text = '', attached = [], earlier = [], parts = [], before = '' } = {}) {
   if (!ask(text)) return null;
-  const now = attached.filter(n => SCAN.test(n));
-  if (now.length === 1) return { file: now[0], where: 'attached' };
-  if (now.length > 1) return null;
+  const now = [...new Set(attached.filter(n => SCAN.test(n)))];
+  if (now.length) return pick(text, now, 'attached');
+  const old = [...new Set(earlier.filter(n => SCAN.test(n)))];
+  if (old.length > 1 && /^scan to cad is (added|updated)\b/i.test(String(text).trim())) return pick(before, old, 'attached');   // the card's button: what was asked before it
   const said = named(text, parts);
   const scans = said.filter(n => SCAN.test(n));
   if (scans.length === 1) return { file: scans[0], where: 'parts' };
   if (scans.length > 1) return null;
-  const old = [...new Set(earlier.filter(n => SCAN.test(n)))];
   return old.length === 1 && !said.length ? { file: old[0], where: 'attached' } : null;
 }
 
-module.exports = { named, ask, job, apart };
+module.exports = { named, ask, job, next, apart };

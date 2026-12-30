@@ -251,9 +251,10 @@ function makeTurn() {
         b.before(o);
       }
     }
+    // (2.215: not on a step the user said no to: nothing was made)
     // 2.59.2: a CAD program's export into the Parts folder (STEP, STL, .sc): Show in folder on the step line.
     if (ev.args && !s._partFile) s._partFile = partFileIn(ev.args);
-    if (s._partFile && ev.status === 'done' && !s.querySelector('.open-parts')) {
+    if (s._partFile && ev.status === 'done' && ev.summary !== 'not allowed by you' && !s.querySelector('.open-parts')) {
       const b = el('button', 'open-ws open-parts', 'Show in folder'); b.type = 'button'; b.title = `Show ${s._partFile} in the Parts folder`;
       b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); b.blur(); openPartFile(s._partFile, b); });
       if (Part3D.VIEW.test(s._partFile)) buttons().append(Part3D.button(s._partFile, { isBuilt: true }));
@@ -2965,7 +2966,7 @@ async function printChat(id) {
   // 2.206: Oakbloom's window on Linux prints by itself: window.print() does nothing there (linux/window.js says why).
   setTimeout(printNow, 300);
 }
-function printNow() { if (GNOMEWIN) sayToWindow('print'); else { paperName(true); window.print(); } }
+function printNow() { if (GNOMEWIN) sayToWindow(`print:${(paper && paper.dataset.name) || ''}`); else { paperName(true); window.print(); } }
 fromWindow(d => {
   if (!d.printed) return;
   clearPaper();
