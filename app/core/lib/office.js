@@ -350,6 +350,18 @@ const typedNumber = v => {
   return d ? d.serial : pct ? parseFloat(pct[1].replace(',', '.')) / 100 : null;
 };
 // 2.203: what the formulas come to (lib/formulas.js): written into the file, for programs that only show it, and told to the model.
+// 2.209: "Remaining" as the sum of the costs alone, with the income in the row right above the first of them (seen: -22,199 where 9,801 was left).
+const LEFT = /^\s*(?:(?:money|amount|what(?:'s| is))\s+)?(?:remaining|left|balance|kvar|återstår|saldo)(?![\p{L}\p{N}])/iu, INCOME = /^\s*(?:(?:monthly|total|net|månads)[\s-]*)?(?:income|salary|wages?|inkomst(?:er)?|nettolön|lön)(?![\p{L}\p{N}]|\s+tax)/iu;
+function incomeLeftOut(rows) {
+  const found = [], label = r => (Array.isArray(r) ? r.find(v => v != null && v !== '') : null);
+  rows.forEach((r, ri) => { if (LEFT.test(String(label(r) ?? ''))) r.forEach((v, ci) => {
+    const f = String((v && typeof v === 'object' ? v.formula : v) ?? '').replace(/\$/g, ''), m = /^\s*=\s*SUM\(\s*([A-Z]{1,3})(\d+)\s*:\s*([A-Z]{1,3})(\d+)\s*\)\s*$/i.exec(f), me = colName(ci);
+    if (!m || m[1].toUpperCase() !== me || m[3].toUpperCase() !== me || +m[4] > ri || +m[2] < 2) return;
+    const above = rows[+m[2] - 2]; if (Array.isArray(above) && INCOME.test(String(label(above) ?? '')) && numOf(above[ci]) > 0) found.push({ cell: me + (ri + 1), formula: f.trim(), income: me + (+m[2] - 1) });
+  }); });
+  return found;
+}
+
 // The rows as they are written, with [{ cell, value | error, total }] for the formulas.
 function counted(list) {
   const rows = list.map(s => rowsOf(s)), at = require('./formulas').calculator(list.map((s, i) => ({ name: s.name, rows: rows[i] })), typedNumber), found = [];
@@ -605,10 +617,12 @@ function build(args, pics = new Map()) {
     const bare = empty.length ? `Nothing stands in ${empty.slice(0, 5).join(', ')}, in the total's row under a column of numbers. If that column can be added up, make the file again with its total too.` : '';
     const blankRows = []; for (const x of sheets) (x.rows || []).forEach((r, i) => { if (i > 2 && Array.isArray(r) && typeof r[0] === 'string' && r[0].length < 60 && (isTotal(r) || /\b(?:remaining|left over|left|balance|difference|result|kvar|återstår|saldo|resultat)\b/i.test(r[0])) && r.slice(1).every(v => v == null || v === '') && r.length > 1 && counts(x.rows[i - 1][1]) | counts(x.rows[i - 2][1])) blankRows.push(`${r[0]} (row ${i + 1})`); });
     const hollow = blankRows.length ? `No number stands beside ${blankRows.slice(0, 4).join(', ')}. Make the file again with a formula there.` : '';
+    const leftOut = sheets.flatMap(s => incomeLeftOut(s.rows || []));
+    const income = leftOut.length ? `Check what is left: ${leftOut.slice(0, 3).map(x => `${x.cell} (${x.formula}) adds up the costs but leaves out ${x.income}, the income right above them`).join('; ')}. If it is meant to be what is left of the income, make the file again with the income in it.` : '';
     const right = moved.length ? `A total stood in the wrong column and was moved: ${moved.slice(0, 5).join('; ')}.` : '';
     const aim = [stepped.length ? `A formula took the wrong row and was mended: ${stepped.slice(0, 5).join('; ')}.` : '', mended.length ? `A formula pointed at an empty row and was mended: ${mended.slice(0, 5).join('; ')}.` : '', nowhere.length ? `A formula points at an empty row: ${nowhere.slice(0, 5).join('; ')}. Make the file again with the right cell.` : ''].filter(Boolean).join(' ');
     const lost = nowhere.length || all.some(x => x.error) ? whereThings(sheets).trim() : '';
-    const note = [changed, right, aim, hollow, check, bare, values, lost, beside].filter(Boolean).join('\n');
+    const note = [changed, right, aim, hollow, check, income, bare, values, lost, beside].filter(Boolean).join('\n');
     return { buffer, kind: 'excel', note, summary: `Excel workbook, ${sheets.length} sheet${sheets.length > 1 ? 's' : ''}, ${cells.toLocaleString('en-GB')} rows` };
   } catch (e) { return { error: e.message }; }
 }

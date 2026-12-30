@@ -14,7 +14,7 @@ function folderOf(name, e) {
 }
 const VAR = /^\$(?:\{(home|env:\w+)\}|(env:\w+|home)(?![\w:?]))/i;
 const LIT = "(?:'[^'\u2018-\u201b\\r\\n]*'|\"[^\"$`\u201c-\u201e\\r\\n]*\"|\\d+(?:\\.\\d+)?(?:[KMGT]B)?|\\$true|\\$false|\\$null|\\(Get-Date\\)(?:\\.Add(?:Days|Hours|Minutes)\\(-?\\d+\\))?)";
-const PROP = '\\$_(?:\\.\\w+)+(?![\\w(\\[])', TEST = `(?:-not\\s+)?(?:${PROP}(?:\\s+-[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch)\\s+${LIT})?)`;
+const PROP = '\\$_(?:\\.\\w+)+(?![\\w(\\[])', TEST = `(?:-not\\s+)?(?:${PROP}(?:\\s+-[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch)\\s+${LIT}|\\s+-[ci]?(?:not)?in\\s+(?:@\\(\\s*${LIT}(?:\\s*,\\s*${LIT})*\\s*\\)|${LIT}(?:\\s*,\\s*${LIT})*))?)`;
 // 2.209: ( ) around such comparisons and nothing else: whatever else a bracket holds in PowerShell can be a command that runs.
 const TESTS = `${TEST}(?:\\s+-(?:and|or)\\s+${TEST})*`, PART = `(?:${TEST}|(?:-not\\s+)?\\(\\s*${TESTS}\\s*\\))`;
 const FILTER = new RegExp(`^\\{\\s*${PART}(?:\\s+-(?:and|or)\\s+${PART})*\\s*\\}`, 'i');           // { $_.Status -eq 'Error' -and ... }

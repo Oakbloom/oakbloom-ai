@@ -131,7 +131,11 @@ for (const t of ['Month,Amount\nJan,1250.00\nMar,310.50\n', 'Month;Amount\nJan;1
 { const f = (to, zone = 'Europe/Stockholm', more = '') => `BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VTIMEZONE\nTZID:${zone}\nBEGIN:STANDARD\nDTSTART:19701025T030000\nTZOFFSETFROM:+0300\nTZOFFSETTO:${to[0]}\nTZNAME:X\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:19700329T020000\nTZOFFSETFROM:+0200\nTZOFFSETTO:${to[1]}\nEND:DAYLIGHT\nEND:VTIMEZONE\nBEGIN:VEVENT\nUID:a\nDTSTAMP:20270101T000000Z\nDTSTART;TZID=${zone}:20270114T093000\nDTEND;TZID=${zone}:20270714T101500\n${more}SUMMARY:Dentist\nEND:VEVENT\nEND:VCALENDAR\n`;
   let m = ics.mend(f(['+0200', '+0300'])); assert(/^DTSTART:20270114T083000Z$/m.test(m.text) && /^DTEND:20270714T081500Z$/m.test(m.text) && !/VTIMEZONE|TZID/.test(m.text) && m.said.length === 1, m.text);
   const good = f(['+0100', '+0200']); assert.equal(ics.mend(good).text, good, 'a right one stays'); const own = f(['+0200', '+0300'], 'My zone'); assert.equal(ics.mend(own).text, own, 'a zone nobody knows stays');
-  m = ics.mend(f(['+0200', '+0300'], undefined, 'RRULE:FREQ=WEEKLY\n')); assert(/DTSTART;TZID=Europe\/Stockholm:20270114T093000/.test(m.text) && !/VTIMEZONE/.test(m.text), 'every week at 9:30, also in summer time'); }
+  m = ics.mend(f(['+0200', '+0300'], undefined, 'RRULE:FREQ=WEEKLY\n')); assert(/DTSTART;TZID=Europe\/Stockholm:20270114T093000/.test(m.text) && !/VTIMEZONE/.test(m.text), 'every week at 9:30, also in summer time');
+  // named, but not in the file
+  const g = (zone, more = '') => f(['+0100', '+0200'], zone, more).replace(/BEGIN:VTIMEZONE[^]*END:VTIMEZONE\n/, '');
+  m = ics.mend(g()); assert(/^DTSTART:20270114T083000Z$/m.test(m.text) && /^DTEND:20270714T081500Z$/m.test(m.text) && m.said.length === 1 && /not in the file/.test(m.said[0]), m.text);
+  for (const t of [g(undefined, 'RRULE:FREQ=WEEKLY\n'), g('My own zone'), f(['+0100', '+0200'])]) { m = ics.mend(t); assert.equal(m.text, t); assert.equal(m.said.length, 0); } }
 // 2.209: loan formulas, against the examples in Excel's own help; and the end of a long table is told
 { const { calculator } = require(path.join(LIB, 'formulas')), v = f => calculator([{ name: 'a', rows: [[{ formula: f }]] }], () => null)(0, 0, 0), is = (f, x) => assert(Math.abs(v(f) - x) < 0.005, `${f} = ${v(f)}`);
   is('PMT(0.08/12,10,10000)', -1037.03); is('PMT(0.06/12,18*12,0,50000)', -129.08); is('IPMT(0.1/12,1,36,8000)', -66.67); is('IPMT(0.1,3,3,8000)', -292.45); is('PPMT(0.1/12,1,24,2000)', -75.62); is('PPMT(0.08,10,10,200000)', -27598.05);
@@ -145,11 +149,17 @@ for (const t of ['Month,Amount\nJan,1250.00\nMar,310.50\n', 'Month;Amount\nJan;1
   assert.equal(left('At 9 in the morning or in the evening?', [{ role: 'user', content: q }]), ''); assert.equal(left("I can't recall.", [{ role: 'user', content: 'Remind me what a triangle is.' }]), '');
   assert.equal(left("I'll remind you of the rule: a triangle has three sides.", rows('Remind me what a triangle is.', 'x.md')), '');
   assert(notAFact(q) && notAFact('Påminn mig på fredag att ringa Eva') && !notAFact('Remember that I am a welder.') && !notAFact('Remind me at 9, and remember that my dentist is Eva.') && !notAFact('Remind me what a triangle is.')); }
+{ const { onlyThisAnswer: o } = require(path.join(LIB, 'callfix')), f = 'Asks for explanations in English and prefers concise word-count-targeted answers (e.g., ~250 words)';
+  assert(o(f, 'Explain in about 250 words how a heat pump works.')); for (const q of ['I prefer short answers.', 'Answer in 100 words from now on.', 'Kom ihåg att jag vill ha korta svar', 'Jag vill ha korta svar']) assert.equal(o(f, q), '', q);
+  for (const x of ['The user is a welder and lives in Borås.', 'Likes sailing.', 'Wants to learn Spanish.']) assert.equal(o(x, 'I am a welder.'), '', x); }
 // 2.209: a reminder: the calendar file is offered, once
 { const left = require(path.join(LIB, 'callfix')).leftUndone, u = c => ({ role: 'user', content: c }), step = path => ({ role: 'tool', content: 'ok', data: { name: 'write_file', ok: true, args: { path } } }), no = "I can't actually set reminders on your computer.";
   assert(/ends in \.ics/.test(left(no, [u('Remind me tomorrow at 9 to call the dentist.'), step('set_reminder.js')]))); assert(/\.ics/.test(left('Jag kan tyvärr inte påminna dig.', [u('Påminn mig imorgon kl 9')])));
   assert.equal(left(no, [u('Remind me tomorrow at 9 to call the dentist.'), step('dentist.ics')]), ''); assert.equal(left(no, [u('Can you set reminders?')]), ''); assert.equal(left('Your calendar file is ready.', [u('Remind me at 9'), step('dentist.ics')]), ''); }
 // 2.209: a list of facts has no sum in it; a table's own total row still is checked
+{ const note = (last, first = ['Income', 32000], mid = [['Rent', -11500], ['Food', -4800]]) => office.build({ path: 'a.xlsx', sheets: [{ rows: [['What', 'Amount'], first, ...mid, last] }] }).note, bad = /Check what is left: B5 \(=SUM\(B3:B4\)\) adds up the costs but leaves out B2/;
+  assert.match(note(['Remaining', '=SUM(B3:B4)']), bad); assert.match(note(['Kvar', '=SUM($B$3:$B$4)'], ['Lön', 32000]), /leaves out B2/); assert.match(note(['Left', '=SUM(B3:B4)'], undefined, [['Rent', 11500], ['Food', 4800]]), bad);
+  for (const [last, first] of [[['Remaining', '=SUM(B2:B4)']], [['Remaining', '=B2+SUM(B3:B4)']], [['Total costs', '=SUM(B3:B4)']], [['Balance', '=SUM(B3:B4)'], ['Opening', 500]], [['Remaining', '=SUM(B3:B4)'], ['Income tax', 900]]]) assert.doesNotMatch(note(last, first), /what is left/, String(last)); }
 { const note = rows => office.build({ path: 'a.xlsx', sheets: [{ rows }] }).note, wrong = /Check the total/;
   assert(!wrong.test(note([['Item', 'Value'], ['Loan amount (kr)', 285000], ['Interest rate (year)', '4.35%'], ['Term (months)', 60], ['Monthly payment (kr)', 5293.84], ['Total interest paid (kr)', 32630.61], ['Total repaid (kr)', 317630.61]])));
   assert(!wrong.test(note([['Loan amount', 285000], ['Interest rate (annual)', 0.0435], ['Term (years)', 5], ['Number of payments', 60], ['Monthly payment', 5293.84], ['Total interest', 32630.67], ['Total payments', 317630.67]])));

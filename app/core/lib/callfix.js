@@ -109,6 +109,10 @@ const reminderAsked = said => REMIND.test(String(said || '')) && TIMED.test(Stri
 const notAFact = said => (reminderAsked(said) && !/\b(?:remember|forget|keep in mind|memory|kom ihåg|glöm|minnet)\b/iu.test(said) ? 'Not saved: a reminder for one day is not a lasting fact about the user, and memory reminds nobody. A calendar file (.ics) made with write_file, with an alarm at that time, does.' : '');
 // Any other way to say no to a reminder for a day or time (seen: "I can't actually do that. … doesn't have a scheduler or alarm feature, so I can't ping you").
 const NOT_ABLE = /\b(?:can(?:no|['’])t|can not|unable|not able|(?:don|doesn)['’]t have|has no|have no|there(?:['’]s| is) no)\b|\bkan\b[^.\n]{0,20}\b(?:inte|ej)\b|\bhar ingen\b/iu;
+// How one answer was to be, saved as how the user always wants it (seen: "prefers ~250 words", after "in about 250 words" was said once).
+const WISH = /\b(?:asks?|prefers?|wants?|likes?|föredrar|vill ha)\b[^\n]{0,80}\b(?:answers?|explanations?|repl(?:y|ies)|responses?|words?|summar(?:y|ies)|texts?|svar|förklaringar|ord)\b/iu;
+const LASTING = /\b(?:always|never|from now on|in (?:the )?future|every (?:time|answer)|all (?:my|your) (?:chats|answers)|remember|memory|prefer|usually|i (?:like|want|hate) (?:my|your|short|long|brief|concise|simple)|alltid|aldrig|framöver|hädanefter|i fortsättningen|kom ihåg|minnet|föredrar|brukar|jag vill (?:alltid )?ha (?:korta|långa|enkla))\b/iu;
+const onlyThisAnswer = (fact, said) => (WISH.test(String(fact || '')) && !LASTING.test(String(said || '')) ? 'Not saved: that was how the user wanted this answer, not how they want every answer.' : '');
 function noReminder(text, rows) {
   const at = rows.map(r => r.role).lastIndexOf('user'); if (at < 0 || !REMIND.test(String(rows[at].content || '')) || !(CANNOT.test(String(text || '')) || (reminderAsked(rows[at].content) && (WILL.test(String(text || '')) || NOT_ABLE.test(String(text || '')))))) return '';
   if (rows.slice(at + 1).some(r => r.role === 'tool' && /\.ics\b/i.test(JSON.stringify((r.data && r.data.args) || '')))) return '';
@@ -138,4 +142,4 @@ function brokenAt(text) {
   try { JSON.parse(t); return ''; } catch (e) { const m = /position (\d+)/.exec(e.message), at = m ? +m[1] : t.length; return ` (it breaks after …${JSON.stringify(t.slice(Math.max(0, at - 80), at))})`; }
 }
 
-module.exports = { readable, brokenAt, mend, onlyPromised, leftUndone, notAFact };
+module.exports = { readable, brokenAt, mend, onlyPromised, leftUndone, notAFact, onlyThisAnswer };

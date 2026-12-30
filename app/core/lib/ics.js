@@ -15,12 +15,18 @@ function zones(t, said) {
     const told = [...b.matchAll(/^TZOFFSETTO:([-+])(\d\d)(\d\d)/gm)].map(m => (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]));
     if (told.some(x => !real.includes(x))) wrong.add(zone);
   }
+  // Named in an event, but not in the file: every zone must be (RFC 5545), and some calendars guess or refuse.
+  const there = new Set((t.match(BLOCK) || []).map(b => (/^TZID:([^\r\n]+?)\s*$/m.exec(b) || [])[1])), missing = new Set([...t.matchAll(/^(?:DTSTART|DTEND);TZID="?([^":;\r\n]+)"?:/gm)].map(m => m[1]).filter(z => !there.has(z) && away(z, Date.UTC(year, 0, 10)) !== null));
+  const bad = [...wrong]; for (const z of missing) wrong.add(z);
   if (!wrong.size) return t;
+  const before = t;
   t = t.replace(BLOCK, b => (wrong.has((/^TZID:([^\r\n]+?)\s*$/m.exec(b) || [])[1]) ? '' : b));
   t = t.replace(/^BEGIN:VEVENT\r?\n[\s\S]*?^END:VEVENT[ \t]*$/gm, ev => (/^RRULE/m.test(ev) ? ev : ev.replace(/^(DTSTART|DTEND);TZID="?([^":;\r\n]+)"?:(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)[ \t]*$/gm, (m, k, z, ...d) => {
     if (!wrong.has(z)) return m; const at = Date.UTC(+d[0], d[1] - 1, +d[2], +d[3], +d[4], +d[5]); let ms = at - away(z, at) * 60000; ms = at - away(z, ms) * 60000;
     return `${k}:${new Date(ms).toISOString().replace(/[-:]|\.\d+/g, '')}`; })));
-  said.push(`the hours of the time zone ${[...wrong].join(', ')} were wrong and are taken out; the times are in UTC now and show right in the user's calendar`);
+  if (t === before) return t;
+  if (bad.length) said.push(`the hours of the time zone ${bad.join(', ')} were wrong and are taken out; the times are in UTC now and show right in the user's calendar`);
+  if (missing.size) said.push(`the time zone ${[...missing].join(', ')} was named but not in the file; the times are in UTC now and show right in the user's calendar`);
   return t;
 }
 function mend(text, now = new Date()) {
