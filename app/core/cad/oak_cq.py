@@ -86,6 +86,34 @@ for _name in ('sketch', 'line', 'circle', 'rectangle', 'spline') + ADDED_SOLID:
     setattr(_Kept, _name, _keeping(_name))
 
 
+def _stl_box(data):
+    """Lowest and highest corner of a binary STL's points (None when it is not one)."""
+    import struct
+    import numpy as np
+    if not data or len(data) < 84:
+        return None
+    n = struct.unpack('<I', data[80:84])[0]
+    if n < 1 or len(data) < 84 + 50 * n:
+        return None
+    v = np.frombuffer(data, dtype=np.dtype([('n', '<f4', 3), ('v', '<f4', (3, 3)), ('a', '<u2')]), count=n, offset=84)['v'].reshape(-1, 3)
+    return v.min(0), v.max(0)
+
+
+def _mid_moved(before, path):
+    """'the part's middle moved: x 0 -> 5' when a rebuild moved the middle of the part's box by more than 0.05 mm."""
+    try:
+        with open(path, 'rb') as f:
+            b1 = _stl_box(f.read())
+        b0 = _stl_box(before)
+        if b0 is None or b1 is None:
+            return ''
+        m0, m1 = (b0[0] + b0[1]) / 2, (b1[0] + b1[1]) / 2
+        out = [f"{'xyz'[i]} {_n(round(float(m0[i]), 2))} -> {_n(round(float(m1[i]), 2))}" for i in range(3) if abs(float(m1[i] - m0[i])) > 0.05]
+        return "the part's middle moved: " + ', '.join(out) if out else ''
+    except Exception:
+        return ''
+
+
 class Session:
     def __init__(self):
         self.carry = {}     # 2.205: the steps added to a part whose scan is being built again (design path -> steps)
@@ -488,7 +516,10 @@ class Session:
                     moved = '; ' + ', '.join(f'added step {i} moved {round(abs(sh), 2):g} mm with its wall' for i, sh in self.moved)
                 except Exception as e:
                     sys.stderr.write(f'[oak_cq] added steps: new places not written ({str(e)[:120]})\n')
-            return {'changed': said, 'rebuilt': how + moved, 'step': stem + '.step', 'stl': stem + '.stl',
+            # 2.215: a size that moves one wall only moves the part's middle. "A hole in the middle of the bottom" was then
+            # cut at the old middle (5 mm off) and the user was told nothing: the answer names the new middle in words.
+            mid = _mid_moved(keep.get('.stl'), stem + '.stl') if 'midsaid' not in os.environ.get('OAK_OFF', '') else ''
+            return {'changed': said, 'rebuilt': how + moved, **({'middle': mid} if mid else {}), 'step': stem + '.step', 'stl': stem + '.stl',
                     'note': "the part's own files were built again in place (the earlier version is replaced); file.export_step {path} saves a copy under another name" + self.list_again(script, stem)}
         if cmd in ('file.export_step', 'file.export_stl'):
             ext = '.step' if cmd == 'file.export_step' else '.stl'
