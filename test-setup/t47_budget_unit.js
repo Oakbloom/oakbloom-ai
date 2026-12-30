@@ -41,7 +41,7 @@ for (const [name, full, short] of [['SolidCraft', solid, shortSolid], ['Measurer
 }
 const connectors = { DEFS: shortSolid, has: () => false };
 const notes = [{ name: 'SolidCraft', instructions: '', guide: tb.SOLIDCRAFT_STEPS, partsDir: 'C:\\Users\\Someone\\Documents\\Oakbloom Parts', scan: true }];
-const suggest = { DEFS: tb.suggestDefs(tb.CATALOG.filter(t => !t.helper && t.offer !== 'connect')) };
+const suggest = { DEFS: tb.suggestDefs(tb.CATALOG.filter(t => !t.helper && !t.addon && t.offer !== 'connect')) };
 const pics = { definitions: () => pictures.DEFS };
 const vids = { definitions: () => [...pictures.DEFS, pictures.DEF_VIDEO] };
 const talks = { definitions: () => [...pictures.DEFS, pictures.DEF_VIDEO, L('speech.js').DEF] };

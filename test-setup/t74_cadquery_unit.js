@@ -4,7 +4,7 @@
 // and the saved script that builds the same part on its own.
 'use strict';
 const assert = require('assert'), path = require('path'), fs = require('fs'), os = require('os'), { spawn, execFileSync } = require('child_process');
-const TB = require('../app/core/lib/toolbox.js'), BP = require('../app/core/lib/bestpart.js');
+const TB = require('../app/core/lib/toolbox.js'), BP = require('../addons/scan-to-cad/lib/bestpart.js');
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 
 const t = TB.CATALOG.find(x => x.id === 'cadquery');

@@ -11,13 +11,13 @@
 'use strict';
 const assert = require('assert'), path = require('path'), fs = require('fs'), os = require('os'), { execFileSync } = require('child_process');
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
-const BP = require('../app/core/lib/bestpart.js');
+const BP = require('../addons/scan-to-cad/lib/bestpart.js');
 ok(BP.sidesWorthTrying({ w05: 76, b05: 79 }) && !BP.sidesWorthTrying({ w05: 45, b05: 40 }) && !BP.sidesWorthTrying({ w05: 98, b05: 97 }), 'the sides build is tried whenever the levels build is not close (not when it is no starting point at all)');
 ok(BP.sidesBetter({ w05: 94, b05: 95, w01: 65, b01: 65 }, { w05: 76, b05: 79, w01: 57, b01: 58 }, { sides: 140, levels: 45 }), 'a clearly closer sides build takes over');
 ok(!BP.sidesBetter({ w05: 84, b05: 82, w01: 34, b01: 33 }, { w05: 82, b05: 80, w01: 65, b01: 63 }, { sides: 116, levels: 95 }), 'not one with more faces that is a little closer at 0.5 mm and far worse at 0.1 mm');
 const PY = process.env.CQ_PY;
 if (!PY) { console.log(`t116_new_parts_unit: ${n} passed (the rest skipped: set CQ_PY to a python with CadQuery)`); process.exit(0); }
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't116-')), CAD = path.join(__dirname, '..', 'app', 'core', 'cad');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't116-')), CAD = path.join(__dirname, '..', 'addons', 'scan-to-cad', 'cad');
 const r = JSON.parse(execFileSync(PY, ['-c', `import sys, json, math, os; sys.path.insert(0, ${JSON.stringify(CAD)})
 import numpy as np, cadquery as cq, oak_levels as L, oak_skin as S
 box = lambda x0, y0, z0, x1, y1, z1: cq.Solid.makeBox(x1 - x0, y1 - y0, z1 - z0, cq.Vector(x0, y0, z0))

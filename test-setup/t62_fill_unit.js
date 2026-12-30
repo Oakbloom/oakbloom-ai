@@ -2,7 +2,7 @@
 // commands that build them (bestpart.fillCommands). node test-setup/t62_fill_unit.js
 'use strict';
 const path = require('path'), assert = require('assert');
-const F = require('../app/core/lib/fill.js'), BP = require('../app/core/lib/bestpart.js'), p3 = require('../app/core/lib/parts3d.js');
+const F = require('../addons/scan-to-cad/lib/fill.js'), BP = require('../addons/scan-to-cad/lib/bestpart.js'), p3 = require('../app/core/lib/parts3d.js');
 
 // A closed mesh from quads and triangles (outward faces), as a flat list of numbers like readMesh gives.
 const T = [];

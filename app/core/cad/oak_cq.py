@@ -21,6 +21,23 @@ SAFE = re.compile(r'^[\sA-Za-z0-9_.+\-*/()]*$')
 MATH = {k: getattr(math, k) for k in ('pi', 'sqrt', 'sin', 'cos', 'tan', 'atan2', 'radians', 'degrees')}
 
 
+
+def scan_dir():
+    """The Python of the add-on Scan to CAD (2.214): the app says where it is; in a checkout of the repository, addons/scan-to-cad."""
+    d = os.environ.get('OAK_SCAN_DIR') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'addons', 'scan-to-cad', 'cad')
+    if not os.path.isfile(os.path.join(d, 'oak_scan.py')):
+        raise CadError('Scan to CAD is not added to Oakbloom on this computer')
+    return os.path.abspath(d)
+
+
+def scan_addon():
+    d = scan_dir()
+    if d not in sys.path:
+        sys.path.append(d)
+    import oak_scan
+    return oak_scan
+
+
 def strip_units(expr):
     s = str(expr).strip()
     s = re.sub(r'(?<=[\d\s)])\s*(mm|deg)\b', '', s)
@@ -196,46 +213,8 @@ class Session:
             return {'path': path}
         if cmd == 'inspect.measure':
             return d.measure()
-        if cmd == 'scan.structure':   # 2.87: how a STEP file is made up (faces, share of flat/round faces), for Oakbloom's choice
-            import oak_levels
-            return oak_levels.structure_of(self.path(p.get('step')))
-        if cmd in ('scan.pick', 'scan.skin', 'scan.levels', 'scan.sides'):   # 2.84, Oakbloom's own build only (not offered to the model, not a design step)
-            scan = p.get('scan')
-            if not isinstance(scan, str) or not os.path.isfile(scan):
-                raise CadError('scan: the full path of an STL or OBJ file')
-            import oak_skin
-            if cmd == 'scan.pick':
-                return oak_skin.pick(scan, p.get('frame'))
-            step, stl = self.path(p.get('step')), self.path(p.get('stl'))
-            try:                                             # 2.205: what was added to the part this build writes over (see added_again)
-                if p.get('design') and 'addsteps' not in os.environ.get('OAK_OFF', ''):
-                    with open(self.path(p['design']), encoding='utf-8') as f:
-                        kept = self.added_steps(f.read())
-                    if kept:
-                        self.carry[self.path(p['design'])] = kept
-            except Exception:
-                pass
-            sc = p.get('solidcraft')       # 2.140: SolidCraft's own program, when connected: it builds the feature list first
-            if isinstance(sc, str) and os.path.isfile(sc):
-                os.environ['OAK_SOLIDCRAFT'] = sc
-            else:
-                os.environ.pop('OAK_SOLIDCRAFT', None)
-            if cmd in ('scan.levels', 'scan.sides'):
-                # 2.87: the part from real faces (flat levels, upright walls, round holes, rounds); 2.89: a part with
-                # faces in more than one direction, as what its three sides agree on. 2.210: what the build read and
-                # decided is kept next to the part, in <name>-build.log (why a face was left as it is was in no log)
-                import oak_levels
-                said = []
-                try:
-                    return self.as_built(self.apart(scan, (oak_levels.build if cmd == 'scan.levels' else oak_levels.build_sides)(scan, step, stl, p.get('frame'), log=said.append, design=self.path(p['design']) if p.get('design') else None)))
-                finally:
-                    try:
-                        if 'buildlog' not in os.environ.get('OAK_OFF', ''):
-                            with open(os.path.splitext(step)[0] + '-build.log', 'w', encoding='utf-8') as f:
-                                f.write('\n'.join(str(x) for x in said) + '\n')
-                    except Exception:
-                        pass
-            return self.as_built(self.apart(scan, oak_skin.build(scan, step, stl, p.get('frame'), p.get('cell'), design=self.path(p['design']) if p.get('design') else None)))
+        if cmd.startswith('scan.'):   # Oakbloom's own build of a scan (not offered to the model, not a design step): the add-on Scan to CAD (2.214)
+            return scan_addon().run(self, cmd, p)
         if cmd == 'parameters.add':
             ch = p.get('changes', p.get('parameters'))
             if p.get('name') is None and isinstance(ch, dict) and ch:      # 2.204: several at once, in the shape of parameters.change
@@ -366,17 +345,6 @@ class Session:
     # written when the part is built: an older design may have been changed already.
     AS_BUILT = '# a changed size says what it was in the scan'
 
-    def apart(self, scan, info):
-        if isinstance(info, dict) and not info.get('err') and 'apart' not in os.environ.get('OAK_OFF', ''):
-            import oak_skin                                   # 2.151: a scan of several separate parts says that one is built
-            n = oak_skin.apart(scan)
-            if n > 1:
-                info['left_out'] = [f'the scan holds {n} separate parts: only the biggest is built'] + list(info.get('left_out') or [])
-            k = oak_skin.inner_left_out(scan)                 # 2.161: hollows sealed inside the part are not built
-            if k[1]:
-                info['left_out'] = list(info.get('left_out') or []) + [f'{k[1]} closed hollow{"s" if k[1] > 1 else ""} sealed inside the part ({k[2]:.0f} mm3)']
-        return info
-
     def as_built(self, info):
         f = info.get('design') if isinstance(info, dict) else None
         got = self.sizes_of(f, strict=False) if isinstance(f, str) and f.lower().endswith('.py') and os.path.isfile(f) else None
@@ -421,7 +389,7 @@ class Session:
         import subprocess
         fresh = path + '.new'
         try:
-            r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'oak_features.py'), script, fresh, stem + '.step'],
+            r = subprocess.run([sys.executable, os.path.join(scan_dir(), 'oak_features.py'), script, fresh, stem + '.step'],
                                cwd=os.path.dirname(script), capture_output=True, text=True, timeout=90)
             info = json.loads((r.stdout or '').strip().splitlines()[-1])
             if info and (info.get('check') or {}).get('same') and os.path.isfile(fresh):

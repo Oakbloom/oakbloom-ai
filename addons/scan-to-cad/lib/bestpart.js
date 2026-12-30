@@ -4,7 +4,8 @@
 // - commands(data): the CAD commands (SolidCraft 0.65 shapes, as in SOLIDCRAFT_STEPS) that part_sketches' data describes.
 // - run(call, cmds): runs them one by one with the program's call_command tool; a failed command is counted and skipped.
 // - progress(): the job's progress, so an answer stops when the model no longer gets closer (not on a clock).
-const path = require('path');
+const { lib } = require('../host');
+const p3 = lib('parts3d'), { failed, nameFor, progress, GAIN, MORE_ROUNDS, MAX_ROUNDS, FAIL_RUN, SAME_ERROR } = lib('partjob');
 
 const r2 = v => Math.round(v * 100) / 100;
 // A sketch point [u, v] on a plane at offset `off`, in 3D (the sketch axes in SOLIDCRAFT_STEPS).
@@ -214,9 +215,6 @@ function commands(d, { named = false, curves: curvesOn = true, plateRounds = tru
 }
 const MAX_CURVES = Number(process.env.OAK_MAX_CURVES) || 120;
 
-// Did the program do it? Its own error, or a JSON answer that says it failed.
-const failed = r => !r || r.ok === false || /^\s*Error\b/.test(String(r.text || '')) || /"(success|ok)"\s*:\s*false/i.test(String(r.text || ''));
-
 // call(command, params) -> a connector result. Returns how many ran and which failed.
 // 2.81: { until } is a clock time: after it only steps marked tail (the cuts made again after lofts) still run.
 // { check: { after, every, ok } }: after `after` ms (and again each `every` ms), ok() is asked whether the part so far is still worth going on with;
@@ -245,46 +243,6 @@ async function run(call, cmds, signal, { until = 0, check = null } = {}) {
   }
   // (2.81: optional steps, a taper's loft, may fail without the part counting as failed)
   return { ran: done.length, failed: bad, skipped, fellBack, leftOut, late, stopped, done };
-}
-
-// File names next to the scan's: "<scan>-best.step", "<scan>-pieces.step".
-function nameFor(dir, scan, tag, ext) {
-  return path.join(dir, `${path.basename(String(scan || 'part')).replace(/\.[^.]+$/, '')}-${tag}.${ext}`);
-}
-
-// Progress of one scan job in one answer. A compare that is better than every earlier one (by at least GAIN points of
-// scan-within-0.3 plus model-within-0.3) is progress: it gives the job MORE_ROUNDS more rounds (up to MAX_ROUNDS).
-// The job is asked to finish when two compares in a row since the best were no better and a few rounds have passed,
-// or when its steps keep failing (FAIL_RUN rounds in a row with every step failed, or the same error SAME_ERROR times).
-const GAIN = 1, MORE_ROUNDS = 20, MAX_ROUNDS = 120, NO_GAIN_COMPARES = 2, NO_GAIN_ROUNDS = 6, FAIL_RUN = 6, SAME_ERROR = 5;
-function progress(baseRounds) {
-  const p = { best: null, bestAt: 0, since: 0, last: null, limit: baseRounds, failRun: 0, errors: new Map(), stop: '' };
-  return {
-    get best() { return p.best; }, get last() { return p.last; }, get stop() { return p.stop; },
-    limit: () => Math.min(MAX_ROUNDS, p.limit),
-    // A compare result's score ({ w03, b03, scan, model }); true when it is the best so far.
-    compared(score, round) {
-      if (!score || typeof score.w03 !== 'number') return false;
-      const m = score.w03 + (typeof score.b03 === 'number' ? score.b03 : score.w03);
-      p.last = { ...score, m };
-      if (!p.best || m >= p.best.m + GAIN) { p.best = { ...score, m }; p.bestAt = round; p.since = 0; p.limit = Math.max(p.limit, round + MORE_ROUNDS); return true; }
-      p.since++;
-      if (p.since >= NO_GAIN_COMPARES && round - p.bestAt >= NO_GAIN_ROUNDS) p.stop = p.stop || 'no closer';
-      return false;
-    },
-    // One round's tool results: [{ name, ok, text }].
-    round(results) {
-      const real = results.filter(r => !r.notWritten);
-      if (!real.length) return;
-      if (real.every(r => r.ok === false)) p.failRun++; else p.failRun = 0;
-      for (const r of real) if (r.ok === false) {
-        const k = r.name + ' ' + String(r.text || '').split('\n')[0].slice(0, 160).replace(/-?\d+(\.\d+)?/g, '#');
-        const n = (p.errors.get(k) || 0) + 1; p.errors.set(k, n);
-        if (n >= SAME_ERROR) p.stop = p.stop || 'same error';
-      }
-      if (p.failRun >= FAIL_RUN) p.stop = p.stop || 'failing';
-    },
-  };
 }
 
 // 2.61: the measured rounded edges, chamfers and fillets (part_sketches data.edges) as one command per point: one bad
@@ -441,7 +399,7 @@ async function checks(call0, scanFile, cmds, { flex = true } = {}) {
   const now = bodiesOf(readJson(await call('inspect.measure', {})));
   if (now) { out.bodies = now.n; out.volume = now.vol; out.closed = now.closed; }
   // only a closed scan or nearly (round 269: the gear scan, open at its keyway, read 7 % off)
-  try { const mv = require('./parts3d').meshVolume(require('./parts3d').outerOnly(require('./parts3d').readMesh(scanFile))); if (mv.open <= 0.0005) out.scanVolume = mv.volume; } catch {}
+  try { const mv = p3.meshVolume(p3.outerOnly(p3.readMesh(scanFile))); if (mv.open <= 0.0005) out.scanVolume = mv.volume; } catch {}
   // a height in the middle of the part (h1 is the bottom: moving it moves everything)
   const hs = (cmds || []).filter(c => c.command === 'parameters.add' && /^h\d+$/.test(c.params.name));
   const h = hs[Math.floor(hs.length / 2)];

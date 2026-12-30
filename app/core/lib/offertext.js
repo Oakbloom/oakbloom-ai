@@ -11,6 +11,9 @@ const english = t => { const s = String(t || '').slice(0, 2000), n = re => (s.ma
 const NO = ['Go on without it.', 'Fortsätt utan det.'], goesWithout = t => NO.includes(String(t || '').trim());      // the button's message, see buttons()
 // The answer beside the card. without: they said no to working in that program on this computer. p: the card (programs.js, toolbox.js); cad: the CAD program that was asked for, if the card is CadQuery's.
 function beside(p, cad, sv, without = false) {
+  if (p.id === 'scan-to-cad') { const big = /CadQuery/.test(String(p.size)), mb = String(p.size || '').replace(/^about /, '').replace(/ with .*/, ''); return sv      // 2.214
+    ? `För att göra en CAD-del av skanningen behövs tillägget Scan to CAD${big ? ` (ungefär ${mb.replace('.', ',')} tillsammans med CadQuery, en gång)` : ' (under 1 MB, en gång)'}. Knappen på kortet lägger till det och fortsätter sedan med jobbet.`
+    : `Making a CAD part from the scan needs the add-on Scan to CAD (${big ? `about ${mb} together with CadQuery` : 'under 1 MB'}, once). The button on the card adds it and then goes on with the job.`; }
   const size = String(p.size || '').replace(/ \(.*/, '');
   if (cad && without) return sv
     ? `Då gör jag delen själv med CadQuery i stället, och du kan öppna STEP-filen i ${cad}. Knappen på kortet lägger till CadQuery (${size.replace('about', 'ungefär').replace('.', ',')}, en gång) och fortsätter sedan med jobbet.`
@@ -38,6 +41,7 @@ function beside(p, cad, sv, without = false) {
 function buttons(p, sv) {
   const no = NO[sv ? 1 : 0], starts = String(p.start || '').includes(' ') ? p.start : '';
   if (p.connect) return { no, go: sv ? `${p.name} är anslutet. Använd ${p.name} till det jag bad om.` : `${p.name} is connected. Use ${p.name} for what I asked.` };
+  if (p.id === 'scan-to-cad') return { no, go: sv ? `Scan to CAD är tillagt. Gör CAD-delen av skanningen${p.file ? ` ${p.file}` : ''}.` : `Scan to CAD is added. Make the CAD part from the scan${p.file ? ` ${p.file}` : ''}.` };
   if (p.id) return { no, go: sv ? `${p.name} är tillagt. Använd ${p.name} till det jag bad om.` : `${p.name} is added. Use ${p.name} for what I asked.` };
   if (p.already) return { no, go: sv ? `Visa att ${p.name} fungerar på den här datorn, och säg hur jag startar det.` : `Check that ${p.name} works on this computer, and tell me how to start it.` };
   if (p.installed) return { no, go: sv ? `Använd ${p.name} på den här datorn till det jag bad om.${starts ? ` Det startas med: ${starts}` : ''}` : `Use ${p.name} on this computer for what I asked.${starts ? ` It starts with: ${starts}` : ''}` };

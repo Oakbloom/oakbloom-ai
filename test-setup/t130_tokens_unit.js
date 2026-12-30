@@ -18,9 +18,10 @@ assert(wantsVideo({ said: 'ja tack', offered: 'Jag kan också göra en kort vide
 assert(!wantsVideo({ said: 'ok', offered: 'The film won three prizes.' }) && wantsVideo({ said: 'again', used: true }));
 
 // 3. the scan steps
-assert(/Keep hole sizes as measured/.test(tb.SCAN_STEPS) && !/common sizes|SolidCraft|5\.33/.test(tb.SCAN_STEPS));
-for (const w of ['view_part', 'find_features', 'part_sketches', 'compare_to_scan', 'STEP and STL']) assert(tb.SCAN_STEPS.includes(w), w);
-assert.strictEqual(tb.SCAN_STEPS.split('\n')[0], 'Turning a scan into a CAD part, in small steps:', 'the first line is how old settings are recognised');
+const STEPS = L('addons.js').get('scan-to-cad').steps;
+assert(/Keep hole sizes as measured/.test(STEPS) && !/common sizes|SolidCraft|5\.33/.test(STEPS));
+for (const w of ['view_part', 'find_features', 'part_sketches', 'compare_to_scan', 'STEP and STL']) assert(STEPS.includes(w), w);
+assert.strictEqual(STEPS.split('\n')[0], 'Turning a scan into a CAD part, in small steps:', 'the first line is how old settings are recognised');
 
 // 4. CadQuery's own tool list (read from oak_cq.py, without CadQuery) is sent whole
 const src = fs.readFileSync(path.join(__dirname, '../app/core/cad/oak_cq.py'), 'utf8'), py = src.slice(src.indexOf('COMMANDS = {'), src.indexOf('S = Session()')) + '\nimport json\nprint(json.dumps([TOOLS, list(COMMANDS)]))';

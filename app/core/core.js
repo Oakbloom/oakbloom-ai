@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.213.0';
+const VERSION = '2.214.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -66,6 +66,7 @@ const connectors = require('./lib/mcp').make({ getConnectors: () => readSettings
 // its pictures in the side panel went with it; the side panel still shows a tool's hidden page when a tool has one.
 // 2.40: the tool list (Setup → Tools & programs, and the model's suggest_tool card); since 2.72 only built-in tools and
 // registry tools Oakbloom knows how to set up (see toolbox.js). OAK_TEST_TOOLS: a test catalog.
+const addons = require('./lib/addons'); addons.configure(path.join(ROOT, 'tools'));   // 2.214: Scan to CAD, with versions of its own
 const toolboxLib = require('./lib/toolbox');
 const toolbox = toolboxLib.make({ root: ROOT, log: t => console.log(t), findProgram: exe => (exe === 'browser' ? require('./lib/preview').browserPath() : require('./lib/mcp').findProgram(exe)),
   ...(process.env.OAK_TEST_TOOLS ? { catalog: require(path.resolve(process.env.OAK_TEST_TOOLS)) } : {}) });
@@ -83,7 +84,13 @@ async function addTool(id, send, signal) {
   // 2.72: a tool that is no longer offered (Git, Blender) can still be updated while it is added, but not added anew.
   const def = toolbox.byId(id);
   if (def && def.offer === 'retired' && !Object.prototype.hasOwnProperty.call(addedTools(), id)) throw new Error(`${def.name} is no longer offered. Search the MCP Registry instead.`);
+  // 2.214: Scan to CAD builds with CadQuery, which comes along when it is not there.
+  if (def && def.addon && !cadAdded()) await addTool('cadquery', send, signal);
   const conn = await toolbox.install(id, { partsDir: PARTS_DIR, browser: require('./lib/preview').browserPath(), current: addedTools()[id] }, send, signal);
+  if (def && def.addon) {                                    // the running CAD program knows only the add-on it started with
+    writeSettings({ scanToCad: 'here' });
+    await connectors.stopHard((readSettings().connectors || []).filter(c => toolOf(c) === 'cadquery').map(c => c.id));
+  }
   if (!conn) { await switchTools(id); return null; }   // a helper (uv): the tools that run with it move to the new version
   // 2.205: a program of the user's own is started once before it counts as connected.
   if (def && def.offer === 'connect') {
@@ -124,6 +131,7 @@ const { norm } = require('./lib/appnames');
 const programs = require('./lib/programs').make({ log: t => console.log(t) });
 const regCatalog = () => toolboxLib.CATALOG.concat(process.env.OAK_TEST_TOOLS ? require(path.resolve(process.env.OAK_TEST_TOOLS)) : []);
 const addedUnchecked = () => new Set((readSettings().connectors || []).map(c => c.unchecked).filter(Boolean));
+const cadAdded = () => Object.prototype.hasOwnProperty.call(addedTools(), 'cadquery');
 const cadReady = () => (readSettings().connectors || []).some(c => c && c.enabled !== false && toolOf(c) === 'cadquery');
 // 2.207: Stop is heard while a package list or the registry is read. Those took up to minutes on a slow network, and the answer went on until
 // they were done. The reading itself ends on its own time limit, and what it found is remembered for the next question.
@@ -136,12 +144,34 @@ function untilStop(p, signal) {
     p.then(ok, no).finally(() => signal.removeEventListener('abort', end));
   });
 }
+// 2.214: the card that offers Scan to CAD, when a CAD part of a scan is wanted and the add-on is not here (agent.js). file: that scan.
+function scanCard(file) {
+  const t = toolbox.list(addedTools()).find(x => x.id === 'scan-to-cad');
+  if (!t || t.added) return null;
+  return { ok: true, sources: [], query: t.name, summary: 'card shown', suggest: { id: t.id, name: t.name, what: t.what, licence: t.licence, size: cadAdded() ? t.size : `about ${toolboxLib.CQ_SIZE} with CadQuery, the program it builds with`, goOn: true, file },
+    text: 'A card with an "Add Scan to CAD" button is now shown to the user. Do not say it is added: tell them that Oakbloom makes the part once they press it.' };
+}
+// 2.214: until 2.213 the scan build was part of the app. Who had CadQuery then gets the add-on by itself, in the background, so that
+// nothing they had is gone after the update; the same when the app was updated and the add-on that is here does not fit it any more.
+// Offline it is tried again at the next start and when a scan is attached. scanToCad in the settings: 'wanted' until it is here,
+// 'here' (gone without Remove, as when an earlier Oakbloom tidied it away: wanted again), 'no' for who never had it or removed it.
+let gettingScan = null;
+function getScanAddon() {
+  if (gettingScan) return gettingScan;
+  if (addons.dirOf('scan-to-cad')) return null;
+  let old = false; try { old = fs.readdirSync(path.join(ROOT, 'tools', 'scan-to-cad')).some(v => /^\d+\.\d+\.\d+$/.test(v)); } catch {}
+  const was = readSettings().scanToCad, now = was === 'wanted' || was === 'here' || old || (was === undefined && cadAdded()) ? 'wanted' : 'no';
+  if (now !== was) writeSettings({ scanToCad: now });
+  if (now === 'no' || !cadAdded()) return null;
+  gettingScan = addTool('scan-to-cad', () => {}).then(() => console.log('[addon] Scan to CAD has versions of its own now; it was added by itself'), e => console.log(`[addon] Scan to CAD could not be added yet: ${e.message}`)).finally(() => { gettingScan = null; });
+  return gettingScan;
+}
 function suggestTools(chat = null) {
   const added = addedTools();
   // 2.46: a program that is already connected (also one set up by hand, not from the list) is never suggested again.
   const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const connected = new Set((readSettings().connectors || []).filter(c => c && c.enabled !== false).map(c => norm(c.name)));
-  const open = toolbox.list(added).filter(t => !t.helper && !t.added && !connected.has(norm(t.name)));
+  const open = toolbox.list(added).filter(t => !t.helper && !t.addon && !t.added && !connected.has(norm(t.name)));
   // 2.198: a part wanted in a CAD program that is not here (programs.cad): the card for CadQuery, whose button also goes on with the job.
   const cadOpen = () => open.some(t => t.id === 'cadquery') && !(chat && chat().cadShown);
   async function cadCard(p) {
@@ -412,6 +442,8 @@ function writeSettings(patch) {
   if (['female', 'male'].includes(patch.voice)) s.voice = patch.voice;
   if (require('./lib/store').THINKING.includes(patch.thinking)) s.thinking = patch.thinking;   // 2.129: the last choice, for new chats
   if (typeof patch.showThinking === 'boolean') s.showThinking = patch.showThinking;
+  if (['wanted', 'here', 'no'].includes(patch.scanToCad)) s.scanToCad = patch.scanToCad;   // 2.214, see getScanAddon
+  if (patch.scanOffered === true) s.scanOffered = true;                  // 2.214: "Not now" beside an attached scan: not offered there again
   if (patch.moeRuleDropped === true) s.moeRuleDropped = true;            // 2.28: the old Qwen4 memory rule was taken out once
   if (patch.arcRulesDropped === true) s.arcRulesDropped = true;          // 2.40: the old Intel/Arc settings were taken out once
   if (Array.isArray(patch.mtpSet)) s.mtpSet = patch.mtpSet.filter(x => typeof x === 'string').slice(-200);   // 2.60: models given draft-mtp once
@@ -1086,7 +1118,8 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const asked = conns && conns.askedFor ? conns.askedFor() : [];
     const ownOut = asked.length > 0 && !asked.some(n => /cadquery/i.test(n));
     const suggest = here ? null : suggestTools(aboutPrograms);
-    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(withVersions(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || !store.listChats().some(c => c.id !== (warm ? warm.chat : chatId)) || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), ws && !here ? wsKind : null, chatId), { askUser, notYet: notYet.filter(Boolean).join('\n'), savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => untilStop(programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()), abort.signal),
+    if (hasPart && !here && getScanAddon()) { emit({ type: 'status', text: 'Adding Scan to CAD…' }); await untilStop(getScanAddon() || Promise.resolve(), abort.signal).catch(() => {}); emit({ type: 'status', text: '' }); }   // 2.214
+    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(withVersions(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || !store.listChats().some(c => c.id !== (warm ? warm.chat : chatId)) || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), ws && !here ? wsKind : null, chatId), { askUser, notYet: notYet.filter(Boolean).join('\n'), savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, scanOffer: here || ownOut || addons.dirOf('scan-to-cad') ? null : scanCard, missing: here ? null : (a, out) => untilStop(programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()), abort.signal),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
       ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.orConnect(await suggest.cadCard(await untilStop(programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() }), abort.signal))), atWork: () => untilStop(programs.note(aboutPrograms()), abort.signal), copying: a => untilStop(programs.copying(a, aboutPrograms()), abort.signal) }) }), chatId, model, research: !!research, talk, warm, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
@@ -1809,10 +1842,11 @@ async function api(req, res, url) {
     // uv stays while a tool that needs it is added.
     const users = toolbox.list(addedTools()).filter(x => x.added && !x.helper && (toolbox.byId(x.id).needs || []).includes(tr[1])).map(x => x.name);
     if (users.length) return sendJson(res, 409, { error: `${t ? t.name : tr[1]} stays while ${users.join(' and ')} ${users.length > 1 ? 'are' : 'is'} added: ${users.length > 1 ? 'they run' : 'it runs'} with it.` });
-    const gone = (readSettings().connectors || []).filter(c => toolOf(c) === tr[1]).map(c => c.id);
+    const gone = (readSettings().connectors || []).filter(c => toolOf(c) === (t && t.addon ? 'cadquery' : tr[1])).map(c => c.id);   // an add-on's files are used by the CAD program
     writeSettings({ connectors: (readSettings().connectors || []).filter(c => toolOf(c) !== tr[1]) });
     await connectors.stopHard(gone);   // its program (and anything it opened) ends first, so its files can go
     connectors.sync();
+    if (t && t.addon) writeSettings({ scanToCad: 'no' });
     const left = t ? await toolbox.undo(t.id) : '';   // its add-on inside Blender/FreeCAD goes too, where it can
     try { if (t) toolbox.remove(t.id); } catch (e) { return sendJson(res, 200, { ok: true, warning: `${t.name} was removed. ${e.message}${left ? ' ' + left : ''}` }); }
     return sendJson(res, 200, { ok: true, ...(left ? { warning: `${t.name} was ${t.offer === 'connect' ? 'disconnected' : 'removed'}. ${left}` } : {}) });
@@ -2206,7 +2240,10 @@ async function api(req, res, url) {
     try {
       const r = cadfiles.save(String(body.name || 'part'), body.raw || Buffer.from(String(body.data || ''), 'base64'));
       console.log(`[parts] saved ${r.name}`);
-      return sendJson(res, 200, { text: r.text, name: r.name, path: r.path });
+      // 2.214: a scan and no Scan to CAD: the window offers it beside the attached file (not again after "Not now").
+      const scan = /\.(stl|obj)$/i.test(r.name) && !addons.dirOf('scan-to-cad'), coming = scan ? getScanAddon() : null;
+      const offer = scan && !coming && !readSettings().scanOffered ? (scanCard(r.name) || {}).suggest : undefined;
+      return sendJson(res, 200, { text: r.text, name: r.name, path: r.path, offer });
     } catch (e) { return sendJson(res, 400, { error: e.message }); }
   }
   if (p === '/api/library' || p.startsWith('/api/pages/')) return pagesRoute(req, res, p, M, url);
@@ -2768,7 +2805,8 @@ server.listen(PORT, '127.0.0.1', () => {
     try { store.pages.tidy(page => page.startsWith('ws:') && fs.existsSync(HOME.workspace) && (() => { try { return !fs.existsSync(lightws.wsPath(pagesLib.nameOf(page))); } catch { return fs.existsSync(HOME.home); } })()); } catch (e) { console.log(`[pages] ${e.message}`); }
   }, SWEEP_MS);
   // 2.40: tool files Windows would not let go of earlier (old versions, removed tools); helpers such as uv stay.
-  setTimeout(() => { try { const keep = new Set([...Object.keys(addedTools()), ...toolbox.list({}).filter(t => t.helper).map(t => t.id)]); toolbox.cleanup(keep); } catch (e) { console.log(`[tools] clean-up: ${e.message}`); } }, 20 * 1000);
+  setTimeout(() => { try { const keep = new Set([...Object.keys(addedTools()), ...toolbox.list({}).filter(t => t.helper || t.addon).map(t => t.id)]); toolbox.cleanup(keep); } catch (e) { console.log(`[tools] clean-up: ${e.message}`); } }, 20 * 1000);
+  setTimeout(getScanAddon, 3000);   // 2.214: Scan to CAD for who had it before it was an add-on
   // An answer that was cut off because Oakbloom stopped (or was updated) leaves a question without a reply:
   // say so in the chat instead of leaving it silent.
   try {
@@ -2797,7 +2835,7 @@ server.listen(PORT, '127.0.0.1', () => {
       // 2.51: ScanRuler is no longer one of Oakbloom's tools (it measures scans itself). One that came from the tool list
       // or the "Fill in" button becomes a plain connector, switched off, without the old scan steps; the user can switch
       // it on again in Setup. One added by hand with other steps is left alone.
-      if (/scanruler-mcp/i.test(`${c.command} ${Array.isArray(c.args) ? c.args.join(' ') : c.args || ''}`) && (c.tool === 'scanruler' || head(cur) === head(toolboxLib.SCAN_STEPS))) {
+      if (/scanruler-mcp/i.test(`${c.command} ${Array.isArray(c.args) ? c.args.join(' ') : c.args || ''}`) && (c.tool === 'scanruler' || head(cur) === 'Turning a scan into a CAD part, in small steps:')) {
         const { tool, toolVersion, ...rest } = c; changed++; scanOff++;
         return { ...rest, notes: '', enabled: false };
       }

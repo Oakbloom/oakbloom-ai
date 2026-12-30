@@ -7,7 +7,7 @@
 const assert = require('assert'), path = require('path'), fs = require('fs'), os = require('os'), { spawnSync } = require('child_process');
 const PY = process.env.PY || process.env.CQ_PY || (process.platform === 'win32' ? 'python' : 'python3');
 if (spawnSync(PY, ['-c', 'import numpy']).status !== 0) { console.log('t126_hollow_files_unit: skipped (no python with numpy)'); process.exit(0); }
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't126-')), CAD = path.join(__dirname, '..', 'app', 'core', 'cad');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't126-')), CAD = path.join(__dirname, '..', 'addons', 'scan-to-cad', 'cad');
 const code = `import sys, os, json, types, errno
 sys.path.insert(0, ${JSON.stringify(CAD)})
 class Body:

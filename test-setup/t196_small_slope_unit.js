@@ -10,7 +10,7 @@ const assert = require('assert'), path = require('path'), os = require('os'), fs
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const PY = process.env.CQ_PY;
 if (!PY) { console.log('t196_small_slope_unit: 0 passed (skipped: set CQ_PY to a python with CadQuery)'); process.exit(0); }
-const CAD = path.join(__dirname, '..', 'app', 'core', 'cad');
+const CAD = path.join(__dirname, '..', 'addons', 'scan-to-cad', 'cad');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't196-'));
 const r = JSON.parse(execFileSync(PY, ['-c', `
 import sys, json, os; sys.path.insert(0, ${JSON.stringify(CAD)})

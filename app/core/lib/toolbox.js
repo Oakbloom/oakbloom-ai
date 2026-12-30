@@ -9,7 +9,7 @@ const net = require('net');
 const { execFile, spawn } = require('child_process');
 const { openDownload } = require('./download');
 const { makeEnv } = require('./pyenv');
-const own = require('./ownprograms');
+const own = require('./ownprograms'), addons = require('./addons');
 
 // 2.51: the scan steps belong to Oakbloom's own part tools (agent.js adds them in a chat that has a 3D part and a CAD
 // program). ScanRuler is no longer in the tool list: Oakbloom measures scans itself (find_features, part_sketches);
@@ -22,7 +22,6 @@ function browserArgs(exe) {
   if (b === 'chrome.exe' && /google/i.test(exe)) return ['--browser', 'chrome'];
   return ['--browser', 'chromium', '--executable-path', exe];   // Brave, Chromium
 }
-const SCAN_STEPS = "Turning a scan into a CAD part, in small steps:\n1. Look first: call view_part with the scan file, then find_features with it (flat faces, holes, hole circles and teeth, measured in one step). Say what the part is and check the counts against the picture. Do not measure the file again yourself.\n2. Call part_sketches with the scan file. Oakbloom then builds the part from it in the CAD program, compares it with the scan and tells you what is left to do, if anything. Do not draw the part yourself before that.\n3. Only if the part was not built: build exactly those sketches, the pieces first, then the cuts, then holes across the slicing direction from find_features. Keep hole sizes as measured. Export STEP and STL into the Parts folder and call compare_to_scan with the STL and the scan file.\n4. When the comparison says the part matches or is good enough, stop. Otherwise fix the places it lists that are real features and compare again, at most 3 times.\n5. Finish: name the STEP file and say what was measured, what was guessed and what the comparison showed. Never say the scan confirms a feature that the comparison marks as off.";
 
 // Each tool comes from its official source, always in its newest version: Oakbloom looks the version up there
 // (and for files it downloads itself, the SHA-256 that source publishes) and the user updates with a click.
@@ -86,6 +85,15 @@ const CATALOG = [
     home: 'https://cadquery.readthedocs.io', kind: 'uvx', needs: ['uv'], source: { type: 'pypi', pkg: 'cadquery' }, fallback: '2.8.0',
     connector: (dir, ctx) => ({ name: 'CadQuery', command: cqPython(dir), args: [path.join(__dirname, '..', 'cad', 'oak_cq.py'), '--allow-path', ctx.partsDir], ask: 'changes', notes: CADQUERY_STEPS, readOnly: ['find_commands', 'inspect_design'] }),
     setup: setupCadQuery,
+  },
+  {
+    // 2.214: an add-on of Oakbloom's own (lib/addons.js): not a connector. Its versions lie as files of one release of the repository, so that
+    // they never push the app's own releases off the page older versions of Oakbloom look at. api in the file's name: which app it fits.
+    id: 'scan-to-cad', name: 'Scan to CAD', licence: 'PolyForm Noncommercial 1.0.0, like Oakbloom', size: 'under 1 MB', addon: true,
+    short: 'a CAD part from a 3D scan',
+    what: 'Oakbloom builds a clean CAD part from a 3D scan (STL or OBJ): real flat faces, holes and rounded edges with named sizes, saved as STEP and compared with the scan.',
+    home: 'https://github.com/oakbloom/oakbloom-ai/tree/main/addons/scan-to-cad', kind: 'download', exe: 'addon.json', fits: addons.fits,
+    source: { type: 'github', repo: 'oakbloom/oakbloom-ai', tag: 'scan-to-cad', asset: new RegExp(`^oakbloom-scan-to-cad-(\\d+\\.\\d+\\.\\d+)-api${addons.API}\\.zip$`) },
   },
   {
     id: 'playwright', name: 'Playwright browser', licence: 'Apache-2.0 (Microsoft)', size: 'about 10 MB',
@@ -310,6 +318,14 @@ async function lookUp(src, kind) {
     if (!f || !f.digests || !/^[0-9a-f]{64}$/.test(f.digests.sha256 || '')) throw new Error(`PyPI lists no checked ${process.platform === 'win32' ? 'Windows' : 'Linux'} file for it`);
     return { version: j.info.version, file: { url: f.url, bytes: f.size, sha256: f.digests.sha256 } };
   }
+  if (src.type === 'github' && src.tag) {                  // 2.214: every version is a file of one release; the asset's name says which
+    const j = await getJson(`${SOURCES.github}/repos/${src.repo}/releases/tags/${src.tag}`);
+    const all = (j.assets || []).map(a => ({ a, version: (src.asset.exec(a.name) || [])[1] })).filter(x => x.version).sort((x, y) => (newer(x.version, y.version) ? -1 : 1));
+    if (!all.length) throw new Error('there is no version of it for this Oakbloom yet');
+    const { a, version } = all[0], sha = /^sha256:([0-9a-f]{64})$/i.exec(a.digest || '');
+    if (!sha) throw new Error('GitHub gives no checksum for the file, so it was not downloaded');
+    return { version, file: { url: a.browser_download_url, bytes: a.size, sha256: sha[1].toLowerCase() } };
+  }
   if (src.type === 'github') {
     const j = await getJson(`${SOURCES.github}/repos/${src.repo}/releases/latest`);
     const a = (j.assets || []).find(x => src.asset.test(x.name));
@@ -345,7 +361,7 @@ function make({ root, log = () => {}, catalog = CATALOG, platform = process.plat
   const latest = new Map();                                // id -> { version, file, at } or { error, at }
 
   // A download tool's versions are folders under tools/<id>; the newest one that holds its program is used.
-  const versionsOf = t => { try { return fs.readdirSync(path.join(dir, t.id)).filter(v => !/\.new$/.test(v) && findIn(path.join(dir, t.id, v), t.exe)); } catch { return []; } };
+  const versionsOf = t => { try { return fs.readdirSync(path.join(dir, t.id)).filter(v => !/\.new$/.test(v) && findIn(path.join(dir, t.id, v), t.exe) && (!t.fits || t.fits(path.join(dir, t.id, v)))); } catch { return []; } };
   const installedDownload = t => versionsOf(t).sort((a, b) => (newer(a, b) ? -1 : newer(b, a) ? 1 : 0))[0] || null;
   const present = t => (t.kind === 'download' ? !!installedDownload(t) : true);
   // The program file of a downloaded tool's newest version (null when it is not there).
@@ -484,9 +500,10 @@ function make({ root, log = () => {}, catalog = CATALOG, platform = process.plat
           await fetchChecked(n.file, file, signal, (done, total) => { if (Date.now() - last > 300) { last = Date.now(); tell(`Downloading ${t.name} ${version}…`, done, total); } });
           tell(`Unpacking ${t.name}…`);
           try { await unpack(file, fresh); } finally { fs.rmSync(file, { force: true }); }
-          if (!findIn(fresh, t.exe)) { fs.rmSync(fresh, { recursive: true, force: true }); throw new Error(`${t.exe} was not in the download.`); }
+          if (!findIn(fresh, t.exe) || (t.fits && !t.fits(fresh))) { fs.rmSync(fresh, { recursive: true, force: true }); throw new Error(t.fits ? 'the download does not fit this version of Oakbloom.' : `${t.exe} was not in the download.`); }
           fs.rmSync(into, RM);
           await renameRetry(fresh, into);
+          if (t.addon) addons.forget(t.id);
           // The older versions stay until the connectors use the new one and their programs have ended (prune).
         }
       } else if (n.error) {
@@ -527,6 +544,7 @@ function make({ root, log = () => {}, catalog = CATALOG, platform = process.plat
   function remove(id) {
     const t = byId(id);
     if (!t) return;
+    if (t.addon) addons.forget(t.id);
     if (t.kind !== 'download') { try { fs.rmSync(path.join(dir, t.id), RM); } catch {} return; }   // e.g. Playwright's saved pages
     try { fs.rmSync(path.join(dir, t.id), RM); }
     catch (e) {
@@ -550,12 +568,12 @@ function make({ root, log = () => {}, catalog = CATALOG, platform = process.plat
   // 2.205: connect: also the programs the user may have themselves (never part of the model's own list of tools it can suggest).
   function list(added = {}, { all = false, connect = false } = {}) {
     return catalog.filter(t => all || (connect && offerOf(t) === 'connect') || offerOf(t) === 'builtin' || Object.prototype.hasOwnProperty.call(added, t.id)).map(t => {
-      const isAdded = t.helper ? present(t) : Object.prototype.hasOwnProperty.call(added, t.id);
+      const isAdded = t.helper || t.addon ? present(t) : Object.prototype.hasOwnProperty.call(added, t.id);
       const version = t.kind === 'download' ? installedDownload(t) : isAdded ? added[t.id] || null : null;
       const n = latest.get(t.id) || {}, place = connect && t.find ? locate(t) : null;
       return {
         ...(place ? { place: place.found ? place.found.where : '', almost: place.almost ? t.soon : '', elsewhere: place.system === false, thirdParty: t.thirdParty || '' } : {}),
-        id: t.id, name: t.name, licence: t.licence, size: t.size, what: t.what, short: t.short, home: t.home, helper: !!t.helper, offer: offerOf(t), registryName: t.registryName || null,
+        id: t.id, name: t.name, licence: t.licence, size: t.size, what: t.what, short: t.short, home: t.home, helper: !!t.helper, addon: !!t.addon, offer: offerOf(t), registryName: t.registryName || null,
         // "Install Git for Windows first" only while the program is missing (and the tool is not added).
         note: t.program && (isAdded || findProgram(t.program)) ? '' : t.note || '',
         usedBy: catalog.filter(x => (x.needs || []).includes(t.id) && Object.prototype.hasOwnProperty.call(added, x.id)).map(x => x.name),
@@ -586,4 +604,4 @@ function suggestDefs(open) {
   return [SUGGEST, FIND];
 }
 
-module.exports = { make, suggestDefs, CATALOG, findIn, newer, SCAN_STEPS, SOLIDCRAFT_STEPS, CADQUERY_STEPS, CQ_SIZE, livePage };
+module.exports = { make, suggestDefs, CATALOG, findIn, newer, SOLIDCRAFT_STEPS, CADQUERY_STEPS, CQ_SIZE, livePage };
