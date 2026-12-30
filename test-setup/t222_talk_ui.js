@@ -23,6 +23,8 @@ let bad = 0; const check = (ok, what, more) => { console.log(ok ? 'ok  ' : 'FAIL
     await pg.route('**/api/transcribe', r => r.fulfill({ json: { text: heard.shift() || '' } }));
     pg.on('request', r => { if (/\/api\/speak$/.test(r.url())) said.push({ at: Date.now(), text: JSON.parse(r.postData()).text }); });
     await pg.goto(`http://127.0.0.1:${core}/#k=${T}`); await pg.waitForSelector('#input'); await wait(700);
+    // One earlier chat: the question makes the second, and from then on the model may look in the others.
+    await pg.evaluate(() => getJson('/api/chats', { method: 'POST', body: '{}' }));
     await pg.click('#talk'); await pg.locator('#talk-bar.speaking').waitFor();
     check(await pg.evaluate(() => document.body.classList.contains('busy')), 'the voice speaks while the answer is written');
     check(/^This is spoken sentence number a/.test(said[0].text), 'from its first sentence', JSON.stringify(said[0]));
@@ -35,7 +37,7 @@ let bad = 0; const check = (ok, what, more) => { console.log(ok ? 'ok  ' : 'FAIL
     const all = fs.readFileSync(reqs, 'utf8').trim().split('\n').map(x => JSON.parse(x)), early = all.filter(x => x.ready), asked = all.find(x => x.talk);
     check(early.length === 1 && all.indexOf(early[0]) < all.indexOf(asked) && early[0].ready === asked.talk[0] && JSON.stringify(early[0].tools) === JSON.stringify(asked.tools),
       'the model has read its instructions and tools, word for word, before the first question', JSON.stringify([early.length, asked && asked.talk[0].length]));
-    check(await pg.evaluate(async () => (await getJson('/api/chats')).length) === 1, 'and that made no chat');
+    check(await pg.evaluate(async () => (await getJson('/api/chats')).length) === 2, 'and that made no chat');
     const sent = all.filter(x => x.talk).map(x => x.talk);
     check(sent.length === 2 && /I said this out loud/.test(sent[0][1]) && !/spoken conversation/.test(sent[0][0]) && /\[said out loud/.test(sent[1].at(-1)) && sent[1][0] === sent[0][0] && sent[1][1] === sent[0][1], 'the instruction stands on the message, and nothing before it changes');
     await pg.click('#talk-end');

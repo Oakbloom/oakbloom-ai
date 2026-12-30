@@ -1,5 +1,6 @@
 // 2.206: the chat, the side list and Setup scroll as layers of their own on a screen of normal density. Without that the browser redraws
 // them in place at every step, and on a busy graphics card old lines of text stayed behind between the new ones (a Windows laptop).
+// The layer of a low, long list holds only what is near (2.212), so its whole height is not asked for.
 // Starts everything itself. Linux.  node test-setup/t209_own_layer_ui.js
 const { chromium } = require('playwright'), { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const ROOT = path.join(__dirname, '..'), P = 3209, E = 9209, K = 'a'.repeat(64), wait = ms => new Promise(r => setTimeout(r, ms)), Q = require('../app/core/lib/setup').MODEL;
@@ -16,8 +17,8 @@ const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML
     if (/through/.test(look)) await pg.evaluate(() => document.documentElement.classList.add('oak-window', 'oak-mica'));
     let layers = []; const c = await pg.context().newCDPSession(pg); c.on('LayerTree.layerTreeDidChange', e => { if (e.layers) layers = e.layers; }); await c.send('DOM.enable'); await c.send('LayerTree.enable');
     const own = async (name, sel) => {
-      const high = await pg.evaluate(s => { const e = document.querySelector(s); e.scrollTop = 40; return e.scrollHeight > e.clientHeight + 40 ? e.scrollHeight : 0; }, sel); assert(high, `${name} has nothing to scroll`);
-      let ok = false; for (let i = 0; i < 20 && !ok; i++) { await wait(100); ok = layers.some(l => l.drawsContent && Math.abs(l.height - high) < 40); }
+      const high = await pg.evaluate(s => { const e = [...document.querySelectorAll(s)].find(x => x.clientHeight); if (!e) return 0; e.scrollTop = 40; return e.scrollHeight > e.clientHeight + 40 && { all: e.scrollHeight, seen: e.clientHeight, wide: e.clientWidth }; }, sel); assert(high, `${name} has nothing to scroll`);
+      let ok = false; for (let i = 0; i < 20 && !ok; i++) { await wait(100); ok = layers.some(l => l.drawsContent && l.height > high.seen + 40 && l.height < high.all + 40 && Math.abs(l.width - high.wide) < 60); }
       if (!ok) bad.push(`${look}: ${name}`);
     };
     await pg.evaluate(() => { document.getElementById('empty').hidden = true; for (let i = 0; i < 60; i++) {
