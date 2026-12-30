@@ -50,7 +50,7 @@ const measure = () => [...document.querySelectorAll('body *')].filter(e => !e.cl
     await snap('new');
     await pg.evaluate(id => openChat(id), main); await pg.waitForSelector('#log .preview'); await pg.waitForTimeout(400); await snap('chat');
     await more(pg.locator('nav .chat:not(.project)').first()); await menuRow(); await snap('menu-chat'); await shut();
-    await pg.click('#tools'); await pg.locator('.tool-item').nth(1).hover(); await snap('menu-tools'); await pg.click('#tools');
+    await pg.click('#tools'); await pg.locator('.tool-item').nth(1).hover(); await snap('menu-tools'); await pg.click('#guide-item'); await pg.waitForSelector('.gd-foot'); await snap('guide'); await pg.click('#panel-close');
     await pg.click('#files-btn'); await snap('files'); await pg.click('#panel-close');
     await pg.locator('#log .pv-btn:visible', { hasText: 'Versions' }).last().click(); await pg.waitForSelector('.ver-bar'); await snap('versions'); await pg.click('#panel-close');
     await pg.click('#new-project'); await pg.waitForSelector('#pd-name'); await pg.focus('#pd-name'); await snap('project');
@@ -58,7 +58,7 @@ const measure = () => [...document.querySelectorAll('body *')].filter(e => !e.cl
     await more(pg.locator('nav .chat:not(.project)').first(), 'Select'); await snap('select'); await pg.click('#sel-cancel');
     await pg.evaluate(h => { document.getElementById('log').innerHTML = h; }, RARE); await snap('rare');
     await pg.click('#lib-row'); await pg.waitForSelector('.lib-card'); await snap('library'); await more(pg.locator('.lib-card').first()); await menuRow(); await snap('menu-library'); await shut();
-    await pg.click('#open-setup'); for (const tab of await pg.locator('#setup-tabs [data-tab]').evaluateAll(l => l.map(x => x.dataset.tab))) { await pg.click(`#setup-tabs [data-tab="${tab}"]`); await snap(`setup-${tab}`); }
+    await pg.click('#open-setup'); for (const tab of await pg.locator('#setup-tabs [data-tab]').evaluateAll(l => l.map(x => x.dataset.tab))) { await pg.click(`#setup-tabs [data-tab="${tab}"]`); await snap(`setup-${tab}`); if (tab === 'pictures') { await pg.locator('.gd-how').first().click(); await snap('guide-how'); await pg.keyboard.press('Escape'); } }
     await pg.click('#close-setup'); await pg.evaluate(() => { document.getElementById('welcome').hidden = false; }); await snap('welcome');
     check(!wrong.size, `${look}, ${scheme}: every corner on ${n} screens is one of the look's ${[...wrong].slice(0, 8).map(([k, v]) => `${v}: ${k}`).join('; ')}`);
     const want = look === 'windows', off = [...lines].filter(l => !l.endsWith(String(want))); check(lines.size > 5 && !off.length, `${look}, ${scheme}: buttons ${want ? 'have a line' : 'are flat'} ${off.join('; ')}`);

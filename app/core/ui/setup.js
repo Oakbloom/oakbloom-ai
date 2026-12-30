@@ -112,7 +112,7 @@ function mediaCard(m, fastest, kind, redraw) {
   const terms = el('div', 'quiet small m-terms', `Licence: ${m.license}. ${m.terms || ''} `);
   if (m.licenseUrl) { const a = el('a', '', 'Read the licence'); a.href = m.licenseUrl; a.target = '_blank'; a.rel = 'noreferrer'; terms.append(a); }
   const name = el('div', 'm-name', m.name); name.append(el('span', 'quiet small m-maker', m.maker));
-  c.append(name, bars, el('div', 'quiet small m-text', m.does + long), terms);
+  c.append(name, bars, el('div', 'quiet small m-text', m.does + long), terms, button('How to use it', 'link-btn gd-how', () => Guides.how(m.id)));   // 2.213: guides.js
   if (short) { c.append(el('div', 'small m-lack', short)); return c; }
   const foot = el('div', 'm-foot'), state = el('div', 'quiet small m-state'), act = el('div', 'm-act');
   const say = (a, b) => state.append(el('div', null, a), el('div', null, b));

@@ -2938,19 +2938,25 @@ async function printChat(id) {
   try { if (!state.current || state.current.id !== id) await openChat(id); }
   catch (e) { flashHint(`Could not open the chat to print it (${e.message}).`); return; }
   // 2.206: Oakbloom's window on Linux prints by itself: window.print() does nothing there (linux/window.js says why).
-  setTimeout(() => { if (GNOMEWIN) sayToWindow('print'); else { paperName(true); window.print(); } }, 300);
+  setTimeout(printNow, 300);
 }
+function printNow() { if (GNOMEWIN) sayToWindow('print'); else { paperName(true); window.print(); } }
 fromWindow(d => {
   if (!d.printed) return;
-  if (d.printed.error) flashHint(`Could not print the chat (${d.printed.error}).`);
+  clearPaper();
+  if (d.printed.error) flashHint(`Could not print (${d.printed.error}).`);
   else if (d.printed.file) flashHint(`Saved "${d.printed.file}"${d.printed.downloads ? ' to your Downloads folder' : ''}.`);
 });
 // 2.135: paper is white: in the dark theme, code and tables were printed black on black.
 addEventListener('beforeprint', () => { applyTheme('light'); paperName(true); });
-addEventListener('afterprint', () => { applyTheme(theme); paperName(false); });
+addEventListener('afterprint', () => { applyTheme(theme); clearPaper(); paperName(false); });
+// 2.213: a page of its own on paper, in place of the chat (a guide in guides.js).
+let paper = null;
+function clearPaper() { if (paper) { paper.remove(); paper = null; } }
+function printPaper(node, name) { clearPaper(); paper = node; node.id = 'paper'; node.dataset.name = name; document.body.append(node); printNow(); }
 // 2.208: the PDF is named after the page's title, and every chat became "Oakbloom AI.pdf".
 const APP_TITLE = document.title;
-function paperName(on) { document.title = (on && state.current && String(state.current.title || '').replace(/\s*…$/, '')) || APP_TITLE; }   // "….pdf" became "..pdf"
+function paperName(on) { document.title = (on && paper && paper.dataset.name) || (on && state.current && String(state.current.title || '').replace(/\s*…$/, '')) || APP_TITLE; }   // "….pdf" became "..pdf"
 
 // The theme button cycles System → Light → Dark.
 function showThemeButton() {
