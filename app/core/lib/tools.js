@@ -340,6 +340,8 @@ function makeTools({ web = true, wsAsleep = false, workspace = null, memory = nu
     browser,
     // Does this file already exist in the workspace? (null when it cannot be told)
     listNames: async () => { try { return folder && folder.listNames ? await folder.listNames() : null; } catch { return null; } },
+    // 2.215: a calendar file that a program or an edit wrote is read once more (agent.js, ics.js)
+    readBytes: async p => (folder && folder.readBytes ? folder.readBytes(p) : null), writeBytes: async (p, b) => (folder && folder.writeBytes && !(workspace && workspace.question) ? folder.writeBytes(p, b) : null),
     fileExists: async p => { try { return folder && folder.fileExists ? await folder.fileExists(p) : null; } catch { return null; } },
     label(name, args) {
       if (name === 'tool_help') return `Reading tool details: ${[].concat((args && args.names) || []).join(', ').slice(0, 60)}`;

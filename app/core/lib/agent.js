@@ -1583,7 +1583,7 @@ async function run(opts) {
       const stepName = shellCall ? 'Running a command' : known(call.name) || (early && call.name === 'find_tool') ? tools.label(call.name, args || {}) : `No tool called ${String(call.name).slice(0, 60)}`;
       emit({ type: 'step', id: call.id, name: call.name, args: args || {}, status: 'running', label: stepName });
       let result, wanted = null, calendar = '';
-      if (args && /\.ics$/i.test(String(args.path || '').trim()) && typeof args.content === 'string') { const c = ics.mend(args.content); if (c.said.length) { args = { ...args, content: c.text }; calendar = `\nOakbloom put right in the calendar file: ${c.said.join('; ')}.`; } const old = ics.times(args.content); if (old) calendar += `\n[Oakbloom note: ${old}]`; }
+      if (args && /\.ics$/i.test(String(args.path || '').trim()) && typeof args.content === 'string') { const c = ics.mend(args.content); if (c.said.length) { args = { ...args, content: c.text }; calendar = `\nOakbloom put right in the calendar file: ${c.said.join('; ')}.`; } const old = ics.times(args.content, new Date(), asked()); if (old) calendar += `\n[Oakbloom note: ${old}]`; }
       // 2.33: a Word, Excel or PowerPoint file whose name is taken by another chat gets the next free name, so the
       // model need not write it all again (and small models do not say it is done when it was not written).
       if (args && (call.name === 'create_document' || call.name === 'write_file') && typeof args.path === 'string' && tools.fileExists && !touchedHere(store.messages(chatId), args.path) && (await tools.fileExists(args.path)) === true) {
@@ -1759,6 +1759,13 @@ async function run(opts) {
       if (key && !refused && call.name !== 'read_result') {
         // 2.112: a picture of the browser has the same words each time: what it shows counts too. 2.197: every picture (seen: a
         // render saved again under the same name was held back as "the same result", and the model called it done unseen).
+        // 2.215: also a calendar file that an edit or a program wrote (seen: an alarm changed by edit_file to the wrong hour, an event of a script one hour off)
+        const wrote = result.ok === false || !tools.readBytes ? [] : call.name === 'edit_file' ? [String((args && args.path) || '')] : /^run_/.test(call.name) ? result.files || [] : [];
+        for (const f of wrote.filter(f => typeof f === 'string' && /\.ics$/i.test(f)).slice(0, 3)) try {
+          const text = String(await tools.readBytes(f) || ''), c = ics.mend(text), kept = c.said.length && await tools.writeBytes(f, Buffer.from(c.text)), at = ics.times(kept ? c.text : text, new Date(), asked());
+          if (kept) calendar += `\nOakbloom put right in ${path.basename(f)}: ${c.said.join('; ')}.`;
+          if (at) calendar += `\n[Oakbloom note, ${path.basename(f)}: ${at}]`;
+        } catch { /* it could not be read: nothing to say */ }
         if (calendar && result.ok !== false) result = { ...result, text: String(result.text || '') + calendar };
         const raw = String(result.text || '').replace(/^(Exit code: \S+) \(\d[\d.]* ?s\)/, '$1') + (result.image ? require('node:crypto').createHash('sha1').update(result.image).digest('hex') : ''), same = !!prev && prev.at === changes && prev.text === raw;
         // 2.45: a long result that is exactly the same as before is not sent again in full (seen: a CAD tool's command list
