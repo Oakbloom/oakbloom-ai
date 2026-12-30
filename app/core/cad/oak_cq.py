@@ -220,12 +220,21 @@ class Session:
                 os.environ['OAK_SOLIDCRAFT'] = sc
             else:
                 os.environ.pop('OAK_SOLIDCRAFT', None)
-            if cmd == 'scan.levels':   # 2.87: the part from real faces (flat levels, upright walls, round holes, rounds)
+            if cmd in ('scan.levels', 'scan.sides'):
+                # 2.87: the part from real faces (flat levels, upright walls, round holes, rounds); 2.89: a part with
+                # faces in more than one direction, as what its three sides agree on. 2.209: what the build read and
+                # decided is kept next to the part, in <name>-build.log (why a face was left as it is was in no log)
                 import oak_levels
-                return self.as_built(self.apart(scan, oak_levels.build(scan, step, stl, p.get('frame'), design=self.path(p['design']) if p.get('design') else None)))
-            if cmd == 'scan.sides':    # 2.89: a part with faces in more than one direction, as what its three sides agree on
-                import oak_levels
-                return self.as_built(self.apart(scan, oak_levels.build_sides(scan, step, stl, p.get('frame'), design=self.path(p['design']) if p.get('design') else None)))
+                said = []
+                try:
+                    return self.as_built(self.apart(scan, (oak_levels.build if cmd == 'scan.levels' else oak_levels.build_sides)(scan, step, stl, p.get('frame'), log=said.append, design=self.path(p['design']) if p.get('design') else None)))
+                finally:
+                    try:
+                        if 'buildlog' not in os.environ.get('OAK_OFF', ''):
+                            with open(os.path.splitext(step)[0] + '-build.log', 'w', encoding='utf-8') as f:
+                                f.write('\n'.join(str(x) for x in said) + '\n')
+                    except Exception:
+                        pass
             return self.as_built(self.apart(scan, oak_skin.build(scan, step, stl, p.get('frame'), p.get('cell'), design=self.path(p['design']) if p.get('design') else None)))
         if cmd == 'parameters.add':
             ch = p.get('changes', p.get('parameters'))
