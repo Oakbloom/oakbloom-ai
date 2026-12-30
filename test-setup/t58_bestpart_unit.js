@@ -72,6 +72,7 @@ stl(scan, plateWith(5)); fs.copyFileSync(scan, good); stl(bad, plateW(24)); stl(
 const worse2 = path.join(D, 'worse2.stl'), parts = p3.tools(p => p);
 
 let edgeFile = null, rounded = false, fakeBuilds = null, slowMs = 0;
+const BROKE = { ok: false, text: 'Error: CadQuery could not do this: the CAD program broke off in the middle of this step, before it was done. Most often the step needed more memory than Oakbloom lets its CAD work take', summary: 'broke off' };
 async function job(script, { approval = false, choice = 'once', chat = 'x', before = false, pics = null } = {}) {
   const stored = [], events = [], cad = [], reqs = []; let id = 0;
   const store = { messages: () => stored, addMessage: (c, role, content, d) => { stored.push({ id: ++id, role, content, data: d || {} }); return id; }, getChat: () => null };
@@ -90,7 +91,11 @@ async function job(script, { approval = false, choice = 'once', chat = 'x', befo
     if (fakeBuilds && (args.id === 'scan.levels' || args.id === 'scan.sides')) {
       const k = args.id.slice(5); if (slowMs) await new Promise(ok => setTimeout(ok, slowMs)); fs.copyFileSync(fakeBuilds[k], p.stl); fs.writeFileSync(p.step, 'ISO-10303-21; ' + k);
       fs.writeFileSync(p.design, `# ${path.basename(p.design, '.py')}: made by ${k}\n`);
-      return { ok: true, text: JSON.stringify({ valid: true, faces: k === 'sides' ? 23 : 9, volume: 1000, levels: [2, 1], regions: 3, seconds: 1, design: p.design, names: ['top_1'], round_holes: [], ...(k === 'sides' ? { sides: 3 } : {}) }), summary: 'done' };
+      const info = JSON.stringify({ valid: true, faces: k === 'sides' ? 23 : 9, volume: 1000, levels: [2, 1], regions: 3, seconds: 1, design: p.design, names: ['top_1'], round_holes: [], ...(k === 'sides' ? { sides: 3 } : {}) });
+      // 2.212: the CAD program broke off for lack of memory: before the part was done, or after it (in its feature list)
+      if (fakeBuilds.short && fakeBuilds.short.includes(k)) { for (const x of [p.step, p.stl, p.design]) fs.unlinkSync(x); return BROKE; }
+      if (fakeBuilds.late === k) { fs.writeFileSync(p.step.replace(/\.step$/, '-saved.json'), info); return BROKE; }
+      return { ok: true, text: info, summary: 'done' };
     }
     if (args.id === 'oops') return { ok: false, text: 'Error from the connector: unknown command oops', summary: 'unknown' };
     return { ok: true, text: '{"success": true}', summary: 'done' };
@@ -282,6 +287,18 @@ const cmp = model => ['compare_to_scan', { model, scan }];
   fakeBuilds = { levels: near, sides: worse2 };
   r = await job([[['part_sketches', { path: scan }]], 'Done.'], { chat: 'sd3' });
   assert(r.cad.some(c => c.id === 'scan.sides') && !fs.existsSync(sdn('step')) && !fs.existsSync(sdn('py')), 'a sides build that is no closer is removed again');
+  // 2.212: memory ran out after the part was saved: the part stays, nothing else is built, no file is left behind
+  fakeBuilds = { levels: good, sides: bad, late: 'levels' };
+  r = await job([[['part_sketches', { path: scan }]], 'Done.'], { chat: 'mem1' });
+  assert(!r.cad.some(c => c.id === 'scan.sides' || c.id === 'solid.extrude') && /One solid of 9 faces/.test(r.answer) && /scan-plate-levels\.step/.test(r.answer) && !/memory/.test(r.answer), 'a finished part is not lost: ' + r.answer);
+  assert(!fs.existsSync(path.join(D, 'scan-plate-levels-saved.json')), 'the note about it is taken away');
+  // memory ran out before: another build is the answer, and the answer says why
+  fakeBuilds = { levels: good, sides: good, short: ['levels', 'sides'] };
+  r = await job([[['part_sketches', { path: scan }]], 'Done.'], { chat: 'mem2' });
+  assert(/scan-plate-pieces\.step/.test(r.answer) && /needed more memory than its CAD work may take/.test(r.answer), 'the user is told that memory ran out: ' + r.answer);
+  fakeBuilds = { levels: good, sides: bad };
+  r = await job([[['part_sketches', { path: scan }]], 'Done.'], { chat: 'mem2' });
+  assert(!/memory/.test(r.answer), 'and not again when it did not');
   // 2.202: the status line is sent again while a long step runs (it stood still for up to 20 minutes), in every step,
   // and once a first version exists the line says so and names its file while the next one is built.
   process.env.OAK_STAGE_MS = '40'; slowMs = 250;

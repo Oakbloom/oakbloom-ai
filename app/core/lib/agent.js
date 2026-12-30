@@ -1100,12 +1100,14 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   // its minutes move in every step (the longest ones, flat levels and the pieces, stood still for up to 20 minutes and
   // the job looked dead), and the minutes no longer start again at 0 when the pieces follow another build.
   let jobT0 = 0, jobLine = null, jobNote = '';
+  let shortOf = false;          // 2.212: a build of this part broke off for lack of memory (said in the answer)
   const sayStage = () => emit({ type: 'status', text: `Oakbloom is building the part: ${jobLine}${jobNote} (${Math.round((Date.now() - jobT0) / 60000)} min so far)…` });
   const stage = t => { jobLine = t; sayStage(); };
   const buildPieces = async scan => {
     const data = require('./parts3d').sketchesOf(scan), call = cadCall();
     if (!data || !call) return null;
     jobT0 = Date.now(); jobLine = null; jobNote = '';
+    shortOf = false;
     const jobTick = setInterval(() => { if (jobLine && !signal.aborted) sayStage(); }, +process.env.OAK_STAGE_MS || 30000);
     // 2.70: the build can take over 5 minutes (round 269: 5-6.5 on the race bracket); the engine would put the model to
     // sleep and the next call would load it and read the whole chat again (65-82 s). Keep it awake while building.
@@ -1146,7 +1148,20 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     // 2.140: with SolidCraft connected, its own program builds the part's feature list before the list is handed out.
     let scExe = null; try { scExe = connectors && connectors.program ? connectors.program(/^solidcraft-cli$/i) : null; } catch {}
     const withSc = scExe ? { solidcraft: scExe } : {};
-    const ask = async (c, q) => { try { const r = await call(c, q); return BP.failed(r) ? { err: String(r && r.text).replace(/\s+/g, ' ').slice(0, 160) } : BP.readJson(r); } catch (e) { return { err: e.message }; } };
+    const ask = async (c, q) => {
+      const t0 = Date.now();
+      try {
+        const r = await call(c, q); if (!BP.failed(r)) return BP.readJson(r);
+        const err = String(r && r.text).replace(/\s+/g, ' ');
+        if (/more memory than Oakbloom lets/.test(err)) {
+          // 2.212: the part itself was finished and only its feature list was not (cad/oak_levels.py, _in_case): it stays, without the list
+          const saved = q.step && BP.savedPart(q.step, t0);
+          if (saved) { console.log(`[best] ${id}: ${c} broke off for lack of memory after the part was saved; the part stays, without its feature list`); return saved; }
+          shortOf = true; console.log(`[best] ${id}: ${c} broke off for lack of memory`); return { err: 'it needed more memory than the CAD work may take' };
+        }
+        return { err: err.slice(0, 160) };
+      } catch (e) { return { err: e.message }; }
+    };
     stage('looking at what kind of part it is');
     const pick = await ask('scan.pick', { scan, ...(frame ? { frame } : {}) });
     if (!pick || pick.err) { console.log(`[skin] ${id}: no picker (${pick ? pick.err : 'no answer'}); pieces only`); return buildPiecesNow(scan, data, call); }
@@ -2077,6 +2092,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           emit({ type: 'status', text: '' });
           // 2.203: Stop pressed during the own build: the step says so (it showed "done, 9 pieces along z" for a job that built nothing)
           if (signal.aborted && !(b && b.step)) { result.summary = 'stopped'; result.text += '\n\nThe user pressed Stop while Oakbloom was building the part from these sketches: no part was built.'; }
+          if (shortOf) result.text += `\n\n${SS.SHORT[0]}`;   // 2.212
           if (b && b.step && b.compare) {
             shot(() => b.compare.image, `Kept${b.method === 'levels' ? ' (real faces, easiest to change)' : b.method === 'skin' ? ' (the skin)' : ' (the pieces)'}, against the scan: green on it, yellow close, orange off, red far`);
             usedConnector = true; builtDesign = b;
@@ -2135,7 +2151,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       const built = b.step && b.score ? { step: b.step, w03: b.score.w03, w05: b.score.w05, volume: typeof b.volume === 'number' ? b.volume : undefined } : undefined;
       const before = rowsNow().filter(m => m.role === 'assistant' && m.data && m.data.built).pop();
       const again = OFF.has('samepart') || !own || !before ? '' : SS.same(before.data.built, built, offertext.swedish(asked()), b.names);   // 2.204: the same part came out: only that is said
-      const text = (again || own || describe(b)) + note;
+      const text = (again || own || describe(b)) + (shortOf ? `\n\n${SS.SHORT[offertext.swedish(asked()) ? 1 : 0]}` : '') + note;
       emit({ type: 'text', text });
       const partFiles = [...appFiles].filter(f => text.includes(f)).map(f => path.basename(f));
       if (partFiles.length) emit({ type: 'partFiles', files: partFiles });
