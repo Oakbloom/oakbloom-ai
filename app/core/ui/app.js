@@ -2254,12 +2254,21 @@ document.addEventListener('drop', e => { if (dropsText(e)) return; e.preventDefa
 
 // ---------- composer ----------
 const input = $('input');
+// The box grows with its text up to 45 % of the window (at most 420 px, at least five lines), then the text scrolls inside it.
 function autosize() {
+  const box = input.parentElement, most = Math.round(Math.max(120, Math.min(420, innerHeight * 0.45)));
+  box.style.minHeight = box.offsetHeight + 'px';   // stays put while the text is measured, or the chat above it jumps
   input.style.height = 'auto';
-  input.style.height = Math.min(input.scrollHeight, 240) + 'px';
+  const need = input.scrollHeight;
+  input.style.height = Math.min(need, most) + 'px';
   // A scroll bar only once the text is taller than the box can grow (otherwise Windows shows empty arrows).
-  input.style.overflowY = input.scrollHeight > 240 ? 'auto' : 'hidden';
+  input.style.overflowY = need > most ? 'auto' : 'hidden';
+  box.style.minHeight = '';
 }
+// The lines break anew when the box gets another width (the window, the side list or the panel changed).
+let inputWidth = 0;
+new ResizeObserver(() => { if (input.offsetWidth !== inputWidth) { inputWidth = input.offsetWidth; autosize(); } }).observe($('ask'));
+window.addEventListener('resize', autosize);
 function updateSend() {
   const some = !!input.value.trim() || pending.length > 0;
   $('send').disabled = !some || pending.some(p => p.reading);
