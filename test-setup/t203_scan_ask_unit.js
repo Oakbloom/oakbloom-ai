@@ -74,12 +74,13 @@ const D = fs.mkdtempSync(path.join(os.tmpdir(), 't203a-'));
 const scan = path.join(D, 'scan-plate.stl');
 stl(scan, extrude(rect(-30, -20, 30, 20, 1), [circ(0, 0, 4, 32, true)], 5, 1));
 const ptools = p3.tools(p => p);
-async function job(words, script, { attached = true, before = false, named = false, cadquery = true, list = ['scan-plate.stl'], stopIn = null, files = ['scan-plate.stl'], sent = null } = {}) {
+async function job(words, script, { attached = true, before = false, named = false, cadquery = true, list = ['scan-plate.stl'], stopIn = null, files = ['scan-plate.stl'], sent = null, stopFor = '', on = null } = {}) {
   const stopper = new AbortController();
-  const stored = [], events = [], cad = [], reqs = [], ran = []; let id = 0;
+  const stored = on || [], events = [], cad = [], reqs = [], ran = []; let id = stored.length;
   const store = { messages: () => stored, addMessage: (c, role, content, d) => { stored.push({ id: ++id, role, content, data: d || {} }); return id; }, getChat: () => null };
-  if (before) stored.push({ id: ++id, role: 'user', content: 'Make a CAD part of this scan.', data: { files: files.map(name => ({ name })) } }, { id: ++id, role: 'assistant', content: 'The part is built.', data: { partFiles: ['scan-plate-levels.step'] } });
-  stored.push({ id: ++id, role: 'user', content: words, data: sent ? { files: sent.map(name => ({ name })) } : attached && !before ? { files: files.map(name => ({ name })) } : {} });
+  if (on) stored.push({ id: ++id, role: 'user', content: 'Continue.', data: { hidden: true, auto: 'continue' } });
+  else if (before) stored.push({ id: ++id, role: 'user', content: 'Make a CAD part of this scan.', data: { files: files.map(name => ({ name })) } }, { id: ++id, role: 'assistant', content: 'The part is built.', data: { partFiles: ['scan-plate-levels.step'] } });
+  if (!on) stored.push({ id: ++id, role: 'user', content: words, data: sent ? { files: sent.map(name => ({ name })) } : attached && !before ? { files: files.map(name => ({ name })) } : {} });
   const cadDef = { type: 'function', function: { name: 'cad__call_command', description: '[CAD] Run one command.', parameters: { type: 'object', properties: { id: { type: 'string' }, params: { type: 'object' } } } } };
   const sugDef = { type: 'function', function: { name: 'suggest_tool', description: 'Offer a program.', parameters: { type: 'object', properties: { id: { type: 'string', enum: ['cadquery'] }, reason: { type: 'string' } } } } };
   const cadRun = async args => {
@@ -88,7 +89,7 @@ async function job(words, script, { attached = true, before = false, named = fal
     if (args.id === 'file.export_stl') fs.copyFileSync(scan, p.path);
     if (args.id === 'file.export_step') fs.writeFileSync(p.path, 'ISO-10303-21;');
     if (args.id === 'scan.pick') return { ok: true, text: JSON.stringify({ share: [0.5, 0.5, 0.5], first: 'pieces' }), summary: 'done' };
-    if (stopIn && args.id === stopIn) { stopper.abort(); return { ok: false, text: 'Error: stopped', summary: 'stopped' }; }
+    if (stopIn && args.id === stopIn && String(p.scan).includes(stopFor)) { stopper.abort(); return { ok: false, text: 'Error: stopped', summary: 'stopped' }; }
     if (args.id === 'scan.levels' || args.id === 'scan.sides') {
       const k = args.id.slice(5); fs.copyFileSync(scan, p.stl); fs.writeFileSync(p.step, 'ISO-10303-21; ' + k); fs.writeFileSync(p.design, `# made by ${k}\n`);
       return { ok: true, text: JSON.stringify({ valid: true, faces: 9, volume: 1000, levels: [2, 1], regions: 3, seconds: 1, design: p.design, names: ['top_1'], round_holes: [], ...(k === 'sides' ? { sides: 3 } : {}) }), summary: 'done' };
@@ -150,6 +151,11 @@ async function job(words, script, { attached = true, before = false, named = fal
   r = await job('Make CAD parts as STEP files from these scans.', ['Never asked for.'], { files: all3, list: all3 }); const saidAll = r.stored.filter(m => m.role === 'assistant' && m.content).map(m => m.content);
   ok(r.traced.length === 3 && !r.reqs.length && saidAll.length === 3 && /This is about scan-plate\.stl\. Next I build scan-lid\.stl and scan-ring\.stl\./.test(saidAll[0]) && /Next I build scan-ring\.stl\./.test(saidAll[1]) && !/Next I build|Still to do/.test(saidAll[2]), 'all three: ' + JSON.stringify(saidAll.map(x => x.slice(-120))));
   ok(r.events.filter(e => e.type === 'done').length === 1, 'and one end of the answer');
+  // Stop in the middle of the second build, then Continue: that build starts again and the third follows; not once more after that
+  r = await job('Make CAD parts as STEP files from these scans.', ['Never asked for.'], { files: all3, list: all3, stopIn: 'scan.levels', stopFor: 'scan-lid' }); const rows = r.stored, tracedOf = x => x.stored.filter(m => m.role === 'tool' && m.data.name === 'part_sketches').map(m => path.basename(m.data.args.path));
+  ok(tracedOf(r).join() === 'scan-plate.stl,scan-lid.stl', 'stopped in the second: ' + tracedOf(r));
+  r = await job('', ['I will draw it by hand.'], { on: rows, list: all3 }); ok(!r.reqs.length && tracedOf(r).join() === 'scan-plate.stl,scan-lid.stl,scan-lid.stl,scan-ring.stl', 'Continue: ' + tracedOf(r) + r.answer.slice(0, 100));
+  r = await job('', ['Nothing left.'], { on: rows, list: all3 }); ok(r.answer === 'Nothing left.' && tracedOf(r).length === 4, 'nothing left to build: ' + r.answer);
   r = await job('Now this one too.', ['Never asked for.'], { before: true, sent: ['scan-lid.stl'], list: all3 }); ok(r.traced.length === 1 && /scan-lid/.test(JSON.stringify(r.traced[0].data.args)) && !/Still to do/.test(r.answer), 'a new scan, the same job once more');
   r = await job('How big is this one too?', ['60 by 40.'], { before: true, sent: ['scan-lid.stl'], list: all3 }); ok(!r.traced.length, 'a question with a new scan');
   // the user named another program for the job: it does the job

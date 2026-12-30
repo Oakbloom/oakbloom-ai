@@ -56,7 +56,7 @@ let cadfiles = require('./lib/cadfiles').make(PARTS_DIR);
 // 2.44: hidden pages for tools that work through a web page (ScanRuler), shown live in the side panel on request.
 const browser = require('./lib/browser').make({ log: t => console.log(t) });   // 2.110: the browser pane
 const livepages = require('./lib/livepage').make({ dataDir: DATA, log: t => console.log(t) });
-const connectors = require('./lib/mcp').make({ getConnectors: () => readSettings().connectors, log: t => console.log(t), appVersion: VERSION, partsDir: PARTS_DIR, designOf: chatId => agent.openDesign(store.messages(chatId), PARTS_DIR),
+const connectors = require('./lib/mcp').make({ getConnectors: () => readSettings().connectors, log: t => console.log(t), appVersion: VERSION, partsDir: PARTS_DIR, designOf: chatId => agent.openDesign(store.messages(chatId), PARTS_DIR), designsOf: chatId => agent.builtDesigns(store.messages(chatId)),
   ready: (conn, signal) => (conn.tool ? toolbox.ready(conn.tool, signal) : {}),   // 2.206
   dropArgsOf: conn => { const id = toolOf(conn); const d = id && regCatalog().find(x => x.id === id); return (d && d.dropArgs) || []; },
   // 2.101: the chats that are open in a window now: a program such a chat works with is not stopped for being idle.
@@ -1213,6 +1213,12 @@ async function nameChat(chatId, model, emit, stop) {
   const answerText = msgs.filter(m => m.role === 'assistant' && m.content).map(m => m.content).pop() || '';
   if (!user) return;
   const files = ((user.data && user.data.files) || []).map(f => f.name).join(', ');
+  // 2.215: a chat that begins with a scan made into a CAD part is named by its file, without the model (seen: 7 of 14 were "CAD Part from STL Scan")
+  const scans = ((user.data && user.data.files) || []).map(f => String(f.name || '')).filter(n => /\.(stl|obj)$/i.test(n)).map(n => n.replace(/\.[^.]+$/, ''));
+  if (scans.length && msgs.some(m => m.role === 'assistant' && m.data && m.data.built)) {
+    const sv = offertext.swedish(user.content), title = `${sv ? (scans.length > 1 ? 'CAD-delar' : 'CAD-del') : scans.length > 1 ? 'CAD parts' : 'CAD part'}: ${scans.join(', ')}`;
+    const t = title.length > 60 ? title.slice(0, 59) + '…' : title; store.setAutoTitle(chatId, t, false); emit({ type: 'title', title: t }); return;
+  }
   const ask = `${user.content || ''}${files ? `\n(Attached: ${files})` : ''}`.slice(0, 1500);
   let out = '';
   try {

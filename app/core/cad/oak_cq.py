@@ -185,6 +185,10 @@ class Session:
             path = p.get('design')
             self.clean = self.path(path) if isinstance(path, str) and path.lower().endswith('.py') and os.path.isfile(path) else None
             self.asked_new, self.add = False, None
+            for f in p.get('earlier') or []:                 # 2.215: the chat's built parts, after a restart
+                if isinstance(f, str) and f.lower().endswith('.py') and os.path.isfile(f):
+                    f = self.path(f)
+                    self.seen = [x for x in self.seen if x != f] + [f]
             self.was_open()
             return {'design': self.clean, **(self.added_again() if self.clean else {})}
         if cmd == 'file.open':    # 2.215: a part Oakbloom built earlier, after another one was started (seen: it was drawn anew by hand)
@@ -200,7 +204,9 @@ class Session:
         if self.clean and cmd == 'file.new' and not self.asked_new:   # said once: this part is changed by its sizes, not drawn again
             self.asked_new = True
             raise CadError(f"the part Oakbloom built from the scan ({os.path.basename(self.clean)}) is open. To change it, use id \"parameters.list\" and "
-                           'id "parameters.change" with params {changes: {name: "12 mm"}}; it is built again from its sizes. Only if the user asked for another, new part: call file.new again')
+                           'id "parameters.change" with params {changes: {name: "12 mm"}}; it is built again from its sizes. '
+                           + (f'The other parts built in this chat, {", ".join(os.path.basename(f) for f in self.others())}, open with id "file.open" and params {{path}}. ' if self.others() else '')
+                           + 'Only if the user asked for another, new part: call file.new again')
         if self.clean and cmd != 'file.new' and not cmd.startswith('scan.') and not self.adding:
             return self.run_clean(cmd, p)
         if cmd in ('file.export_step', 'file.export_stl', 'file.save_as', 'file.save') and isinstance(p.get('path'), str):

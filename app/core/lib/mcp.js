@@ -434,7 +434,7 @@ const CALL_TOOL = { type: 'function', function: { name: 'call_tool', description
 // All connectors: started when a chat first needs them, then kept running so a design stays open between answers.
 const useProgramDef = names => ({ type: 'function', function: { name: 'use_program', description: 'Switch on a connected program for this chat, when the task needs it. Its tools appear in your next step.',
   parameters: { type: 'object', properties: { name: { type: 'string', enum: names } }, required: ['name'] } } });
-function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', pages = null, livePageOf = () => null, dropArgsOf = () => [], prepare = null, ready = null, onChange = null, openChats = () => new Set(), designOf = () => null }) {
+function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', pages = null, livePageOf = () => null, dropArgsOf = () => [], designsOf = () => [], prepare = null, ready = null, onChange = null, openChats = () => new Set(), designOf = () => null }) {
   const clients = new Map();   // id -> client
   const allowedIn = new Map(); // chatId -> Set of connector ids the user allowed for the whole chat
   const pending = new Map();   // `${chatId}:${callId}` -> resolve
@@ -718,10 +718,11 @@ function make({ getConnectors, log = () => {}, appVersion = '', partsDir = '', p
         // 2.130: CadQuery was started since this chat last worked with it (Oakbloom restarted, the program idle, another chat):
         // the part Oakbloom built in this chat is opened again, so that its sizes can be changed. (Test round 2130: "no named
         // value hole_1_d", and the model began to draw the part anew.) Not before Oakbloom's own next build.
-        if (fresh && isCadQuery(m.c.conn) && !/^(scan\.|design\.use$)/.test(String((args && args.id) || ''))) {
-          const design = designOf(chatId);
-          const r = design && await m.c.call('call_command', { id: 'design.use', params: { design } }, signal).catch(() => null);
-          if (r && !r.isError) { note = ''; log(`[connector] ${m.c.conn.name}: ${path.basename(design)} opened again for its chat`); }
+        // 2.215: it is told of the chat's other built parts too (also before a build of Oakbloom's own, which lets go of the open one itself).
+        if (fresh && isCadQuery(m.c.conn)) {
+          const own = /^(scan\.|design\.use$)/.test(String((args && args.id) || '')), design = own ? null : designOf(chatId), earlier = designsOf(chatId);
+          const r = (design || earlier.length) && await m.c.call('call_command', { id: 'design.use', params: { design, ...(earlier.length ? { earlier } : {}) } }, signal).catch(() => null);
+          if (design && r && !r.isError) { note = ''; log(`[connector] ${m.c.conn.name}: ${path.basename(design)} opened again for its chat`); }
         }
         if (open.note) note += `\n[Oakbloom note: ${open.note}]`;
         const since = Date.now() - 20;

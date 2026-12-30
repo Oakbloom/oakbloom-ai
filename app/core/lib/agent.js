@@ -903,6 +903,12 @@ function openDesign(rows, dir) {
   return null;
 }
 
+// 2.215: every part Oakbloom built in this chat, for the CAD program to name when another one is meant than the one that is open.
+function builtDesigns(rows) {
+  const fs = require('fs'), own = f => { try { return fs.readFileSync(f, 'utf8').slice(0, 2000).includes('part Oakbloom built from the scan'); } catch { return false; } };
+  return [...new Set(rows.filter(r => r.role === 'assistant' && r.data && typeof r.data.design === 'string').map(r => r.data.design))].filter(own);
+}
+
 // 2.132.1: the STEP of the part Oakbloom built in this chat, when this STL is that part's own mesh or a copy of it. The build
 // and every size change write both files, so there is nothing left to export or finish. (Test PC: the model compared a copy to
 // answer "where is it furthest from the scan?"; it read "DOES NOT MATCH ... do not finish yet", and a second STEP was saved.)
@@ -1046,7 +1052,13 @@ async function run(opts) {
     // plate made thicker on request was called "further from the scan than the first build", and that build was another part.
     const row = rowsNow().filter(m => m.role === 'assistant' && m.data && m.data.built && (!m.data.built.scan || lastName(m.data.built.scan) === lastName(last.scan))).pop(), b = row && row.data.built;
     if (last.model && rebuiltPart(rowsNow(), last.model)) return '';
-    return scanJob.worse(last, b);
+    const said = scanJob.worse(last, b);
+    // another size was asked for, and the part was drawn anew: further from the scan is then partly as it should be
+    if (!said || !/\d\s*(mm|cm|millimet|centimet|°|deg|grader)/i.test(asked())) return said;
+    const now = Math.round(last.w03), was = Math.round(b.w03);
+    return offertext.swedish(asked())
+      ? `\n\n*Oakbloom: delen i det här svaret är ritad på nytt och skiljer sig mer från skanningen än det första bygget (${now} % mot ${was} % inom 0.3 mm). En del av det är måttet som du bad om; se efter att resten är med. Det första bygget är orört: ${b.step}.*`
+      : `\n\n*Oakbloom: the part in this answer is drawn anew and differs more from the scan than the first build (${now} % against ${was} % within 0.3 mm). Some of that is the size you asked for; look that the rest is there. The first build is untouched: ${b.step}.*`;
   };
   const endNote = async (made, last) => {
     if (bestStep) {
@@ -1116,11 +1128,18 @@ async function run(opts) {
       // 2.215: the next one of several scans, named by the user and not traced yet, begins like the first one did.
       const mineScans = [...new Set(mine.flatMap(filesOf))].filter(n => /\.(stl|obj)$/i.test(n)), next = before && mineScans.length > 1 && lastU ? require('./scanask').next(String(lastU.content), mineScans) : null;
       const traced = f => all.some(r => r.role === 'tool' && r.data && r.data.name === 'part_sketches' && path.basename(String((r.data.args || {}).path || '').replace(/\\/g, '/')) === f);
-      const made = f => all.some(r => r.role === 'assistant' && ((r.data || {}).partFiles || []).some(p => String(p).toLowerCase().startsWith(f.replace(/\.[^.]+$/, '').toLowerCase() + '-')));
+      const made = f => all.some(r => r.role === 'assistant' && ((r.data || {}).partFiles || []).some(p => { const s = f.replace(/\.[^.]+$/, '').toLowerCase() + '-'; return String(p).toLowerCase().startsWith(s) && /^(levels|sides|skin|pieces|best)(-\d+)?\./i.test(String(p).slice(s.length)); }));
       // And a new scan sent along with this very message ("make a CAD part from this scan"), after another part was built.
       const sent = before && !next && lastU && filesOf(lastU).some(n => /\.(stl|obj)$/i.test(n)) ? (require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: [], parts: [] }) || (require('./scanask').too(lastU.content) ? { file: filesOf(lastU).find(n => /\.(stl|obj)$/i.test(n)) } : {})).file : null;
       const fresh = next && !traced(next) ? next : sent && !traced(sent) ? sent : null;
       if (fresh && scanJob && all[all.length - 1] === lastU && !other) { scanFirst = { file: fresh, where: 'attached', rest: mineScans.filter(n => n !== fresh && !traced(n) && !made(n)) }; console.log(`[first] ${String(chatId).slice(0, 8)}: the next scan of several, ${fresh}`); }
+      // Continue after Stop in the middle of a build: the same build again, then the ones left (seen: the model began to draw the part by hand).
+      const go = all[all.length - 1];
+      if (!scanFirst && scanJob && lastU && !other && go && go.role === 'user' && go.data && go.data.auto === 'continue') {
+        const j = require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: mine.slice(0, -1).flatMap(filesOf), parts: tools.partsList ? tools.partsList() : [], before: String((mine.at(-2) || {}).content || '') });
+        const todo = j ? [j.file, ...(j.all ? j.rest : [])].filter(f => !made(f)) : [], broke = f => { const t = all.filter(r => r.role === 'tool' && r.data && r.data.name === 'part_sketches' && lastName((r.data.args || {}).path) === lastName(f)).pop(); return !t || t.data.summary === 'stopped'; };
+        if (todo.length && broke(todo[0])) { scanFirst = { file: todo[0], where: j.where, ...(todo.length > 1 ? { rest: todo.slice(1), all: true } : j.rest && !j.all ? { rest: j.rest } : {}) }; console.log(`[first] ${String(chatId).slice(0, 8)}: Continue after Stop; the build of ${todo[0]} starts again`); }
+      }
       if (lastU && all[all.length - 1] === lastU && !before && !other) {
         const j = require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: mine.slice(0, -1).flatMap(filesOf), parts: tools.partsList ? tools.partsList() : [], before: String((mine.at(-2) || {}).content || '') });
         // 2.214: without the add-on Scan to CAD the job begins with the card that offers it, once per chat.
@@ -1866,4 +1885,4 @@ async function run(opts) {
   emit({ type: 'done', stats: totals() });
 }
 
-module.exports = { plainEdit, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, othersFile, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
+module.exports = { builtDesigns, plainEdit, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, othersFile, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };

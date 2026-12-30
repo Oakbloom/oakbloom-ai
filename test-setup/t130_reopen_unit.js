@@ -18,6 +18,7 @@ assert.strictEqual(agent.openDesign([{ role: 'assistant', content: '', data: { d
 { const second = path.join(D, 'lid-levels.py'); fs.copyFileSync(py, second); const b2 = { role: 'assistant', content: '', data: { design: second } };
   const open = (p, ok) => ({ role: 'tool', content: '', data: { ok, args: { id: 'file.open', params: { path: p } } } });
   assert.strictEqual(agent.openDesign([built, b2], D), second); assert.strictEqual(agent.openDesign([built, b2, open('plate-levels.step')], D), py); assert.strictEqual(agent.openDesign([built, b2, user, open(py), user], D), py);
+  assert.deepStrictEqual(agent.builtDesigns([built, b2, built, { role: 'assistant', content: '', data: { design: other } }]), [py, second]);
   assert.strictEqual(agent.openDesign([built, b2, open('plate-levels.step', false)], D), second); assert.strictEqual(agent.openDesign([built, b2, open('mine.py')], D), second, 'not a part of Oakbloom');
   assert.strictEqual(agent.openDesign([built, b2, { role: 'tool', content: '', data: { args: { commands: [{ command: 'file.open', params: { path: py } }] } } }], D), py);
   const sk = { role: 'tool', content: '', data: { name: 'part_sketches', args: {} } };
@@ -54,7 +55,9 @@ def t(n, a):
     except q.CadError as e: return 'ERR ' + str(e)
 c = lambda i, **p: t('call_command', {'id': i, 'params': p})
 f = lambda n: os.path.join(D, n + '-levels.py')
-c('design.use', design=f('lid')); c('design.use', design=None); c('design.use', design=f('base'))
+c('design.use', design=f('base'), earlier=[f('lid'), f('base'), f('gone')])   # as after a restart
+r = c('file.new'); assert 'The other parts built in this chat, lid-levels.py, open with id "file.open"' in r, r
+c('design.use', design=f('base'))
 r = c('parameters.change', changes={'side_hole_1_d': '9 mm'}); assert r.startswith('ERR no named value side_hole_1_d') and 'lid-levels.py has side_hole_1_d: file.open' in r, r
 r = c('parameters.change', changes={'nothing': '9 mm'}); assert 'file.open' not in r, r
 assert t('inspect_design', {})['other_parts']['files'] == [f('lid')]
