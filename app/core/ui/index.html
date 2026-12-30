@@ -14,6 +14,7 @@
     <button id="new" class="nav-row" type="button"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></g></svg><span>New chat</span></button>
     <label class="nav-row search-row" title="Search chats (Ctrl+K)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></g></svg><input id="search" class="search" type="search" placeholder="Search" aria-label="Search chats" autocomplete="off"><kbd>Ctrl K</kbd></label>
     <div class="nav-row projects-row"><button id="projects" type="button" aria-expanded="false" aria-controls="projects-list"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></g></svg><span>Projects</span><span id="projects-n" class="g-count"></span></button><button id="new-project" type="button" class="icon" title="New project: a folder for chats, with its own instructions and files" aria-label="New project"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></g></svg></button></div>
+    <button id="lib-row" class="nav-row" type="button" title="Everything made in your chats"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4.5" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></g></svg><span>Library</span></button>
     <nav id="chats" aria-label="Chats"></nav>
     <div id="select-bar" class="select-bar" hidden>
       <div class="sel-row">
@@ -140,6 +141,21 @@
       </div>
       <p class="quiet small" id="wl-foot"></p>
       <p class="quiet small" id="wl-disk" hidden><span></span> <button type="button" class="link-btn" id="wl-disk-pick">Save models on another disk…</button></p>
+    </div>
+  </section>
+
+  <section id="library" class="setup library" hidden aria-label="Library">
+    <header class="setup-head">
+      <button id="lib-menu" type="button" class="menu-btn" title="Chats" aria-label="Show chats"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <h2>Library</h2>
+      <span id="lib-note" class="setup-note" role="status"></span>
+      <input id="lib-search" class="pd-input lib-search" type="search" placeholder="Search" aria-label="Search the Library" autocomplete="off">
+    </header>
+    <div class="setup-body">
+      <div id="lib-kinds" class="lib-kinds" role="group" aria-label="What to show" hidden></div>
+      <div id="lib-grid" class="lib-grid"></div>
+      <p id="lib-none" class="quiet lib-none" hidden></p>
+      <button id="lib-more" type="button" class="btn-quiet lib-more" hidden>Show more</button>
     </div>
   </section>
 
@@ -501,6 +517,7 @@
   <script src="app.js"></script>
   <script src="part3d.js"></script>
   <script src="browser.js"></script>
+  <script src="library.js"></script>
   <script src="setup.js"></script>
 </body>
 </html>
