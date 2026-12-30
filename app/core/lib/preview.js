@@ -75,8 +75,10 @@ function clickSteps(click) {
   if (typeof click === 'string' && /^\s*\[\s*["[]/.test(click)) { try { click = JSON.parse(click); } catch { /* a text after all */ } }
   const pair = c => Array.isArray(c) && c.length === 2 && c.every(n => typeof n !== 'boolean' && String(n).trim() !== '' && Number.isFinite(Number(n)));
   const all = !click ? [] : pair(click) ? [click] : Array.isArray(click) ? click : typeof click === 'string' ? click.split(/\s*[;\n]\s*/).flatMap(c => { const m = /^(.*[^\s,].*?)\s*,\s*(\d{1,4}\s*,\s*\d{1,4})$/.exec(c); return m && !/^\[/.test(c) ? [m[1], m[2]] : [c]; }) : [click];   // "7, 527, 344" (seen): the button 7, then that point
-  return all.filter(c => c && (typeof c !== 'string' || c.trim())).slice(0, 12);
+  return all.filter(c => c && (typeof c !== 'string' || c.trim())).slice(0, 40);
 }
+// Is a text field in use on the page? (2.215)
+const FIELD = `(e => !!e && (e.isContentEditable || e.tagName === 'TEXTAREA' || e.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden)$/.test(e.type)))`;
 
 // 2.206: a page can look right while every button on it fails (seen: a times tables page, where each table to choose threw an error, and the
 // look said "errors: none"). So after the screenshot the page's own buttons are pressed, the ones that just appeared first, until one fails.
@@ -173,6 +175,11 @@ async function look({ file, url, press = false, keys = [], click = false, wait =
     const until = Date.now() + Math.min(10, Math.max(0.2, Number(wait) || 1.5)) * 1000;
     while (Date.now() < until && ws.readyState === 1) await sleep(Math.min(200, until - Date.now()));   // not after Stop
     const did = []; let clicked = null, missed = '';
+    const value = expression => s('Runtime.evaluate', { returnByValue: true, expression }).then(r => r.result.value).catch(() => null);
+    const inField = () => value(`${FIELD}(document.activeElement)`);
+    const key = async i => { await s('Input.dispatchKeyEvent', { type: 'keyDown', key: i.key, code: i.code, windowsVirtualKeyCode: i.vk, ...(i.text ? { text: i.text } : {}) }); await s('Input.dispatchKeyEvent', { type: 'keyUp', key: i.key, code: i.code, windowsVirtualKeyCode: i.vk }); };
+    let typed = '';
+    const wrote = () => { if (typed) did.push(`wrote "${typed}" in the field`); typed = ''; };
     // 2.206: several clicks in one look ("Play; Easy; OK"): a quiz behind a start menu took 8 looks, one for each click.
     for (const step of clickSteps(click)) {
       let click = step;
@@ -184,12 +191,20 @@ async function look({ file, url, press = false, keys = [], click = false, wait =
       if (Array.isArray(click) && click.length === 2 && click.every(n => Number.isFinite(Number(n)))) { x = Number(click[0]); y = Number(click[1]); clicked = `at ${Math.round(x)}, ${Math.round(y)}`; }
       else if (typeof click === 'string' && click.trim()) {
         const want = click.trim().toLowerCase();
+        // 2.215: text for the field that was clicked just before (seen: click "200,145; L; a; x", where "L" went to the first thing with an l in it)
+        if (did.length && await inField() && !await value(`(want => [...document.querySelectorAll('button, a, input[type=button], input[type=submit], [role=button], label, summary')].some(e => { const t = (e.innerText || e.value || e.getAttribute('aria-label') || e.title || '').trim().toLowerCase(); return e.getClientRects().length && (t === want || want.length > 2 && t.includes(want)); }))(${JSON.stringify(want)})`)) {
+          const i = keyInfo(click);
+          if (i && i.key.length > 1) { wrote(); await key(i); did.push(`pressed ${click.trim()}`); } else { const w = /^space$/i.test(click.trim()) ? ' ' : click; await s('Input.insertText', { text: w }); typed += w; }
+          await sleep(120); continue;
+        }
         const r = await s('Runtime.evaluate', { returnByValue: true, expression: `(() => {
           const want = ${JSON.stringify(want)};
           const vis = e => { const b = e.getBoundingClientRect(); const st = getComputedStyle(e); return b.width > 0 && b.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
           const txt = e => (e.innerText || e.value || e.getAttribute('aria-label') || e.title || '').trim().toLowerCase();
           const all = [...document.querySelectorAll('button, a, input[type=button], input[type=submit], [role=button], [onclick], label, summary, li, div, span, p, h1, h2, h3, canvas')].filter(vis);
-          const hit = all.find(e => txt(e) === want) || all.filter(e => txt(e).includes(want)).sort((a, b) => txt(a).length - txt(b).length)[0];
+          const named = e => [e.placeholder, e.getAttribute('aria-label'), e.name, e.id].map(x => String(x || '').trim().toLowerCase()).filter(Boolean);
+          const fields = [...document.querySelectorAll('input, textarea, select')].filter(vis);
+          const hit = all.find(e => txt(e) === want) || fields.find(e => named(e).includes(want)) || all.filter(e => txt(e).includes(want)).sort((a, b) => txt(a).length - txt(b).length)[0] || fields.find(e => named(e).some(n => n.includes(want)));
           if (!hit) return null;
           hit.scrollIntoView({ block: 'center' });
           const b = hit.getBoundingClientRect();
@@ -201,20 +216,24 @@ async function look({ file, url, press = false, keys = [], click = false, wait =
       if (!/^nothing/.test(clicked)) {
         await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
         for (const type of ['mousePressed', 'mouseReleased']) await s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-        await sleep(400); did.push(clicked);
+        await sleep(400); wrote(); did.push(clicked);
       } else { missed = clicked; break; }
     }
+    wrote();
     clicked = did.length ? did.join(', then ') : missed || null;
-    const pressed = [], unknown = [];
+    const pressed = [], unknown = []; let lost = 0;
     for (const k of (Array.isArray(keys) ? keys : []).slice(0, 30)) {
       const info2 = keyInfo(k);
-      if (!info2) { unknown.push(String(k)); continue; }
-      await s('Input.dispatchKeyEvent', { type: 'keyDown', key: info2.key, code: info2.code, windowsVirtualKeyCode: info2.vk, ...(info2.text ? { text: info2.text } : {}) });
-      await s('Input.dispatchKeyEvent', { type: 'keyUp', key: info2.key, code: info2.code, windowsVirtualKeyCode: info2.vk });
+      const field = (!info2 || /^[a-z]$/.test(info2.text || '')) && await inField();
+      if (!info2) { if (field && String(k).trim()) { await s('Input.insertText', { text: String(k) }); pressed.push(String(k)); await sleep(250); } else unknown.push(String(k)); continue; }
+      await key(info2);
+      if (/^[a-z]$/.test(info2.text || '') && !field) lost++;
       pressed.push(String(k));
       await sleep(250);
     }
     if (pressed.length) await sleep(700);
+    // Letters that no field took, on a page with a field: said with what to click (seen: a search tried three times)
+    const field = lost > 1 && await value(`(() => { const e = [...document.querySelectorAll('input, textarea')].find(e => ${FIELD}(e) && e.getClientRects().length); return e ? e.placeholder || e.getAttribute('aria-label') || e.id || 'x,y' : ''; })()`);
     const title = await s('Runtime.evaluate', { expression: 'document.title', returnByValue: true }).then(r => r.result.value || '').catch(() => '');
     // Only when the page itself complained: is it the page, or has this browser no WebGL at all?
     const noWebgl = errors.some(e => /webgl/i.test(e)) && await s('Runtime.evaluate', { expression: "!document.createElement('canvas').getContext('webgl')", returnByValue: true }).then(r => r.result.value === true).catch(() => false);
@@ -230,7 +249,7 @@ async function look({ file, url, press = false, keys = [], click = false, wait =
       if (broke) errors.push(broke);
     }
     try { await send('Browser.close'); } catch {}
-    return { png: Buffer.from(shot.data, 'base64'), errors: [...new Set(errors)].slice(0, 20), logs: logs.slice(-20), title, pressed, unknown, loaded, clicked, missed, noWebgl, tried };
+    return { png: Buffer.from(shot.data, 'base64'), errors: [...new Set(errors)].slice(0, 20), logs: logs.slice(-20), title, pressed, unknown, loaded, clicked, missed, noWebgl, tried, field: field || '' };
   } finally {
     if (signal) signal.removeEventListener('abort', onAbort);
     kill();
@@ -295,9 +314,10 @@ async function lookTool(args, fullPath, signal, own = null) {
   try { r = await look({ file: fullPath, ...(own || {}), keys: args.keys, click: args.click, wait: args.wait_seconds, press: !(own && own.url) && !clickSteps(args.click).length && !(args.keys || []).length, profileDir }, signal); }
   catch (e) { return { ok: false, text: `Could not look at the page: ${e.message}`, summary: 'could not look' }; }
   const lines = [`Opened ${args.file} in a hidden browser (960×720)${r.title ? `, title "${r.title}"` : ''}.${r.loaded ? '' : ' It did not finish loading within 10 seconds.'}`];
-  const did = [r.clicked && !/^nothing/.test(r.clicked) ? `clicked ${r.clicked}` : '', r.pressed.length ? `pressed: ${r.pressed.join(', ')}` : ''].filter(Boolean);
+  const did = [r.clicked && !/^nothing/.test(r.clicked) ? (/^(wrote|pressed)/.test(r.clicked) ? '' : 'clicked ') + r.clicked : '', r.pressed.length ? `pressed: ${r.pressed.join(', ')}` : ''].filter(Boolean);
   if (did.length) lines.push(`Then ${did.join(' and ')}.`);
   if (r.missed) lines.push(`Click: ${r.missed}.`);
+  if (r.field) lines.push(`No text field was in use, so the letters did not go into one. To write in it: click "${r.field}; the text".`);
   if (r.unknown.length) lines.push(`Unknown key names (not pressed): ${r.unknown.join(', ')}.`);
   lines.push(r.errors.length ? `JavaScript errors and failed loads:\n- ${r.errors.join('\n- ')}` : r.tried ? `JavaScript errors: none, also when ${r.tried === 1 ? 'its button was' : `${r.tried} of its buttons were`} pressed.` : 'JavaScript errors: none.');
   if (r.noWebgl) lines.push('This hidden browser has no 3D graphics (WebGL), so a 3D page cannot be checked here. That is not a fault in the page.');

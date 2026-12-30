@@ -7,7 +7,7 @@ assert.deepStrictEqual(S(undefined), []); assert.deepStrictEqual(S(false), []); 
 assert.deepStrictEqual(S('Play'), ['Play']); assert.deepStrictEqual(S('120, 40'), ['120, 40']); assert.deepStrictEqual(S([120, 40]), [[120, 40]]);
 assert.deepStrictEqual(S('Play; Easy ;OK;'), ['Play', 'Easy', 'OK']); assert.deepStrictEqual(S('Play\n10,20'), ['Play', '10,20']);
 assert.deepStrictEqual(S(['Play', [10, 20], '']), ['Play', [10, 20]]); assert.deepStrictEqual(S('["Play","Easy"]'), ['Play', 'Easy']);
-assert.deepStrictEqual(S('7, 527, 344'), ['7', '527, 344']); assert.deepStrictEqual(S('1200, 40'), ['1200, 40']); assert.deepStrictEqual(S('Yes, go'), ['Yes, go']); assert.deepStrictEqual(S('[X] Close'), ['[X] Close']); assert.strictEqual(S('a;'.repeat(50)).length, 12);
+assert.deepStrictEqual(S('7, 527, 344'), ['7', '527, 344']); assert.deepStrictEqual(S('1200, 40'), ['1200, 40']); assert.deepStrictEqual(S('Yes, go'), ['Yes, go']); assert.deepStrictEqual(S('[X] Close'), ['[X] Close']); assert.strictEqual(S('a;'.repeat(50)).length, 40);
 assert(/click "Play; Easy"/.test(p.label({ file: 'q.html', click: ['Play', 'Easy'] })));
 (async () => {
   if (!p.browserPath()) return console.log('T206 CLICKS PASSED (no browser here: only the list)');
@@ -19,6 +19,14 @@ assert(/click "Play; Easy"/.test(p.label({ file: 'q.html', click: ['Play', 'Easy
   r = await look('Play; Easy; Paris'); assert(/title "right!"/.test(r.text) && /clicked on "Play", then on "Easy", then on "Paris"/.test(r.text), r.text);
   r = await look(['Play', 'Hard', 'Paris']); assert(/title "levels"/.test(r.text) && /Then clicked on "Play"\./.test(r.text) && /Click: nothing with the text "Hard"/.test(r.text), r.text);
   r = await look('Nope'); assert(/Click: nothing with the text "Nope"/.test(r.text) && !/Then clicked/.test(r.text), r.text);
+  // 2.215: writing in a field: the click, then the text, in one value or letter by letter; keys after it; and letters that no field took
+  fs.writeFileSync(f, `<title>freezer</title><input id=q placeholder="Sök i frysen" oninput="document.title='q:'+this.value" onkeydown="if(event.key==='Enter')document.title+='!'"><ul><li>Lax 2024</li><li>Glass</li></ul><button onclick="document.title='added'">Lägg till</button>`);
+  r = await look('60,20; L; a; x'); assert(/title "q:Lax"/.test(r.text) && /clicked at 60, 20, then wrote "Lax" in the field\./.test(r.text), r.text);
+  r = await look('Sök i frysen; lax; Enter'); assert(/title "q:lax!"/.test(r.text) && /wrote "lax" in the field, then pressed Enter/.test(r.text), r.text);
+  r = await look('Sök; Räksmörgås; Lägg till'); assert(/title "added"/.test(r.text) && /wrote "Räksmörgås" in the field, then on "Lägg till"/.test(r.text), r.text);
+  r = await p.lookTool({ file: 'q.html', click: 'q', keys: ['g', 'å', 's'] }, f); assert(/title "q:gås"/.test(r.text) && !/No text field|Unknown/.test(r.text), r.text);
+  r = await p.lookTool({ file: 'q.html', keys: ['l', 'a', 'x'] }, f); assert(/title "freezer"/.test(r.text) && /No text field was in use.*click "Sök i frysen; the text"/.test(r.text), r.text);
+  fs.writeFileSync(f, '<title>game</title><canvas></canvas>'); r = await p.lookTool({ file: 'q.html', keys: ['w', 'a', 's'] }, f); assert(!/No text field/.test(r.text), r.text);
   // A page that looks right while its buttons fail: Oakbloom presses them (seen: a times tables page that never got to its first question)
   const page = async h => { fs.writeFileSync(f, h); return p.lookTool({ file: 'q.html' }, f); };
   r = await page('<title>t</title><button onclick="go(2)">2</button><button onclick="go(3)">3</button><script>const s = { now: null }; function go(t) { if (s.now.a) s.now = t; }</script>');
