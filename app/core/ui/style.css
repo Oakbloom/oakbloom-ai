@@ -777,6 +777,7 @@ ul.approve-list { padding: 0 0 0 16px; color: var(--ink); line-height: 1.5; }
 /* 2.43: a new part in a chat that already worked on another one */
 .att-note { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; color: var(--quiet); }
 .att-note .link-btn { font-size: 13px; color: var(--accent); padding: 2px 4px; }
+.scan-note span + .link-btn { margin-left: -4px; }
 /* 2.44: Setup → About (licence and the optional tip link) */
 .about-kv a, .m-card a { color: var(--accent); text-decoration: none; } .m-card a { white-space: nowrap; } .about-kv a:hover, .m-card a:hover { text-decoration: underline; }
 .card p.about-tip { margin-top: 14px; }

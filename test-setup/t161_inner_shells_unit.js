@@ -43,14 +43,14 @@ ok(P3.outerOnly(Float32Array.from([...open, ...box([5, 5, 9.9], [35, 25, 10.1], 
 process.env.OAK_OFF = 'innershells'; ok(tri('hollow') === 36, 'switched off: the file as it is'); delete process.env.OAK_OFF;
 // The choice between the builds: a close levels build with a free-form patch is tried from its sides too, and a
 // sides build of real faces only takes its place when it is no further off (the belt holder, once its numbers were true).
-const BP = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'bestpart.js'));
+const BP = require(path.join(__dirname, '..', 'addons', 'scan-to-cad', 'lib', 'bestpart.js'));
 const lv = { w01: 90, w03: 96, w05: 98, w10: 100, b01: 92, b03: 98, b05: 99 }, sd = { w01: 93, w03: 97, w05: 98, w10: 100, b01: 94, b03: 98, b05: 99 };
 ok(!BP.sidesWorthTrying(lv) && !BP.sidesWorthTrying(lv, { simple_area: 100 }) && BP.sidesWorthTrying(lv, { simple_area: 92.6 }), 'a close levels build is tried from its sides only when it holds a free-form patch');
 ok(!BP.sidesBetter(sd, lv, { sides: 57, levels: 42 }) && BP.sidesBetter(sd, lv, { sides: 57, levels: 42, patch: true }), 'the clean sides build takes over from the patched levels build');
 ok(!BP.sidesBetter(sd, lv, { sides: 157, levels: 42, patch: true }) && !BP.sidesBetter({ ...sd, w05: 96 }, lv, { sides: 57, levels: 42, patch: true }), 'not with many more faces, not when it is further off');
 const PY = process.env.CQ_PY;
 if (!PY) { console.log(`t161_inner_shells_unit: ${n} passed (Python half skipped: set CQ_PY to a python with CadQuery)`); process.exit(0); }
-const CAD = path.join(__dirname, '..', 'app', 'core', 'cad');
+const CAD = path.join(__dirname, '..', 'addons', 'scan-to-cad', 'cad');
 const r = JSON.parse(execFileSync(PY, ['-c', `
 import sys, json, os; sys.path.insert(0, ${JSON.stringify(CAD)})
 import oak_skin as S

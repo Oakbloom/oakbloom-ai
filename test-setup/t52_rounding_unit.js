@@ -2,7 +2,7 @@
 // on made-up parts whose rounding is known. Run: node test-setup/t52_rounding_unit.js
 'use strict';
 const path = require('path'), fs = require('fs'), os = require('os'), assert = require('assert');
-const S = require('../app/core/lib/sketches.js'), R = require('../app/core/lib/rounding.js');
+const S = require('../addons/scan-to-cad/lib/sketches.js'), R = require('../addons/scan-to-cad/lib/rounding.js');
 const { rect, extrude, move, stl } = require('./meshmaker.js');
 const D = fs.mkdtempSync(path.join(os.tmpdir(), 't52-'));
 const N = 24;

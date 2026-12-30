@@ -2,7 +2,7 @@
 // for one hole, in Swedish for a Swedish request. No model, no CAD program.
 'use strict';
 const path = require('path'), assert = require('assert');
-const SS = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'scansay.js')), OT = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'offertext.js'));
+const SS = require(path.join(__dirname, '..', 'addons', 'scan-to-cad', 'lib', 'scansay.js')), OT = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'offertext.js'));
 let n = 0; const ok = (c, what) => { assert.ok(c, what); n++; };
 const levels = { levels: [2, 1], volume: 23975.1, round_holes: [6.47, 6.47], side_holes: [{ d: 9.98, depth: 7.5, through: true }], rounds: [], chamfers: [], drafts: [], faces: 11, kinds: { PLANE: 8, CYLINDER: 3 }, left_out: [],
   patterns: [{ grid: [2, 1], dx: 36, dy: 0, hole_d: 6.47 }], mirror: 1, features: { file: '/p/bracket-levels-features.json', features: 5, sizes: 13, left_out: [] } };
@@ -53,7 +53,7 @@ console.log(`T205 SCAN SAY UNIT TEST PASSED (${n} checks)`);
 { const sy = n => SS.say({ method: 'levels', step: '/p/a-levels.step', design: '/p/a-levels.py', names: n, faces: 20, score: { w03: 95, w05: 97, w01: 90 }, kinds: {}, info: {} }, {}) || '';
   ok(/moves that wall only: holes and cuts stay where they are\./.test(sy(['size_x', 'top_1'])) && !/moves that wall only/.test(sy(['top_1', 'hole_1_d'])), 'with wall sizes among the names the answer says that holes do not follow a wall'); }
 { // 2.213: the note for a part built from pieces, in Swedish
-  const b = { design: '/p/x-pieces.py', names: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7'], clean: null }, c = require('../app/core/lib/bestpart.js').checksNote({ bodies: 1, closed: true, volume: 192612, scanVolume: 192961, flex: { ok: true, name: 'h2' } }, true);
+  const b = { design: '/p/x-pieces.py', names: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7'], clean: null }, c = require('../addons/scan-to-cad/lib/bestpart.js').checksNote({ bodies: 1, closed: true, volume: 192612, scanVolume: 192961, flex: { ok: true, name: 'h2' } }, true);
   const x = SS.pieces(b, c);
   ok(/namngivna mått \(h1, h2, h3, h4, h5, h6, …\) i \/p\/x-pieces\.py/.test(x) && /en hel solid; volym 192\s612 mm³ \(skanningen 192\s961 mm³, -0,2 %\); en ändring av h2 bygger om delen\./.test(x) && !/undefined|\b(the|with|saved)\b/.test(x), 'the pieces note in Swedish: ' + x);
 }

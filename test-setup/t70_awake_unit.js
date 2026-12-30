@@ -13,11 +13,11 @@ const { makeClient } = require('../app/core/lib/llama.js');
   srv.close();
   await makeClient('http://127.0.0.1:1').keepAwake('x');   // no engine: no error
   // the agent sends it on a timer only around its own build
-  const src = require('fs').readFileSync(require('path').join(__dirname, '../app/core/lib/agent.js'), 'utf8');
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../addons/scan-to-cad/lib/build.js'), 'utf8');
   // (2.202: not while the PC's memory is nearly full, and the build's own status clock is stopped with it)
   assert.ok(/llama\.keepAwake\(model\);\n    \}, 90000\)/.test(src) && /BP\.memoryTight\(os\.freemem\(\), os\.totalmem\(\)\)/.test(src) && /finally \{ if \(awake\) clearInterval\(awake\); clearInterval\(jobTick\);/.test(src));
   // rounds of one size go in one call; a refused group is split in halves down to the bad edge
-  const BP = require('../app/core/lib/bestpart.js');
+  const BP = require('../addons/scan-to-cad/lib/bestpart.js');
   const pts = Array.from({ length: 8 }, (_, i) => [i, 0, 0]);
   const cmds = BP.edgeCommands([{ kind: 'round', size: 2, by: 'edges', at: pts }, { kind: 'round', size: 1, by: 'edges', at: [[50, 0, 0]] }], { named: true });
   let calls = 0;

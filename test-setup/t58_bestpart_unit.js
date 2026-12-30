@@ -5,7 +5,7 @@
 //   asks a model that no longer gets closer to finish, and sends the model nothing new.
 'use strict';
 const path = require('path'), fs = require('fs'), os = require('os'), assert = require('assert');
-const BP = require('../app/core/lib/bestpart.js');
+const BP = require('../addons/scan-to-cad/lib/bestpart.js');
 const p3 = require('../app/core/lib/parts3d.js');
 const agent = require('../app/core/lib/agent.js');
 const { rect, circ, extrude, stl } = require('./meshmaker.js');

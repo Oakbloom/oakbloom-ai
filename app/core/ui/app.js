@@ -1222,7 +1222,7 @@ function suggestCard(sg) {
     const meta = el('div', 'quiet small suggest-meta', `From the MCP Registry · ${sg.pkg}`);
     if (sg.repo || sg.website) { const a = el('a', 'quiet small', 'source'); a.href = sg.repo || sg.website; a.target = '_blank'; a.rel = 'noopener noreferrer'; meta.append(' · ', a); }
     card.append(meta, el('div', 'small suggest-warn', 'Not checked by Oakbloom. It runs on this computer with your permissions, so add it only if you trust where it comes from. Oakbloom asks you before every action it takes.'));
-  } else card.append(el('div', 'quiet small suggest-meta', [sg.licence, sg.size, sg.connect ? '' : sg.registry ? 'from the MCP Registry, set up by Oakbloom' : 'built into Oakbloom', sg.note].filter(Boolean).join(' · ')));
+  } else card.append(el('div', 'quiet small suggest-meta', [sg.licence, sg.size, sg.connect ? '' : sg.registry ? 'from the MCP Registry, set up by Oakbloom' : sg.id === 'scan-to-cad' ? 'an add-on from Oakbloom' : 'built into Oakbloom', sg.note].filter(Boolean).join(' · ')));
   const row = el('div', 'actions-row approve-actions');
   const done = (text, good) => { row.textContent = ''; row.append(el('span', `small ${good ? 'good-text' : 'quiet'}`, text)); };
   const add = el('button', sg.unchecked ? 'btn-quiet' : 'btn-main', sg.unchecked ? `Add ${sg.name} (unchecked)` : `${verb} ${sg.name}${sg.goOn && !sg.connect ? ' and go on' : ''}`); add.type = 'button';
@@ -2061,6 +2061,7 @@ async function shrinkSlidePictures(pics) {
 const AUDIO_EXT = /\.(mp3|m4a|m4b|wav|ogg|oga|opus|flac|aac|webm|weba|wma|amr|aiff?)$/i;
 const isAudio = f => f.type.startsWith('audio/') || AUDIO_EXT.test(f.name);
 const MAX_AUDIO_BYTES = 300 * 1048576, MAX_AUDIO_HOURS = 3;
+let scanOffer = null;      // 2.214: the line that offers Scan to CAD beside the first scan that is attached (null: none)
 let needListening = '';   // a recording that could not be written down, because listening is not set up
 const clock = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`; };
 async function writeDown(file, slot) {
@@ -2145,7 +2146,9 @@ async function addFiles(files) {
       try {
         // 2.81: the file itself, not base64 in JSON (up to 250 MB)
         const out = await getJson(`/api/cadfile?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
-        slot.text = out.text; slot.reading = false; drawAttachments();
+        slot.text = out.text; slot.reading = false;
+        if (out.offer && !scanOffer) scanOffer = scanNote(out.offer);
+        drawAttachments();
       } catch (e) { dropPending(slot); drawAttachments(); flashHint(e.message); }
     } else {
       flashHint(`${f.name}: only images, documents, recordings, text, code and 3D/CAD files (STL, STEP, 3MF, OBJ) can be added.`);
@@ -2163,6 +2166,27 @@ function checkWaitingSend() {
   sendWhenRead = null;
   if ($('hint').textContent.startsWith('Sending as soon')) clearHint();
   if (same) $('ask').requestSubmit();
+}
+// 2.214: Scan to CAD is an add-on. It is offered where the scan was attached; "Not now" is remembered (the chat still offers it when a CAD
+// part of a scan is asked for). The line is one element, so that its progress stays when the files beside it are drawn again.
+function scanNote(o) {
+  const note = el('div', 'att-note scan-note'), text = el('span', null, `Scan to CAD builds an editable CAD part from a scan (${o.size.replace(/^about /, 'about ')}, once).`);
+  const add = el('button', 'link-btn', 'Add Scan to CAD'), no = el('button', 'link-btn', 'Not now'); add.type = no.type = 'button';
+  const end = () => { scanOffer = null; drawAttachments(); };
+  no.addEventListener('click', () => { getJson('/api/settings', { method: 'PUT', body: JSON.stringify({ scanOffered: true }) }).catch(() => {}); end(); });
+  add.addEventListener('click', async () => {
+    no.remove(); const here = inlineJob(add); here.set('Starting…', null); let failed = null;
+    try {
+      await stream('/api/tools/install', { id: o.id }, ev => {
+        if (ev.type === 'progress') here.set(ev.total ? `${ev.text.replace(/…$/, '')} ${Math.round(ev.done / ev.total * 100)}%` : ev.text, ev.total ? ev.done / ev.total : null);
+        if (ev.type === 'error') failed = ev.message;
+      });
+    } catch (e) { failed = e.message; }
+    if (failed) return here.done(failed, true);
+    note.textContent = ''; note.append(el('span', 'good-text', 'Scan to CAD is added. Ask for a CAD part from the scan.'));
+    setTimeout(() => { if (scanOffer === note) end(); }, 8000);
+  });
+  note.append(text, add, no); return note;
 }
 function drawAttachments() {
   queueMicrotask(checkWaitingSend);
@@ -2187,6 +2211,7 @@ function drawAttachments() {
     b.addEventListener('click', () => { needListening = ''; drawAttachments(); openSetup('voice'); });
     note.append(b); box.append(note);
   }
+  if (scanOffer && pending.some(p => p.kind === 'file' && /\.(stl|obj)$/i.test(p.name))) box.append(scanOffer);
   // 2.43: a new part in a chat that already worked on another one. One long chat with two scans left Qwen4 too little
   // room (a test: the second part was never built, while the same part in its own chat was exact). Offer a fresh chat.
   const names = pending.filter(p => p.kind === 'file' && CAD_EXT.test(p.name)).map(p => p.name);

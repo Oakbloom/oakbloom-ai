@@ -3,7 +3,7 @@
 // sides they are there, and bestpart.sidesBetter lets that build take over when the one-direction build lacks them. Always: the rule. With CQ_PY=<python that has CadQuery> also both builds of a made-up block and their compare.
 'use strict';
 const assert = require('assert'), path = require('path'), fs = require('fs'), os = require('os'), { execFileSync } = require('child_process');
-const BP = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'bestpart.js')), p3 = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'parts3d.js'));
+const BP = require(path.join(__dirname, '..', 'addons', 'scan-to-cad', 'lib', 'bestpart.js')), p3 = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'parts3d.js'));
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 ok(BP.sidesBetter({ w05: 96, b05: 97 }, { w05: 83, b05: 96 }), 'clearly closer both ways: the sides build takes over');
 ok(!BP.sidesBetter({ w05: 85, b05: 63 }, { w05: 75, b05: 58 }, { sides: 3993, levels: 141 }) && BP.sidesBetter({ w05: 100, b05: 100 }, { w05: 97, b05: 100 }, { sides: 20, levels: 14 }), 'not with many times the faces');
@@ -11,7 +11,7 @@ ok(BP.sidesWorthTrying({ w05: 83, b05: 96 }) && BP.sidesWorthTrying({ w05: 75, b
 ok(!BP.sidesBetter({ w05: 97, b05: 97 }, { w05: 96, b05: 97 }) && !BP.sidesBetter(null, { w05: 80, b05: 80 }) && !BP.sidesBetter({ w05: 90, b05: 70 }, { w05: 83, b05: 80 }), 'not for a point, not without a build, not when the part then holds much the scan does not');
 const PY = process.env.CQ_PY;
 if (!PY) { console.log(`t99_side_openings_unit: ${n} passed (CadQuery part skipped: set CQ_PY to a python with CadQuery)`); process.exit(0); }
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't99-')), CAD = path.join(__dirname, '..', 'app', 'core', 'cad');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't99-')), CAD = path.join(__dirname, '..', 'addons', 'scan-to-cad', 'cad');
 if (process.env.KEEP) console.log(dir);
 // block 80 x 50 x 30 with a step, a d 12 hole from above, a 24 x 8 slot through along y and a 12 x 14 x 8 window from one end
 const r = JSON.parse(execFileSync(PY, ['-c', `import sys, json; sys.path.insert(0, ${JSON.stringify(CAD)})

@@ -4,13 +4,13 @@
 // bracket (a plate with two uprights, a hole through each of the three), its design script and a changed size.
 'use strict';
 const assert = require('assert'), path = require('path'), fs = require('fs'), os = require('os'), { execFileSync } = require('child_process');
-const BP = require(path.join(__dirname, '..', 'app', 'core', 'lib', 'bestpart.js'));
+const BP = require(path.join(__dirname, '..', 'addons', 'scan-to-cad', 'lib', 'bestpart.js'));
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 ok(BP.sidesKept({ w05: 91 }) && !BP.sidesKept({ w05: 80 }) && !BP.sidesKept(null), 'kept as the clean version only when it is a fair copy');
 
 const PY = process.env.CQ_PY;
 if (!PY) { console.log(`t89_sides_unit: ${n} passed (CadQuery part skipped: set CQ_PY to a python with CadQuery)`); process.exit(0); }
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't89-')), CAD = path.join(__dirname, '..', 'app', 'core', 'cad');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't89-')), CAD = path.join(__dirname, '..', 'addons', 'scan-to-cad', 'cad');
 if (process.env.KEEP) console.log(dir);
 const py = code => execFileSync(PY, ['-c', `import sys, json; sys.path.insert(0, ${JSON.stringify(CAD)})\n${code}`], { cwd: dir, maxBuffer: 1 << 26 }).toString().trim();
 // plate 60 x 50 x 8; an upright 8 thick along the x = -30 side, 34 high; another along the y = 25 side, 26 high;
