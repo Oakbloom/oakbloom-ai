@@ -242,9 +242,9 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
     fs.rmSync(made, { force: true }); fs.writeFileSync(path.join(box, 'song.txt'), text);
     // The program does not count the sound part (5 GB) when it fits itself to the card, so its memory for the song is kept small, and the
     // second try leaves a third of the planning to the processor.
-    // Two passes share the places, one of them without the description. A token is at least two letters, nearly always; in the description,
-    // which is in English, three (it has 4 to 5). A long one would else take 0.3 GB more of a card that is full already.
-    const about = Buffer.byteLength(style), places = Math.ceil((2 * (frames + 64) + Math.ceil(about / 3) + Math.max(0, text.length - style.length)) / 1024) * 1024;
+    // Two passes share the places, and the whole text counts in both. A token is about three bytes or more (Swedish 3.0, English and Chinese 3.5,
+    // measured with Qwen's tokens); with too few places the song ends before its time.
+    const places = Math.ceil(2 * (frames + 64 + Buffer.byteLength(text) / 3) / 1024) * 1024;
     onProgress({ text: 'Making the song' });
     const r = await step('llama-tts', ['-m', fileOf(m, 'plan'), '-mm', fileOf(m, 'sound'), '-c', String(places), '-ctk', 'q8_0', '-ctv', 'q8_0', ...(attempt > 1 ? ['-ngl', '24'] : []), '-n', String(frames), '-f', 'song.txt', '-o', 'song.wav'], l => {
       const n = /frames generated: (\d+)/.exec(l);

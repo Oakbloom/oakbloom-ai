@@ -58,7 +58,7 @@ const { readWav } = require('../app/core/lib/speech');
   assert(seen.some(p => p.text === 'Making the song' && p.done === 750 && p.total === 1500) && seen.at(-1).text === 'Finishing the sound'); assert(r.sound.includes('Made with AI') && r.sound.includes('INAM')); assert.strictEqual(r.sound.readUInt32LE(4), r.sound.length - 8);
   const w = readWav(r.sound); assert(w.channels === 2 && w.pcm.length === 20 * 176400); assert(/\.wav$/.test(im.saveSound(r.sound).id));
   set({}); await t.execute('make_music', { title: 'x', style: 'piano', seconds: 240 }); assert(calls()[0].job.frames === 4500 && calls()[0].job.places >= 2 * 4500 + 60 && /\[intro\]\n\[verse\]/.test(calls()[0].job.text));
-  set({}); r = await t.execute('make_music', { title: 'x', style: words(3600), seconds: 180 }); assert(calls()[0].job.text.includes(words(3600)) && !/Only the first/.test(r.text)); assert.strictEqual(calls()[0].job.places, 11264, 'a long description takes little more of the card');
+  set({}); r = await t.execute('make_music', { title: 'x', style: words(3600), seconds: 180 }); assert(calls()[0].job.text.includes(words(3600)) && !/Only the first/.test(r.text)); assert(calls()[0].job.places >= 2 * (4500 + 3600 / 3) && calls()[0].job.places <= 12288, 'the description counts in both passes');
   set({}); r = await t.execute('make_music', { title: 'x', style: words(5600) }); assert(/Only the first 5000 characters/.test(r.text));
   set({ frames: 10 }); r = await t.execute('make_music', { title: 'x', style: 'rock' }); assert(!r.ok && /ended at once/.test(r.text));
   set({}); r = await t.execute('make_music', { title: 'x', style: 'Pop in the style of Abba, 120 bpm' }); assert(!r.ok && /real artist/.test(r.text) && !fs.existsSync(cfg + '.calls'));
