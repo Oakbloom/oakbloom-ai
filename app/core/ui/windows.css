@@ -1,4 +1,4 @@
-/* Oakbloom on Windows (2.108): Windows 11's look (WinUI's greys, 4px controls, 8px cards, switches, text boxes with a
+/* Oakbloom on Windows (2.108; the surface as names since 2.212, see the top of style.css): Windows 11's look (WinUI's greys, 4px controls, 8px cards, switches, text boxes with a
    bottom line). Loaded after style.css only on Windows (app.js), the way gnome.css is on Linux. The accent is the
    colour chosen in Windows Settings: app.js sets --win-accent (for light) and --win-accent-dark from the Core's
    /api/look, with the text colour that reads on it; until then, and when it cannot be read, Windows' default blue.
@@ -31,6 +31,14 @@
   --fill: rgb(255 255 255 / 6%); --fill2: rgb(255 255 255 / 9%); --track: rgb(255 255 255 / 54%);
   --card-line: rgb(0 0 0 / 25%); --pop-shadow: 0 8px 16px rgb(0 0 0 / 30%); --focus: #fff;
 } }
+/* The surface: 4px on what is pressed, 8px on what holds something, a thin line round both, and a darker line under buttons and text boxes */
+:root {
+  --r-ctl: 4px; --r-card: 8px; --r-in: 4px; --r-pill: 4px; --r-box: 8px; --r-seg: 4px; --r-seg-in: 3px; --r-tiny: 4px;
+  --edge: 1px solid var(--card-line); --edge-shadow: none; --edge-hover: none; --card-shadow: none; --lift: var(--pop-shadow); --lift-high: 0 32px 64px rgb(0 0 0 / 19%), 0 2px 21px rgb(0 0 0 / 15%);
+  --ctl-edge: 1px solid var(--ctl-line); --ctl-low: var(--ctl-line-b); --btn: var(--ctl); --btn-hover: var(--ctl-hover);
+  --field-edge: 1px solid var(--ctl-line); --field-low: var(--strong-line); --field: var(--ctl); --field-focus: inset 0 -1px var(--acc), 0 1px var(--acc);
+  --hover: var(--fill); --sel: var(--fill2);
+}
 body { font-size: 14px; }
 ::placeholder { color: var(--quiet); opacity: 1; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -40,74 +48,56 @@ aside { border-right: 0; }
 #main, .setup { border-left: 1px solid var(--card-line); }
 .brand { font-size: 14px; font-weight: 600; padding: 14px 16px 12px; }
 :root { --side: 4px; }
-.nav-row { border-radius: 4px; padding: 0 12px; position: relative; }
-.projects-row { padding: 0; } #projects { padding-left: 12px; } #new-project { border-radius: 4px; }
-.nav-row:hover, .nav-row:focus-within, #new-project:hover { background: var(--fill); }
-#setup-tabs [aria-selected="true"] { background: var(--fill2); }
+.nav-row { padding: 0 12px; position: relative; }
+.projects-row { padding: 0; } #projects { padding-left: 12px; }
 .setup-head { border: 0; }
-#setup-tabs [aria-selected="true"]::before { content: ""; position: absolute; left: 0; top: 10px; width: 3px; height: 16px; border-radius: 2px; background: var(--acc); }
-.chat { border-radius: 4px; margin: 2px 0; position: relative; min-height: 36px; }
-.chat:hover { background: var(--fill); }
-.chat.active { background: var(--fill2); }
-.chat.active::before { content: ""; position: absolute; left: 0; top: 10px; width: 3px; height: 16px; border-radius: 2px; background: var(--acc); }
+.chat { margin: 2px 0; position: relative; min-height: 36px; }
+/* the chosen row, whatever list it is in, has the accent bar */
+:is(.chat.active, #setup-tabs [aria-selected="true"], #lib-row[aria-current])::before { content: ""; position: absolute; left: 0; top: 10px; width: 3px; height: 16px; border-radius: 2px; background: var(--acc); }
 .chat .name { font-size: 14px; padding: 8px 12px; }
 .foot { border-top: 1px solid var(--card-line); }
-.setup-link { color: var(--ink); font-weight: 400; border-radius: 4px; }
-.setup-link:hover, .theme-btn:hover, .chat .icon:hover, .chat .icon[aria-expanded="true"] { background: var(--fill); }
+.setup-link { color: var(--ink); font-weight: 400; }
 
 /* Headers */
 header { border-bottom: 1px solid var(--card-line); }
 header .title { font-weight: 600; }
 
 /* Buttons: 4px corners, light fill, a slightly darker bottom edge; the main action in the accent colour */
-.btn-quiet, .open-ws, select { border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); border-radius: 4px; background: var(--ctl); padding: 5px 12px; font-weight: 400; }
-.btn-quiet:hover, .open-ws:hover { background: var(--ctl-hover); border-color: var(--ctl-line); border-bottom-color: var(--ctl-line-b); }
-.btn-main, .start-llama { background: var(--acc); color: var(--on-acc); border: 1px solid transparent; border-radius: 4px; padding: 5px 12px; font-weight: 400; }
+.btn-quiet, .open-ws, select { padding: 5px 12px; font-weight: 400; }
+.btn-main, .start-llama { background: var(--acc); color: var(--on-acc); border: 1px solid transparent; padding: 5px 12px; font-weight: 400; }
 .btn-main:hover { background: color-mix(in srgb, var(--acc) 90%, var(--bg)); }
-#send { background: var(--acc); color: var(--on-acc); border-radius: 4px; }
-#stop { border-radius: 4px; }
-.attach, .act, .tools-btn, .code-bar .copy { border-radius: 4px; }
-.attach:hover, .act:hover, .code-bar .copy:hover { background: var(--fill); }
+#send { background: var(--acc); color: var(--on-acc); }
 
 /* The message box = a text box: 8px corners, a stronger bottom line that turns into the accent when typing */
-.box { border: 1px solid var(--ctl-line); border-bottom: 1px solid var(--strong-line); border-radius: 8px; background: var(--card); box-shadow: none; }
+.box { border: 1px solid var(--ctl-line); border-bottom: 1px solid var(--strong-line); background: var(--card); box-shadow: none; }
 .box:focus-within { border-color: var(--ctl-line); border-bottom: 2px solid var(--acc); box-shadow: none; }
 .box textarea:focus-visible { outline: none; }
-.tools-btn { border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); background: var(--ctl); color: var(--ink); }
-.tools-btn:hover, .tools-btn.open { background: var(--ctl-hover); }
-.chip { border-radius: 4px; background: var(--accent-soft); }
-.msg.user .body { background: var(--card); border: 1px solid var(--card-line); border-radius: 8px; }
+.tools-btn { color: var(--ink); }
+.chip { background: var(--accent-soft); }
+.msg.user .body { background: var(--card); border: var(--edge); }
 
 /* Code and tables */
-.code { border: 1px solid var(--card-line); border-radius: 8px; background: var(--code); }
 .code-bar { border-bottom: 1px solid var(--card-line); }
 .md a { color: var(--acc); }
 .md th, .md td { border-color: var(--line); }
 .md th { background: var(--fill); font-weight: 600; }
 
 /* Tools menu = a flyout with toggle switches */
-.tools-menu { border: 1px solid var(--card-line); border-radius: 8px; background: var(--card); box-shadow: var(--pop-shadow); }
-.tool-item { border-radius: 4px; }
-.tool-item:hover { background: var(--fill); }
 :is(.tool-item input[type=checkbox], .switch) { appearance: none; -webkit-appearance: none; flex: none; width: 40px; height: 20px; border-radius: 10px; border: 1px solid var(--track); background: transparent; position: relative; cursor: pointer; margin: 0 0 0 auto; }
 :is(.tool-item input[type=checkbox], .switch)::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--track); transition: left .12s; }
 :is(.tool-item input[type=checkbox], .switch):checked { background: var(--acc); border-color: var(--acc); }
 :is(.tool-item input[type=checkbox], .switch):checked::after { left: 23px; background: var(--on-acc); }
 .think-sec { border-top: 1px solid var(--line); }
-.seg, .m-seg { border: 1px solid var(--ctl-line); border-radius: 4px; background: var(--fill); padding: 2px; gap: 2px; }
-.seg button, .m-seg button { border-radius: 3px; font-weight: 400; color: var(--ink); }
-.seg button.on, .m-seg button.on { background: var(--ctl); color: var(--ink); border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); font-weight: 600; box-shadow: none; }
+.seg, .m-seg, .p3-seg { border: 1px solid var(--ctl-line); background: var(--fill); padding: 2px; gap: 2px; }
+.seg button, .m-seg button { font-weight: 400; color: var(--ink); }
+.seg button.on, .m-seg button.on, .p3-seg button[aria-pressed="true"] { background: var(--ctl); color: var(--ink); border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); font-weight: 600; box-shadow: none; }
 
 /* Setup: tabs with a short accent line under the chosen one; cards with 8px corners */
-.card, .hw-bar { border: 1px solid var(--card-line); border-radius: 8px; background: var(--card); box-shadow: none; }
-.m-card { border: 1px solid var(--card-line); border-radius: 8px; background: var(--bg); }
-.card.bare .m-card { background: var(--card); }
 .m-card.on { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
 .m-bar, .bar, .inline-job .ij-bar { background: var(--fill2); }
 .m-card.on .m-bar > div, .bar > div, .inline-job .ij-bar > div { background: var(--acc); }
-.badge { border-radius: 4px; }
 input[type=checkbox], input[type=radio] { accent-color: var(--acc); }
-input[type=text], input[type=password], input[type=number], input[type=url] { border: 1px solid var(--ctl-line); border-bottom: 1px solid var(--strong-line); border-radius: 4px; background: var(--ctl); }
+input[type=text], input[type=password], input[type=number], input[type=url] { border: var(--field-edge); border-bottom-color: var(--field-low); border-radius: var(--r-ctl); background: var(--field); }
 
 /* The flower stays Oakbloom green; "works/running" is Windows' success green, not the accent */
 :root { --leaf: #2f6b4f; --good: #0f7b0f; }
@@ -117,11 +107,9 @@ input[type=text], input[type=password], input[type=number], input[type=url] { bo
 .kv .good, .good-text, .inline-job.ok { color: var(--good); }
 
 /* Small things seen on a real Windows 11 PC (2.108) */
-.ex { border-radius: 4px; border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); background: var(--ctl); }
-.ex:hover { background: var(--ctl-hover); border-color: var(--ctl-line); border-bottom-color: var(--ctl-line-b); }
 .seg button:not(.on), .m-seg button:not(.on) { color: var(--quiet); }          /* the chosen one stands out, also in dark */
-:root[data-theme="dark"] .seg button.on, :root[data-theme="dark"] .m-seg button.on { background: #454545; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg button.on, :root:not([data-theme="light"]) .m-seg button.on { background: #454545; } }
+:root[data-theme="dark"] .seg button.on, :root[data-theme="dark"] :is(.m-seg button.on, .p3-seg button[aria-pressed="true"]) { background: #454545; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg button.on, :root:not([data-theme="light"]) :is(.m-seg button.on, .p3-seg button[aria-pressed="true"]) { background: #454545; } }
 
 /* 2.109: in Oakbloom's own window (window.ps1). A 40px strip along the top is the title bar: the name at the left
    (the sidebar's own top row), nothing to the right but room to drag and Windows' three buttons. The chat sits below
@@ -149,11 +137,7 @@ input[type=text], input[type=password], input[type=number], input[type=url] { bo
 @media (max-width: 760px) { .oak-window body.side-open aside#side { margin-top: 0; background: var(--panel); } }
 .seg.seg-3 { grid-template-columns: repeat(3, 1fr); max-width: 360px; }
 
-/* 2.201: Windows' corners on everything added since: 4px on what is pressed, 8px on what holds something */
-.files-btn, .doc-folder, .pic-btn, .live-foot button, .act.act-label { border: 1px solid var(--ctl-line); border-bottom-color: var(--ctl-line-b); border-radius: 4px; background: var(--ctl); }
-.files-btn:hover, .doc-folder:hover, .pic-btn:hover, .live-foot button:hover, .act.act-label:hover { background: var(--ctl-hover); }
-.doc-open { background: var(--acc); color: var(--on-acc); border-radius: 4px; font-weight: 400; }
-.pv-btn, .queued button, .cm-item, .menu-btn, .theme-btn, .link-btn, .proj-label, .web-ico, .p3-bar button, button.remove, .box .row > button, #chats .group { border-radius: 4px; }
-.preview, .doc-card, .chat-file, .folder-row, .file, .att img, .thumbs img, .pic-open, .pic-wait, .picture video, .talk-bar, .queued, .hw-card, .approve-card, .edit-box, .voice-list, .window-note, .gone, .wl-plan, .wl-opt, .wl-msg, .msg.divider .divider-body, .chat-menu, .dialog { border-radius: 8px; }
-.preview.in-panel { border-radius: 0; }
-.link-btn:hover, .menu-btn:hover, .queued button:hover, .cm-item:hover { background: var(--fill); }
+/* 2.201: the rest of the main buttons in the accent */
+.doc-open { background: var(--acc); color: var(--on-acc); font-weight: 400; }
+/* 2.210: the kinds in the Library: the chosen one is filled, as a pressed toggle button */
+.lib-kind.on { background: var(--acc); border-color: transparent; color: var(--on-acc); } .lib-kind.on .lib-n { color: inherit; }
