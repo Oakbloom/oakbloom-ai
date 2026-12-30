@@ -61,6 +61,13 @@ for (const rows of [[[null, null], [null]], [[{ name: null, hours: null }]], [['
 // calendar files
 const ics = require(path.join(LIB, 'ics')), cal = 'BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nDTSTART:20270114T093000\nSUMMARY:Dentist\nBEGIN:VALARM\nTRIGGER:-PT1D\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR\n';
 let c = ics.mend(cal, new Date('2027-01-01T10:00:00Z')); assert.match(c.text, /BEGIN:VEVENT\nUID:[\w-]+@oakbloom\nDTSTAMP:20270101T100000Z\nDTSTART/); assert.match(c.text, /^TRIGGER:-P1D$/m); assert.equal(c.said.length, 2);
+{ // 2.215: an event on a day that has passed is told to the model; not today's, a coming one or one that repeats
+  const E = (d, s = 'Dentist', x = '') => `BEGIN:VEVENT\nSUMMARY:${s}\nDTSTART${d}\n${x}END:VEVENT\n`, C = (...e) => `BEGIN:VCALENDAR\nVERSION:2.0\n${e.join('')}END:VCALENDAR\n`, now = new Date(2026, 11, 30, 22), P = (...e) => ics.past(C(...e), now);
+  assert.match(P(E(';TZID=Europe/Stockholm:20260730T090000')), /^"Dentist" is on 2026-07-30\. That day has passed: today is 2026-12-30\. Unless the user meant a past day, write the file again/);
+  for (const d of [':20261231T080000Z', ';VALUE=DATE:20261230', ':20261230T090000', ':20270730T090000']) assert.equal(P(E(d)), '', d);
+  assert.equal(P(E(';VALUE=DATE:19800501', 'Birthday', 'RRULE:FREQ=YEARLY\n')), ''); assert.equal(ics.past('text', now), '');
+  assert.match(P(...['a', 'b', 'c', 'd', 'e'].map(s => E(':20260101T090000', s)), E(':20270101T090000', 'f')), /"a" is on .*"b" .*"c" is on 2026-01-01 and 2 more events\./);
+  assert.match(require('fs').readFileSync(require('path').join(__dirname, '../app/core/lib/agent.js'), 'utf8'), /ics\.past\(args\.content\); if \(old\) calendar \+= /); }
 assert.deepEqual(ics.mend(c.text), { text: c.text, said: [] }); assert.equal(ics.mend('TRIGGER:-PT1D').text, 'TRIGGER:-PT1D'); assert.deepEqual(ics.mend(c.text.replace('-P1D', '-PT15M')).said, []);
 assert.match(ics.instead('Make a calendar file for my dentist appointment', 'a.pdf'), /TRIGGER:-P1D/); for (const [t, f] of [['Make a calendar file', 'a.ics'], ['Make a PDF of my calendar events', 'a.pdf'], ['Write a report about calendars', 'a.docx']]) assert.equal(ics.instead(t, f), '');
 // the nearest sum is told, not the one with the income; a total that leaves a column out

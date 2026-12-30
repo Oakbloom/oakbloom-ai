@@ -42,10 +42,23 @@ function mend(text, now = new Date()) {
   t = zones(t, said);
   return { text: t, said: [...new Set(said)] };
 }
+// 2.215: an event on a day that has been (seen once in 17: "remind me tomorrow", asked on 30 December, came out as 30 July of that year, and the user
+// would have missed the dentist). Only told, never refused or changed: a past day can be what was meant. Not for one that repeats.
+function past(text, now = new Date()) {
+  if (typeof text !== 'string' || !/^BEGIN:VCALENDAR\s*$/m.test(text)) return '';
+  const two = n => String(n).padStart(2, '0'), today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`, old = [];
+  for (const ev of text.match(/^BEGIN:VEVENT\r?\n[\s\S]*?^END:VEVENT/gm) || []) {
+    if (/^(RRULE|RDATE)[;:]/m.test(ev)) continue;
+    const d = /^DTSTART[^:\r\n]*:(\d{4})(\d\d)(\d\d)/m.exec(ev), day = d && `${d[1]}-${d[2]}-${d[3]}`;
+    if (day && day < today) old.push(`"${((/^SUMMARY[^:\r\n]*:([^\r\n]*)/m.exec(ev) || [])[1] || 'an event').trim().slice(0, 60)}" is on ${day}`);
+  }
+  if (!old.length) return '';
+  return `${old.slice(0, 3).join(', ')}${old.length > 3 ? ` and ${old.length - 3} more events` : ''}. That day has passed: today is ${today}. Unless the user meant a past day, write the file again with the right date.`;
+}
 // A calendar file was asked for, and a document is about to be made: what to do instead, else ''.
 const ASKS = /\b(?:calendar (?:file|invite|entry|event)|\.?ics\b|ical(?:endar)?)|kalender(?:fil|händelse|inbjudan)/i;
 function instead(said, file) {
   if (!/\.(pdf|docx|xlsx|pptx)$/i.test(String(file || '').trim()) || !ASKS.test(said) || /\b(?:pdf|word|excel|powerpoint|docx|xlsx|pptx|document|dokument)\b/i.test(said)) return '';
   return 'Not made: the user asked for a calendar file, which no calendar can read from a document. Write a text file that ends in .ics with write_file: BEGIN:VCALENDAR, VERSION:2.0, PRODID, BEGIN:VEVENT, UID, DTSTAMP, DTSTART, DTEND, SUMMARY; for a reminder the day before BEGIN:VALARM, ACTION:DISPLAY, DESCRIPTION, TRIGGER:-P1D, END:VALARM; then END:VEVENT, END:VCALENDAR.';
 }
-module.exports = { mend, instead };
+module.exports = { past, mend, instead };
