@@ -327,8 +327,15 @@ function asksWhyNot(rows) {
   if (before === undefined || !/^\s*(?:(?:but|and|so|men|och)\s+)?(?:why|how come|what happened|where is|where's|varför|hur kommer det sig|vad hände|var är)\b[^?]*\?\s*$/iu.test(String(rows[at].content || ''))) return false;
   return rows.slice(before, at).some(r => r.role === 'tool' && r.data && r.data.summary === 'not allowed by you');
 }
-// An earlier document of this answer with nearly the same text and the same kind, under another name.
+// An earlier document of this answer with nearly the same text and the same kind, under another name. 2.215: also a workbook that Oakbloom
+// found a fault in and asked for again (its row names say that it is the same one; two good ones, for January and February, are meant).
 function sameDocument(tried, args) {
+  if (/\.xlsx$/i.test(String(args.path || ''))) {
+    const names = a => { try { return new Set((require('./office').sheetsOf(a) || []).flatMap(s => (s.rows || []).map(r => String((Array.isArray(r) ? r[0] : r) ?? '').trim().toLowerCase())).filter(x => /\p{L}/u.test(x))); } catch { return new Set(); } }, mine = names(args);
+    const t = mine.size > 2 && tried.find(t => { if (t.name !== 'create_document' || !t.ok || t.notWritten || !t.args || String(t.args.path) === String(args.path) || !/\.xlsx$/i.test(String(t.args.path)) || !/\b(?:make|create) the file again\b/i.test(String(t.text || ''))) return false;
+      const old = names(t.args); return [...mine].filter(x => old.has(x)).length / Math.max(mine.size, old.size) >= 0.7; });
+    return t ? String(t.args.path).split(/[\\/]/).pop() : null;
+  }
   const ext = p => (/\.\w+$/.exec(String(p || '').toLowerCase()) || [''])[0], lines = t => new Set(String(t || '').split('\n').map(l => l.trim()).filter(l => l.length > 3)), now = lines(args.markdown);
   if (now.size < 3) return null;
   const t = tried.find(t => { if (t.name !== 'create_document' || !t.ok || t.notWritten || !t.args || !t.args.path || t.args.path === args.path || ext(t.args.path) !== ext(args.path)) return false;
@@ -1738,7 +1745,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       }
       if (!refused) done.push({ name: call.name, ok: connectors && connectors.has(call.name) ? !BP.failed(result) : result.ok !== false, text: result.text, notWritten: result.notWritten });
       // 2.209: the same document under a second name: the user finds two files, and the answer names one (seen with a translated contract).
-      if (call.name === 'create_document' && args && result.ok && !refused) { const twin = sameDocument(tried, args); if (twin) result.text += `\nNote: ${twin}, made a moment ago in this answer, holds nearly the same text and is still there. Say in your answer that there are two files and which one to use.`; }
+      if (call.name === 'create_document' && args && result.ok && !refused) { const twin = sameDocument(tried, args); if (twin) result.text += `\nNote: ${twin}, made a moment ago in this answer, holds nearly the same ${/\.xlsx$/i.test(twin) ? 'rows, with the fault,' : 'text'} and is still there. Say in your answer that there are two files and which one to use.`; }
       tried.push({ name: call.name, args, ok: result.ok, text: result.text, setup: result.setup, notWritten: !!refused || result.notWritten, made: !!(result.file || (result.files && result.files.length)), bad: !!(result.faults && result.faults.length) || /^\d+ error/.test(String(result.summary || '')), onComputer });
       let sketchEnd;                                         // 2.130: where the sketches end in the result of a finished build
       if ((call.name === 'part_sketches' || traced) && result.scan && scanJob) {
