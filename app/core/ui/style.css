@@ -126,7 +126,8 @@ textarea { flex: 1; font: inherit; font-size: 15px; line-height: 22px; resize: n
 textarea::placeholder { color: var(--quiet); }
 input:placeholder-shown { text-overflow: ellipsis; }   /* a long hint in a narrow window */
 .box .row { display: flex; gap: 6px; align-items: center; min-width: 0; }
-.box > textarea { width: 100%; padding: 6px 8px 4px; overflow-y: hidden; box-sizing: border-box; }
+/* flex: none, or the height that autosize() gives it is not used and the box stays at one line */
+.box > textarea { flex: none; max-height: none; width: 100%; padding: 6px 8px 4px; overflow-y: hidden; box-sizing: border-box; }
 .box .row > button { flex: none; width: 36px; height: 36px; border: 0; border-radius: 12px; display: grid; place-items: center; cursor: pointer; padding: 0; transition: background .15s, opacity .15s; }
 #send, #stop { background: var(--accent); color: var(--on-accent); }
 .box .row > button:focus { outline: none; }
