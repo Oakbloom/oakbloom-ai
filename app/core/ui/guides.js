@@ -208,7 +208,7 @@ const madeBy = s => (s.model === 'zimage' && !(models.zimage || {}).installed &&
 // From send to finished answer: making it, and about 40 seconds for the chat model to leave the card, come back and answer (72 s for a picture of 29 s).
 const CHAT = 40;
 function timeOf(k, s) {
-  const m = models[madeBy(s)] || {}, secs = k === 'music' ? songLength(s) : +s.seconds || 5, say = (n, here) => `Takes ${k === 'music' && s.model === 'minimax' ? 'at most ' : ''}about ${n + CHAT < 90 ? 'a minute' : picTime(n + CHAT)}${here ? '' : ' on a graphics card with 12 GB'}.`;
+  const m = models[madeBy(s)] || {}, secs = k === 'music' ? songLength(s) : +s.seconds || 5, say = (n, here) => `Takes ${k === 'music' && s.model === 'minimax' ? 'at most ' : ''}about ${n + CHAT < 100 ? 'a minute' : picTime(n + CHAT)}${here ? '' : ' on a graphics card with 12 GB'}.`;
   if (k === 'photo') { const here = s.model === 'klein' ? m.editSeconds : m.seconds; return m.typical || here ? say(here || m.typical, here) : ''; }
   if (k === 'music') { const r = m.speed && m.speed.of >= secs / 2 && m.speed.ratio; return r ? say(r * secs, true) : say(s.model === 'minimax' ? secs * 3.2 + 20 : 20); }
   const here = secs > 5 ? ((m.longSeconds || []).find(x => x[0] === secs) || [])[1] : s.sharp ? m.sharpSeconds : m.seconds;
