@@ -274,7 +274,7 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
         const { r, sound, seconds: got } = await (m.id === 'minimax' ? minimax : ace)(m, { style, lyrics: sung ? lyrics : '', language, duration, box, attempt }, step, onProgress);
         if (sound) {
           const took = (Date.now() - t0) / 1000;
-          writeState({ speeds: { ...readState().speeds, [m.id]: { card, ratio: Math.round(took / got * 100) / 100 } } });
+          writeState({ speeds: { ...readState().speeds, [m.id]: { card, ratio: Math.round(took / got * 100) / 100, of: Math.round(got) } } });
           log(`[music] ${m.name}: ${got} s of music in ${took.toFixed(1)} s${card ? ` (${card})` : ''}`);
           return { sound, seconds: got, took, model: m };
         }

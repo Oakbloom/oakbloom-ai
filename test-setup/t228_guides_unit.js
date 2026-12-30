@@ -3,7 +3,7 @@
 'use strict';
 const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path');
 const read = f => fs.readFileSync(path.join(__dirname, '../app/core', f), 'utf8'), src = read('ui/guides.js'), pics = read('lib/pictures.js'), music = read('lib/music.js');
-const node = { querySelector: () => node, replaceWith() {}, addEventListener() {} };
+const node = { querySelector: () => node, replaceWith() {}, addEventListener() {} }; global.MutationObserver = class { observe() {} };
 const { G, LIMIT, build } = new Function('$', 'lineIcon', `${src}; return Guides;`)(() => node, () => node);
 
 for (const [k, n] of [['picture', 3000], ['video', 4000], ['scenes', 6000]]) { assert.strictEqual(LIMIT[k], n); assert(pics.includes(`.slice(0, ${n})`), `pictures.js cuts ${k} somewhere else`); }
@@ -25,4 +25,5 @@ assert(/^Say what happens in seconds 5 to 10/.test(one('video', 2, { scene2: '' 
 const lyrics = G.music.examples[0][1].lyrics; assert(one('music', 0).text.endsWith(lyrics), 'lyrics letter for letter'); assert(/at most \d+ seconds/.test(one('music', 1).text));
 assert(/cut at 1500/.test(one('music', 0, { mood: 'x'.repeat(1600) }).warn) && !one('music', 1, { mood: 'x'.repeat(1600) }).warn && /cut at 5000/.test(one('music', 1, { mood: 'x'.repeat(5100) }).warn));
 assert(/ACE-Step is the better/.test(one('music', 1, { lang: 'Swedish' }).warn)); assert(/becomes 180/.test(one('music', 1, { seconds: '400' }).warn));
+assert(/warm, hopeful mood;/.test(one('music', 1).text) && !/end mood/.test(one('music', 1, { mood: 'It begins alone and unsure in the cold rain, and grows safe and certain at the end' }).text));
 console.log('T228 GUIDES UNIT PASSED');

@@ -503,6 +503,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
   const maker = () => ['zimage', 'klein'].find(installed) || null;       // which model draws new pictures
   const editor = () => Object.keys(MODELS).find(k => MODELS[k].edits && installed(k)) || null;
 
+  const start = t => { t = String(t || ''); return t.length > 80 ? `${t.slice(0, 80).replace(/[\s,.]+\S*$/, '')}…` : t; };   // whole words, for the step's line in the chat
   // ---------- the model's tools ----------
   // One tool set for one answer. chatPictures() lists the chat's pictures, newest first, as { type, buf }.
   function tools({ chatPictures = () => [], video = true } = {}) {
@@ -513,7 +514,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
       round: () => { then = null; },
       definitions: () => [...(m ? [DEF_MAKE] : []), ...(e ? [DEF_EDIT] : []), ...(v ? [videoDef(MODELS[v])] : [])],
       has: name => (name === 'make_picture' && !!m) || (name === 'edit_picture' && !!e) || (name === 'make_video' && !!v),
-      label: (name, a) => (name === 'make_video' ? `Making a video: ${String((a && a.prompt) || '').slice(0, 80)}` : name === 'make_picture' ? `Making a picture: ${String((a && a.prompt) || '').slice(0, 80)}` : `Changing a picture: ${String((a && a.instruction) || '').slice(0, 80)}`),
+      label: (name, a) => (name === 'make_video' ? `Making a video: ${start(a && a.prompt)}` : name === 'make_picture' ? `Making a picture: ${start(a && a.prompt)}` : `Changing a picture: ${start(a && a.instruction)}`),
       async execute(name, a, signal, onProgress) {
         if (name === 'make_picture') then = null;             // a number after a new picture counts that one too
         const bad = (text, summary) => ({ ok: false, text: `Error: ${text}`, summary, sources: [] });

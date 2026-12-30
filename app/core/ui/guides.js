@@ -1,6 +1,6 @@
 // 2.213: guides for the models that make pictures, video and music. "Picture, video or song" in the Tools menu opens a form beside the chat and
 // writes the message; "How to use it" on a model's card in Setup shows its tips. Nothing here is ever sent to a model by itself.
-/* global $, el, getJson, button, leavePanel, leaveSetup, closePanel, openSetup, lineIcon, picTime, printPaper */
+/* global $, el, getJson, button, leavePanel, leaveSetup, closePanel, openSetup, lineIcon, picTime, printPaper, pending */
 'use strict';
 const Guides = (() => {
 // The tips name the maker they come from; the rest are from Oakbloom's own tests. The limits are the ones in lib/pictures.js and lib/music.js.
@@ -101,12 +101,12 @@ const G = {
         ...(s.sing === 'own' ? [{ k: 'lyrics', label: 'Lyrics', hint: 'Put [Verse], [Chorus] or [Bridge] on a line of its own above each part.', rows: 11, parts: ['[Verse]', '[Chorus]', '[Bridge]'] }]
           : [{ k: 'about', label: 'What is the song about?', rows: 2 }, { k: 'size', seg: [['short', 'Short', 'one verse, one chorus'], ['full', 'Whole song', 'two verses, chorus, bridge']], label: 'How much text?' }]) ]),
       ...(s.model === 'minimax' ? [
-        { k: 'start', label: 'How does it start?', chips: ['Only a soft guitar', 'Quiet piano chords', 'Drums and bass at once'], one: true },
-        { k: 'verse', label: s.sing === 'none' ? 'The calmer parts' : 'The verses', chips: ['Few instruments', 'Light drums and bass come in', 'Steady beat'], one: true },
-        { k: 'chorus', label: s.sing === 'none' ? 'The big parts' : 'The chorus', chips: ['All instruments, wide and strong', 'Extra voices sing along', 'Strings join in'] },
-        { k: 'end', label: 'How does it end?', chips: ['Back to the soft guitar alone', 'Slows down and fades out', 'One last strong chorus'], one: true },
-        { k: 'prod', label: 'Overall sound', chips: ['clean and modern', 'warm and close, like a small room', 'like a live concert', 'old and slightly worn'], one: true } ]
-        : [{ k: 'build', label: 'How does it change along the way?', chips: ['Starts quietly and grows', 'Calm the whole way', 'Big, catchy chorus'], one: true }]),
+        { k: 'start', label: 'How does it start?', rows: 2, chips: ['Only a soft guitar', 'Quiet piano chords', 'Drums and bass at once'], one: true },
+        { k: 'verse', label: s.sing === 'none' ? 'The calmer parts' : 'The verses', rows: 2, chips: ['Few instruments', 'Light drums and bass come in', 'Steady beat'], one: true },
+        { k: 'chorus', label: s.sing === 'none' ? 'The big parts' : 'The chorus', rows: 2, chips: ['All instruments, wide and strong', 'Extra voices sing along', 'Strings join in'] },
+        { k: 'end', label: 'How does it end?', rows: 2, chips: ['Back to the soft guitar alone', 'Slows down and fades out', 'One last strong chorus'], one: true },
+        { k: 'prod', label: 'Overall sound', rows: 2, chips: ['clean and modern', 'warm and close, like a small room', 'like a live concert', 'old and slightly worn'], one: true } ]
+        : [{ k: 'build', label: 'How does it change along the way?', rows: 2, chips: ['Starts quietly and grows', 'Calm the whole way', 'Big, catchy chorus'], one: true }]),
       { k: 'seconds', label: 'Length in seconds', hint: s.model === 'minimax' ? 'At most 180. Leave it empty to fit the lyrics. The song can end earlier.' : 'From 10 to 240. Leave it empty to fit the lyrics.', num: true } ],
     empty: { model: 'ace', sing: 'own', lang: 'English', size: 'short' },
     examples: [
@@ -166,12 +166,13 @@ function build(tab, s) {
     if (!t(s.genre)) miss = 'Say what kind of music it is.';
     else if (s.sing === 'own' && !sung(s.lyrics)) miss = 'Write the lyrics, or choose that Oakbloom writes them.';
     else if (s.sing === 'write' && !t(s.about)) miss = 'Say what the song is about.';
+    const mood = low(s.mood) + (t(s.mood) && !/\bmood\b/i.test(s.mood) && s.mood.length <= 60 ? ' mood' : '');   // a longer text is sentences of its own
     const tempo = t(s.tempo) && `${/bpm|tempo/i.test(s.tempo) ? low(s.tempo) : `${low(s.tempo)} tempo`}`;
     desc = mini ? join(
-      `Global Metadata: ${[low(s.genre), tempo, t(s.mood) && `${low(s.mood)} mood`, low(s.prod)].filter(Boolean).join('; ')}.`,
+      `Global Metadata: ${[low(s.genre), tempo, mood, low(s.prod)].filter(Boolean).join('; ')}.`,
       `Vocal Details: ${none ? 'instrumental, no vocals' : low(s.voice) || 'one lead singer'}.`,
       `Arrangement: ${[t(s.inst) && `instruments are ${low(s.inst)}`, t(s.start) && `intro: ${small(s.start)}`, t(s.verse) && `${none ? 'calm parts' : 'verses'}: ${small(s.verse)}`, t(s.chorus) && `${none ? 'big parts' : 'chorus'}: ${t(s.chorus).split(/, /).map(small).join(', ')}`, t(s.end) && `ending: ${small(s.end)}`].filter(Boolean).join('; ') || 'simple, with a clear build'}.`)
-      : join(line([low(s.genre), t(s.mood) && `${low(s.mood)} mood`, tempo].filter(Boolean).join(', ')), t(s.inst) && `Instruments: ${low(s.inst)}.`, none ? 'Instrumental, no vocals.' : t(s.voice) && `Vocals: ${low(s.voice)}.`, line(s.build));
+      : join(line([low(s.genre), mood, tempo].filter(Boolean).join(', ')), t(s.inst) && `Instruments: ${low(s.inst)}.`, none ? 'Instrumental, no vocals.' : t(s.voice) && `Vocals: ${low(s.voice)}.`, line(s.build));
     const name = t(s.title), lang = s.lang || 'English';
     text = `Make ${none ? 'a piece of music without singing' : 'a song'}${name ? ` called "${name.replace(/["“”]/g, '')}"` : ''}, ${mini ? 'at most ' : ''}${secs} seconds long.\n\nStyle. Use this text as it is, with every detail, even if it is long. Only translate what is not in English:\n${desc}\n\n`
       + (none ? 'Leave the lyrics out.' : s.sing === 'own' ? `Lyrics in ${lang} (${CODES[lang]}). Use them word for word:\n${String(s.lyrics || '').trim()}`
@@ -204,16 +205,18 @@ async function load() {
 }
 // klein makes new pictures too when it is the only one here.
 const madeBy = s => (s.model === 'zimage' && !(models.zimage || {}).installed && (models.klein || {}).installed ? 'klein' : s.model);
+// From send to finished answer: making it, and about 40 seconds for the chat model to leave the card, come back and answer (72 s for a picture of 29 s).
+const CHAT = 40;
 function timeOf(k, s) {
-  const m = models[madeBy(s)] || {}, secs = k === 'music' ? songLength(s) : +s.seconds || 5, say = (n, here) => `Takes about ${picTime(n)}${here ? '' : ' on a graphics card with 12 GB'}.`;
+  const m = models[madeBy(s)] || {}, secs = k === 'music' ? songLength(s) : +s.seconds || 5, say = (n, here) => `Takes ${k === 'music' && s.model === 'minimax' ? 'at most ' : ''}about ${n + CHAT < 90 ? 'a minute' : picTime(n + CHAT)}${here ? '' : ' on a graphics card with 12 GB'}.`;
   if (k === 'photo') { const here = s.model === 'klein' ? m.editSeconds : m.seconds; return m.typical || here ? say(here || m.typical, here) : ''; }
-  if (k === 'music') { const r = m.speed && m.speed.ratio; return r ? say(r * secs, true) : say(s.model === 'minimax' ? secs * 3.2 + 20 : 60); }
+  if (k === 'music') { const r = m.speed && m.speed.of >= secs / 2 && m.speed.ratio; return r ? say(r * secs, true) : say(s.model === 'minimax' ? secs * 3.2 + 20 : 20); }
   const here = secs > 5 ? ((m.longSeconds || []).find(x => x[0] === secs) || [])[1] : s.sharp ? m.sharpSeconds : m.seconds;
   return say(here || (secs > 5 ? secs * 60 : s.model === 'wan' ? (s.sharp ? 1560 : 550) : s.sharp ? 500 : 215), here);
 }
 function drawFoot() {
   const s = S[tab], r = build(tab, s), id = madeBy(s), here = (models[id] || {}).installed;
-  noteBox.textContent = !here ? `${modelOf(id).name} is not downloaded yet.` : r.miss || r.warn || (s.model === 'klein' ? 'Add your picture with + before you send.' : timeOf(tab, s));
+  noteBox.textContent = !here ? `${modelOf(id).name} is not downloaded yet.` : r.miss || r.warn || (s.model === 'klein' && !pending.some(p => p.kind === 'image') ? 'Add your picture with + before you send.' : timeOf(tab, s));
   noteBox.classList.toggle('warn-text', !!here && !r.miss && !!r.warn);
   goButton.textContent = here ? 'Put in the message box' : 'Download it in Setup'; goButton.disabled = !!here && !!r.miss;
   goButton.onclick = here ? () => toMessage(r.text) : () => openSetup('pictures');
@@ -299,6 +302,7 @@ function how(id) {
   document.addEventListener('keydown', key, true); document.body.append(back); go.focus();
 }
 $('guide-item').querySelector('.ti-ico').replaceWith(lineIcon('page', 'ti-ico', 15));
+new MutationObserver(() => { if ($('panel').dataset.mode === 'guide') drawFoot(); }).observe($('attachments'), { childList: true });   // a picture was added or taken away
 $('guide-item').addEventListener('click', () => { $('tools').click(); open(); });
 return { open, how, build, G, LIMIT };
 })();
