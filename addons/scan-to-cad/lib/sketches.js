@@ -616,7 +616,7 @@ function find(file, opts = {}) {
   // the same axes as find_features and view_part use
   const own = T.length / 9 > 20 ? p3.partAxes(T) : null, turned = p3.turnOf(own, T);
   if (turned > 0) T = p3.toFrame(T, own);
-  const feat = require('./features').find(file).data, box = p3.boxOf(T), noise = typeof opts.noise === 'number' ? opts.noise : p3.scanNoise(T);   // opts.noise: tests with stacked made-up meshes
+  const feat = require('../host').lib('features').find(file).data, box = p3.boxOf(T), noise = typeof opts.noise === 'number' ? opts.noise : p3.scanNoise(T);   // opts.noise: tests with stacked made-up meshes
   const digits = noise > 0.03 ? 1 : 2;
   const want = String(opts.along || '').trim().toLowerCase();
   if (want && !['x', 'y', 'z'].includes(want)) throw new Error('"along" must be x, y or z');

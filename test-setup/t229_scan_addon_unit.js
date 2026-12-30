@@ -6,7 +6,7 @@
 //   first failed offline; an old version is replaced; what the user removed stays away; a newer one waits for a click.
 'use strict';
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), crypto = require('crypto'), { spawn, execFileSync } = require('child_process');
-const T = fs.mkdtempSync(path.join(os.tmpdir(), 't229-')), REPO = path.join(__dirname, '..'), ADDON = path.join(REPO, 'addons/scan-to-cad'), SRC = 9329;
+const T = fs.mkdtempSync(path.join(os.tmpdir(), 't229-')), REPO = path.join(__dirname, '..'), ADDON = path.join(REPO, 'addons/scan-to-cad'), SRC = 9329, EP = 9328, REQS = path.join(T, 'reqs.jsonl');
 process.env.OAK_ADDONS = 'downloaded'; process.env.OAK_TEST_TOOL_SOURCES = `http://127.0.0.1:${SRC}`; process.env.OAK_TOOL_CHECK_MS = '0';
 const { rect, circ, extrude, stl } = require('./meshmaker.js');
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -36,7 +36,8 @@ async function tools() {
   const names = () => p3.tools(p => p).DEFS.map(d => d.function.name), row = () => tb.list({}).find(t => t.id === 'scan-to-cad'), add = () => tb.install('scan-to-cad', {}, () => {}), API = addons.API;
   ok(JSON.parse(fs.readFileSync(path.join(ADDON, 'addon.json'), 'utf8')).api === API, 'the add-on in the repository fits the Oakbloom beside it: api in addon.json = API in lib/addons.js');
   ok(addons.dirOf('scan-to-cad') === null && addons.get('scan-to-cad') === null && !row().added, 'nothing here at first');
-  ok(!names().includes('find_features') && !names().includes('part_sketches') && names().includes('view_part'), 'no scan tools for the model without it: ' + names());
+  ok(!names().includes('part_sketches') && names().includes('view_part') && names().includes('find_features'), 'without it the model can look at and measure a 3D file, not trace it: ' + names());
+  const measure = JSON.stringify(p3.tools(p => p).DEFS.find(d => d.function.name === 'find_features'));
   await assert.rejects(add, /releases|404|not|no version/i); n++;
   publish('9.0.0', API + 1); await assert.rejects(add, /no version of it for this Oakbloom yet/); n++;
   publish('1.9.0', API); publish('1.10.0', API); publish('0.5.0', API - 1);
@@ -45,7 +46,7 @@ async function tools() {
   ok(!row().added, 'nothing is put in place from a file that fails its check');
   await add();
   ok(row().added && row().version === '1.10.0' && addons.get('scan-to-cad').version === '1.10.0', 'the newest one that fits, not the newest of all: ' + row().version);
-  ok(names().includes('find_features') && names().includes('part_sketches'), 'the scan tools are there');
+  ok(names().includes('part_sketches') && names().length === new Set(names()).size && JSON.stringify(p3.tools(p => p).DEFS.find(d => d.function.name === 'find_features')) === measure, 'the scan tool is there, and measuring is told to the model in the same words: ' + names());
   ok(addons.get('scan-to-cad') === addons.get('scan-to-cad'), 'opened once');
   // a newer one: seen by the check, put in place by a click; the one in use changes with it
   publish('1.11.0', API); await tb.check(); ok(row().newest === '1.11.0' && row().version === '1.10.0', 'an update is shown, not taken: ' + JSON.stringify([row().newest, row().version]));
@@ -57,7 +58,7 @@ async function tools() {
   // versions of another Oakbloom lie here too (the app was updated, or taken back): left alone
   fs.renameSync(path.join(root, 'tools/scan-to-cad/1.12.0'), path.join(root, 'tools/scan-to-cad/3.0.0')); fs.writeFileSync(path.join(root, 'tools/scan-to-cad/3.0.0/addon.json'), JSON.stringify({ version: '3.0.0', api: API + 1 }));
   ok(addons.dirOf('scan-to-cad').endsWith('1.11.0'), 'a version for another Oakbloom is not used');
-  tb.remove('scan-to-cad'); ok(!fs.existsSync(path.join(root, 'tools/scan-to-cad')) && addons.get('scan-to-cad') === null && !names().includes('find_features'), 'removed: files and tools gone');
+  tb.remove('scan-to-cad'); ok(!fs.existsSync(path.join(root, 'tools/scan-to-cad')) && addons.get('scan-to-cad') === null && !names().includes('part_sketches'), 'removed: files and tools gone');
   for (const k of [...files.keys()]) if (!/-1\.10\.0-/.test(k)) files.delete(k);
 }
 
@@ -102,7 +103,7 @@ async function core(dir, settings) {
   const PORT = port++, data = path.join(dir, 'data'), at = path.join(data, 'settings.json'); fs.mkdirSync(data, { recursive: true });
   if (settings) fs.writeFileSync(at, JSON.stringify({ welcomed: true, ...settings }));
   const out = fs.openSync(path.join(dir, 'log'), 'a');
-  const kid = spawn(process.execPath, [path.join(REPO, 'app/core/core.js')], { stdio: ['ignore', out, out], env: { ...process.env, HOME: dir, OAK_DATA: data, OAK_ROOT: dir, OAK_PARTS: path.join(dir, 'Parts'), OAK_PORT: PORT, OAK_TOKEN: K, OAK_ENGINE_URL: 'http://127.0.0.1:9', OAK_IDLE_MS: '99999999', OAK_NO_AUTO_FULL: '1' } });
+  const kid = spawn(process.execPath, [path.join(REPO, 'app/core/core.js')], { stdio: ['ignore', out, out], env: { ...process.env, HOME: dir, OAK_DATA: data, OAK_ROOT: dir, OAK_PARTS: path.join(dir, 'Parts'), OAK_PORT: PORT, OAK_TOKEN: K, OAK_ENGINE_URL: `http://127.0.0.1:${EP}`, OAK_IDLE_MS: '99999999', OAK_NO_AUTO_FULL: '1' } });
   kids.push(kid);
   const api = async (p, o = {}) => { const r = await fetch(`http://127.0.0.1:${PORT}${p}`, { ...o, headers: { 'X-Oak-Key': K, ...(o.body && !Buffer.isBuffer(o.body) ? { 'Content-Type': 'application/json' } : {}) } }); const t = await r.text(); try { return JSON.parse(t); } catch { return t; } };
   for (let i = 0; i < 80; i++) { if (await fetch(`http://127.0.0.1:${PORT}/`).then(r => r.ok, () => false)) break; await wait(150); }
@@ -117,6 +118,14 @@ async function newUser() {
   r = await c.attach('plate.step'); ok(!r.offer, 'a CAD file is no scan');
   await c.api('/api/settings', { method: 'PUT', body: JSON.stringify({ scanOffered: true }) }); r = await c.attach('plate.stl'); ok(!r.offer, '"Not now" is remembered');
   await wait(3500); ok(!c.here().length && c.at().scanToCad === 'no', 'nothing is downloaded by itself for a new user');
+  // no add-on and no CAD program: a question about a 3D file is still measured (lib/features.js), not guessed
+  const five = path.join(T, 'five.stl'); stl(five, extrude(rect(-40, -25, 40, 25, 1), [circ(0, 0, 6, 48, true), ...[[-32, -17], [32, -17], [32, 17], [-32, 17]].map(([x, y]) => circ(x, y, 2.75, 32, true))], 8, 1));
+  r = await c.api('/api/cadfile?name=five.stl', { method: 'POST', body: fs.readFileSync(five) }); ok(/measure it with find_features/.test(r.text), 'the model is told that it can measure the file');
+  const chat = await c.api('/api/chats', { method: 'POST', body: '{}' }), model = require('../app/core/lib/setup').MODEL.id;
+  await c.api(`/api/chats/${chat.id}/messages`, { method: 'POST', body: JSON.stringify({ model, webSearch: false, content: `pc test: how big are the holes?\n["find_features", ${JSON.stringify({ path: r.path })}]`, files: [{ name: r.name, text: r.text }] }) });
+  const asked = fs.readFileSync(REQS, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(l => l.pc_tools).pop();
+  ok(asked && asked.pc_tools.includes('find_features') && !asked.pc_tools.includes('part_sketches'), 'the chat has it: ' + (asked && asked.pc_tools));
+  ok(/hole Ø12\.0,/.test(asked.results[0]) && /HOLE CIRCLE: 4 holes, each hole Ø5\.50/.test(asked.results[0]), 'the plate and its five holes: ' + asked.results[0]);
   const t = (await c.api('/api/tools')).tools.find(x => x.id === 'scan-to-cad'); ok(t && t.addon && !t.added, 'and it is in Setup to add');
   await c.stop();
 }
@@ -141,6 +150,7 @@ async function update() {
 }
 (async () => {
   await new Promise(r => server.listen(SRC, '127.0.0.1', r));
-  await tools(); await answers(); await newUser(); await update();
+  await tools(); await answers(); kids.push(spawn('python3', ['-B', path.join(__dirname, 'fake_llama.py'), String(EP)], { env: { ...process.env, OAK_REQS: REQS }, stdio: 'ignore' }));
+  await newUser(); await update();
   console.log('t229_scan_addon_unit: ' + n + ' passed'); fs.rmSync(T, { recursive: true, force: true }); process.exit(0);
 })().catch(e => { console.error(e); for (const d of ['new', 'old']) try { console.error(fs.readFileSync(path.join(T, d, 'log'), 'utf8').slice(-1500)); } catch {} process.exit(1); });

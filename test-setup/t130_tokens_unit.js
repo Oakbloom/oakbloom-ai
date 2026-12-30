@@ -38,7 +38,7 @@ assert(!agent.sameDef(wordy[0], mcp.fitDefs(wordy).defs[0]));
 const args = tb.CATALOG.find(t => t.id === 'cadquery').connector('/tools/cadquery', { partsDir: '/home/me/Oakbloom Parts' }).args;
 assert.strictEqual(mcp.callMs({ args }), 1200000); assert.strictEqual(mcp.callMs({ args: args.join(' ') }), 1200000);
 for (const c of [{ args: ['-y', 'scanruler-mcp@latest'] }, { args: [] }, {}, null]) assert.strictEqual(mcp.callMs(c), 300000);
-assert(!/Round the numbers|round them/.test(fs.readFileSync(path.join(__dirname, '../addons/scan-to-cad/lib/features.js'), 'utf8')), 'find_features does not ask for rounded holes either');
+assert(!/Round the numbers|round them/.test(fs.readFileSync(path.join(__dirname, '../app/core/lib/features.js'), 'utf8')), 'find_features does not ask for rounded holes either');
 
 // a ring as a CAD program writes it (long, thin triangles) is not a rough scan; the same ring with noise on it still is
 const ring = (seg, rows, shake) => { const T = [], at = (r, i, z) => { const a = 2 * Math.PI * (i % seg) / seg; return shake([r * Math.cos(a), r * Math.sin(a), z]); }, quad = (a, b, c, d) => T.push(...a, ...b, ...c, ...a, ...c, ...d);

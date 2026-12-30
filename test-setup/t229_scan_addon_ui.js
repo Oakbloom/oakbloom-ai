@@ -59,7 +59,8 @@ const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML
   const rm = row.getByRole('button', { name: /Remove/ }); await rm.click(); await pg.waitForTimeout(200); await row.locator('button.remove, button').last().click(); for (let i = 0; i < 40 && c.here(); i++) await pg.waitForTimeout(150); assert.strictEqual(c.here(), ''); await pg.waitForTimeout(600); await row.scrollIntoViewIfNeeded(); await shot(pg, '6-setup-removed-light'); await pg.context().close();
   // ---- the job itself: the card, Add, and the part ----
   pg = await open(c, 'dark'); await attach(pg); await pg.fill('#input', 'Make a CAD part from this scan'); await pg.keyboard.press('Enter');
-  await pg.locator('.suggest-card').waitFor(); await pg.waitForTimeout(900); await shot(pg, '7-card-dark'); assert.doesNotMatch(await pg.locator('body').innerText(), /No tool called/); assert.match(await pg.locator('#messages, main').first().innerText(), /Making a CAD part from the scan needs the add-on Scan to CAD \(under 1 MB, once\)/);
+  await pg.locator('.suggest-card').waitFor({ timeout: 90000 });   // the CAD program starts first, slowly on a busy computer
+  await pg.waitForTimeout(900); await shot(pg, '7-card-dark'); assert.doesNotMatch(await pg.locator('body').innerText(), /No tool called/); assert.match(await pg.locator('#messages, main').first().innerText(), /Making a CAD part from the scan needs the add-on Scan to CAD \(under 1 MB, once\)/);
   await pg.locator('.suggest-card').getByRole('button', { name: /^Add/ }).click(); await pg.getByText('Scan to CAD is added. Make the CAD part from the scan plate.stl.').waitFor();
   if (process.env.CQ_PY) {
     await pg.getByText(/The part is built and saved as a STEP file/).first().waitFor({ timeout: 180000 }); await pg.waitForTimeout(1500); await shot(pg, '8-built-dark');
