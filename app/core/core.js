@@ -2078,6 +2078,7 @@ async function api(req, res, url) {
   }
   if (M === 'POST' && p === '/api/talk/ready') {
     let b = {}; try { b = await readJson(req); } catch { /* none */ }
+    listen.start().catch(() => {});                                       // the listener too: 3 s of the first question
     warmUp(String(b.model || ''), b.webSearch).catch(e => console.log(`[talk] not ready early: ${e.message}`));
     return sendJson(res, 200, { ok: true });
   }
