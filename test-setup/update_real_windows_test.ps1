@@ -47,15 +47,17 @@ Get-Content (Join-Path $root 'update\progress.txt'); "in $([int]((Get-Date) - $t
 'windows that showed:'; $wins = @(Get-Content "$tmp\windows.txt" | Select-Object -Skip 1); $wins
 $new = Core; if (-not $new -or $new.Id -eq $old.Id) { throw 'No new Core.' }
 $v = (Ask GET '/api/update').version; if ($v -ne $to) { throw "Oakbloom $v answers, not $to." }
+# Not the check that the built-in Python runs: a Node process of a second or so, right after a start. One without a command line had ended: it is shown.
+$ran = @($cores.Values | Where-Object { $_ -notmatch 'light-runner\.mjs' }); if ($cores.Count -gt $ran.Count) { 'also seen:'; $cores.Values | Where-Object { $_ -match 'light-runner\.mjs' } }
 $chain = @(); $id = $new.Id
 for ($i = 0; $i -lt 10 -and $id; $i++) { $p = Get-CimInstance Win32_Process -Filter "ProcessId = $id"; if (-not $p) { $chain += "(ended: $id)"; break }; $chain += $p.Name; $id = $p.ParentProcessId }
 "the Core: $($chain -join ' < ')"
-"Oakbloom's window processes: $(@(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and ($_.CommandLine -like '*window.ps1*' -or $_.CommandLine -like "*--app=$url*") -and $_.CommandLine -notlike '*--type=*' }).Count); Cores started: $($cores.Count)"
-if ($cores.Count -gt 1) {     # what they were, and what Oakbloom itself says about it
+"Oakbloom's window processes: $(@(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and ($_.CommandLine -like '*window.ps1*' -or $_.CommandLine -like "*--app=$url*") -and $_.CommandLine -notlike '*--type=*' }).Count); Cores started: $($ran.Count)"
+if ($ran.Count -gt 1) {     # what they were, and what Oakbloom itself says about it
     $cores.Values
     foreach ($f in 'update\update.log', 'logs\core.log', 'logs\core.err.log', 'logs\core.prev.log', 'logs\window.log') { "--- $f"; Get-Content (Join-Path $root $f) -Tail 40 -ErrorAction SilentlyContinue }
 }
-if ($cores.Count -gt 1) { throw 'The Core was started more than once.' }
+if ($ran.Count -gt 1) { throw 'The Core was started more than once.' }
 if (@($wins | Where-Object { $_ -match '\|(ConsoleWindowClass|CASCADIA_HOSTING_WINDOW_CLASS|PseudoConsoleWindow)\|' }).Count) { throw 'A console window showed.' }
 [void](Ask GET '/api/chats')
 & node (Join-Path $PSScriptRoot 'fullspeed_windows_test.js') show $new.Id
