@@ -39,21 +39,40 @@ function mend(text, now = new Date()) {
     if (!add.length) return ev; said.push(`${add.map(x => x.split(':')[0]).join(' and ')} added, which every event must have`);
     const nl = /\r\n/.test(ev) ? '\r\n' : '\n'; return ev.replace(/^BEGIN:VEVENT\r?\n/, m => m + add.join(nl) + nl);
   });
+  // 2.215: an alarm that stands after its event instead of in it is dropped by calendars (seen: "remind me a day before", and it would never have rung)
+  t = t.replace(/^END:VEVENT[ \t]*\r?\n((?:\s*BEGIN:VALARM[ \t]*\r?\n(?:(?!END:VALARM|BEGIN:)[^\n]*\n)*END:VALARM[ \t]*\r?\n)+)/gm, (m, alarms) => { said.push('the alarm stood outside its event and is in it now'); return alarms + m.slice(0, m.length - alarms.length); });
   t = zones(t, said);
   return { text: t, said: [...new Set(said)] };
 }
-// 2.215: an event on a day that has been (seen once in 17: "remind me tomorrow", asked on 30 December, came out as 30 July of that year, and the user
-// would have missed the dentist). Only told, never refused or changed: a past day can be what was meant. Not for one that repeats.
-function past(text, now = new Date()) {
+// 2.215: when each event starts and rings, on the user's own clock: said to the model after it wrote the file, so that a wrong hour or day shows itself
+// (seen: "at 10" written as 08:00 UTC, which is 9 in Sweden; "tomorrow", asked on 30 December, as 30 July of that year). Told, never refused or
+// changed: a past day can be what was meant.
+const two = n => String(n).padStart(2, '0'), dayOf = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const said = d => `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${dayOf(d)} ${two(d.getHours())}:${two(d.getMinutes())}`;
+function moment(ev, key) {                                   // { at, day }: that field as a moment here; day: a whole day
+  const m = new RegExp(`^${key}([^:\\r\\n]*):(\\d{4})(\\d\\d)(\\d\\d)(?:T(\\d\\d)(\\d\\d)(\\d\\d)?(Z)?)?`, 'm').exec(ev); if (!m) return null;
+  const d = [+m[2], m[3] - 1, +m[4], +(m[5] || 0), +(m[6] || 0)], zone = (/TZID="?([^";]+)/.exec(m[1]) || [])[1], utc = Date.UTC(...d);
+  if (m[8]) return { at: new Date(utc) };
+  const off = m[5] && zone ? away(zone, utc) : null;
+  return off === null ? { at: new Date(...d), day: !m[5] } : { at: new Date(utc - away(zone, utc - off * 60000) * 60000) };
+}
+function times(text, now = new Date()) {
   if (typeof text !== 'string' || !/^BEGIN:VCALENDAR\s*$/m.test(text)) return '';
-  const two = n => String(n).padStart(2, '0'), today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`, old = [];
-  for (const ev of text.match(/^BEGIN:VEVENT\r?\n[\s\S]*?^END:VEVENT/gm) || []) {
-    if (/^(RRULE|RDATE)[;:]/m.test(ev)) continue;
-    const d = /^DTSTART[^:\r\n]*:(\d{4})(\d\d)(\d\d)/m.exec(ev), day = d && `${d[1]}-${d[2]}-${d[3]}`;
-    if (day && day < today) old.push(`"${((/^SUMMARY[^:\r\n]*:([^\r\n]*)/m.exec(ev) || [])[1] || 'an event').trim().slice(0, 60)}" is on ${day}`);
+  const all = text.match(/^BEGIN:VEVENT\r?\n[\s\S]*?^END:VEVENT/gm) || [], out = [], old = [];
+  for (const ev of all) {
+    const own = ev.replace(/^BEGIN:VALARM[\s\S]*?^END:VALARM[ \t]*\r?\n?/gm, ''), start = moment(own, 'DTSTART'); if (!start || Number.isNaN(+start.at)) continue;
+    const name = `"${((/^SUMMARY[^:\r\n]*:([^\r\n]*)/m.exec(own) || [])[1] || 'event').trim().slice(0, 60)}"`, rings = [];
+    for (const [, how, sign, w, d, h, min] of ev.matchAll(/^TRIGGER([^:\r\n]*):([-+]?)P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?)?[ \t]*$/gm)) {
+      const from = /RELATED=END/i.test(how) ? moment(own, 'DTEND') : start; if (!from) continue;
+      rings.push(said(new Date(+from.at + (sign === '-' ? -1 : 1) * (((+w || 0) * 7 + (+d || 0)) * 1440 + (+h || 0) * 60 + (+min || 0)) * 60000)));
+    }
+    out.push(`${name} ${start.day ? said(start.at).slice(0, -6) + ' (all day)' : said(start.at)}${rings.length ? `, alarm ${rings.join(' and ')}` : ''}`);
+    if (!/^(RRULE|RDATE)[;:]/m.test(own) && dayOf(start.at) < dayOf(now)) old.push(name);
   }
-  if (!old.length) return '';
-  return `${old.slice(0, 3).join(', ')}${old.length > 3 ? ` and ${old.length - 3} more events` : ''}. That day has passed: today is ${today}. Unless the user meant a past day, write the file again with the right date.`;
+  if (!out.length) return '';
+  return `In the user's calendar: ${out.slice(0, 5).join('; ')}${out.length > 5 ? `; and ${out.length - 5} more` : ''}. ` + (old.length
+    ? `${old.slice(0, 3).join(', ')}${old.length > 3 ? ` and ${old.length - 3} more` : ''} ${old.length > 1 ? 'are' : 'is'} on a day that has passed: today is ${dayOf(now)}. Unless the user meant a past day, write the file again with the right date.`
+    : 'If a day or time is not what the user asked for, write the file again.');
 }
 // A calendar file was asked for, and a document is about to be made: what to do instead, else ''.
 const ASKS = /\b(?:calendar (?:file|invite|entry|event)|\.?ics\b|ical(?:endar)?)|kalender(?:fil|händelse|inbjudan)/i;
@@ -61,4 +80,4 @@ function instead(said, file) {
   if (!/\.(pdf|docx|xlsx|pptx)$/i.test(String(file || '').trim()) || !ASKS.test(said) || /\b(?:pdf|word|excel|powerpoint|docx|xlsx|pptx|document|dokument)\b/i.test(said)) return '';
   return 'Not made: the user asked for a calendar file, which no calendar can read from a document. Write a text file that ends in .ics with write_file: BEGIN:VCALENDAR, VERSION:2.0, PRODID, BEGIN:VEVENT, UID, DTSTAMP, DTSTART, DTEND, SUMMARY; for a reminder the day before BEGIN:VALARM, ACTION:DISPLAY, DESCRIPTION, TRIGGER:-P1D, END:VALARM; then END:VEVENT, END:VCALENDAR.';
 }
-module.exports = { past, mend, instead };
+module.exports = { times, mend, instead };

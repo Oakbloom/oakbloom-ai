@@ -17,6 +17,8 @@ has('see https://en.wikipedia.org/wiki/Bearing_(mechanical).', '>https://en.wiki
 has('(see https://example.com/a)', '>https://example.com/a</a>)');
 has('[a](https://example.com/x "The title")', 'href="https://example.com/x"', '>a</a>');
 has('https://example.com/a?b=1&c=2, and', 'href="https://example.com/a?b=1&amp;c=2"', '</a>, and');
+has('![Monthly sales by shop](sales-chart.png)', '<em>Monthly sales by shop</em>'); assert.ok(!/!\[|png|<img/.test(html('Here:\n\n![Monthly sales by shop](sales-chart.png)\n\n![](a.svg)')));
+has('`![a](b.png)`', '![a](b.png)'); has('![a](https://x.se/b.png)', 'https://x.se/b.png');
 assert.ok(!html('[a](javascript:alert(1))').includes('<a'), 'only web addresses');
 assert.ok(!/<(img|script)/.test(html('[a](https://x.se/"><img src=x>) <script>1</script>')), 'nothing gets out');
 // 2.204: small formulas as plain signs, the same in the terminal; money, folders and names stay as they are
