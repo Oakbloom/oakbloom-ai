@@ -25,7 +25,9 @@ const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML
       const m = document.createElement('div'); m.className = 'msg assistant'; m.innerHTML = '<div class="body"><p>Some text in the chat</p></div>'; document.getElementById('log').append(m);
       const r = document.createElement('div'); r.className = 'chat'; r.textContent = `A chat ${i}`; document.querySelector('nav').append(r); } });
     await own('the chat', '#log'); await own('the side list', 'nav');
-    await pg.evaluate(() => openSetup('models')); await wait(600); await own('Setup', '.setup-body'); await pg.context().close();
+    await pg.evaluate(() => openSetup('models')); await wait(600); await own('Setup', '.setup-body'); 
+    // Another section starts at its top (2.212: the Library's page was found instead).
+    const top = () => pg.evaluate(() => document.querySelector('#setup .setup-body').scrollTop); assert(await top() > 0); await pg.evaluate(() => openSetup('general')); await pg.evaluate(() => openSetup('models')); assert.strictEqual(await top(), 0, 'a section starts at its top'); await pg.context().close();
   }
   await b.close(); assert.deepStrictEqual(bad, []); console.log('Scrolling areas are layers of their own: all passed'); end(0);
 })().catch(e => { console.error(e); end(1); });
