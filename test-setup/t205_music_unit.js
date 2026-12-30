@@ -35,6 +35,11 @@ const { readWav } = require('../app/core/lib/speech');
   const im = makeImages(path.join(root, 'data')), id = im.saveSound(r.sound).id; assert(/\.mp3$/.test(id) && im.read(id).type === 'audio/mpeg' && im.source(id).ext === 'mp3');
   assert.deepStrictEqual(fs.readdirSync(path.join(root, 'music/tmp')), []); assert.strictEqual(of('ace').speed.card, 'Vulkan0');
 
+  // a long description: whole up to what the model takes, and the chat is told when it was cut
+  const words = n => 'soft guitar '.repeat(500).slice(0, n).trim();
+  set({}); r = await t.execute('make_music', { title: 'x', style: words(1400) }); assert(calls()[0].job.caption === words(1400) && !/Only the first/.test(r.text));
+  set({}); r = await t.execute('make_music', { title: 'x', style: words(3600) }); assert(calls()[0].job.caption.length === 1500 && /Only the first 1500 characters/.test(r.text), r.text);
+
   // without singing, and lengths outside what it can do
   set({}); await t.execute('make_music', { title: 'x', style: 'piano', seconds: 9999 }); assert.deepStrictEqual([calls()[0].job.lyrics, calls()[0].job.duration, calls()[0].job.vocal_language], ['[Instrumental]', 240, undefined]);
   set({}); await t.execute('make_music', { title: 'x', style: 'piano', lyrics: '[Instrumental]', seconds: 1 }); assert.deepStrictEqual([calls()[0].job.lyrics, calls()[0].job.duration], ['[Instrumental]', 10]);
@@ -53,6 +58,8 @@ const { readWav } = require('../app/core/lib/speech');
   assert(seen.some(p => p.text === 'Making the song' && p.done === 750 && p.total === 1500) && seen.at(-1).text === 'Finishing the sound'); assert(r.sound.includes('Made with AI') && r.sound.includes('INAM')); assert.strictEqual(r.sound.readUInt32LE(4), r.sound.length - 8);
   const w = readWav(r.sound); assert(w.channels === 2 && w.pcm.length === 20 * 176400); assert(/\.wav$/.test(im.saveSound(r.sound).id));
   set({}); await t.execute('make_music', { title: 'x', style: 'piano', seconds: 240 }); assert(calls()[0].job.frames === 4500 && calls()[0].job.places >= 2 * 4500 + 60 && /\[intro\]\n\[verse\]/.test(calls()[0].job.text));
+  set({}); r = await t.execute('make_music', { title: 'x', style: words(3600), seconds: 180 }); assert(calls()[0].job.text.includes(words(3600)) && !/Only the first/.test(r.text)); assert.strictEqual(calls()[0].job.places, 11264, 'a long description takes little more of the card');
+  set({}); r = await t.execute('make_music', { title: 'x', style: words(5600) }); assert(/Only the first 5000 characters/.test(r.text));
   set({ frames: 10 }); r = await t.execute('make_music', { title: 'x', style: 'rock' }); assert(!r.ok && /ended at once/.test(r.text));
   set({}); r = await t.execute('make_music', { title: 'x', style: 'Pop in the style of Abba, 120 bpm' }); assert(!r.ok && /real artist/.test(r.text) && !fs.existsSync(cfg + '.calls'));
   for (const x of ['Swedish folk in the style of Swedish ballads', 'in the style of French chanson', 'sounds like a rainy evening', 'Voice of a young woman', 'Warm pop, Rhodes piano', 'Latin-style percussion']) assert(!M.artistIn(x, 'make a song like a summer day'), x);

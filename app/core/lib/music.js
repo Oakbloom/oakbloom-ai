@@ -39,7 +39,8 @@ const MODELS = [
     terms: 'Do not copy other people\'s songs or voices. In a product you sell, show the name MiniMax-Music3, and ask MiniMax first above $20 million a year.',   // that it is made with AI stands over both models
     needs: { ram: 15e9, vram: 11e9, say: '16 GB' },
     build: speech.BUILD, programs: ['llama-tts'], libs: [...speech.ENGINES.linux.libs, 'libvulkan.so.1'], packs: speech.ENGINES,
-    usesMib: 11000, longest: 180,            // it took 11.9 GB of an Arc B580 for 3 to 4 minutes
+    usesMib: 11000, longest: 180,             // it took 11.9 GB of an Arc B580 for 3 to 4 minutes
+    describe: 5000,                          // its maker's own 1,000 example descriptions have up to 4,900 letters
     files: {
       plan: MINI('MiniMax-Music3.Q5_K_M.gguf', 6149196608, '8084b64091d1f0a5d7bcc64b3f79313438340ee55f5f39df945695f5a661b31d'),
       sound: MINI('MiniMax-Music3.mmproj-Q8_0.gguf', 3706261472, '5a1bfc357047f92e7307ac2fd6fa20227c58e4e7e0271195793ad4adf357eb3e'),
@@ -48,6 +49,7 @@ const MODELS = [
 // ACE-Step's own defaults (8192 places, sound decoded in pieces of 1024) want more than a 6 GB card has; 4096 places are enough for the
 // longest song here.
 const PLACES = ['--max-seq', '4096'], PIECES = ['--vae-chunk', '256'];
+const DESCRIBE = 1500;                       // letters of a description, for a model that does not say more (ACE-Step's maker names 512)
 const MIN_SECONDS = 10, MAX_SECONDS = 240;
 const CODES = 5;                             // ACE-Step's plan has 5 codes for each second of the song
 const FRAMES = 25;                           // MiniMax Music 3 makes 25 frames for each second
@@ -240,8 +242,9 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
     fs.rmSync(made, { force: true }); fs.writeFileSync(path.join(box, 'song.txt'), text);
     // The program does not count the sound part (5 GB) when it fits itself to the card, so its memory for the song is kept small, and the
     // second try leaves a third of the planning to the processor.
-    // Two passes share the places, one of them without the description. A token is at least two letters, nearly always.
-    const places = Math.ceil((2 * (frames + 64) + text.length) / 1024) * 1024;
+    // Two passes share the places, one of them without the description. A token is at least two letters, nearly always; in the description,
+    // which is in English, three (it has 4 to 5). A long one would else take 0.3 GB more of a card that is full already.
+    const about = Buffer.byteLength(style), places = Math.ceil((2 * (frames + 64) + Math.ceil(about / 3) + Math.max(0, text.length - style.length)) / 1024) * 1024;
     onProgress({ text: 'Making the song' });
     const r = await step('llama-tts', ['-m', fileOf(m, 'plan'), '-mm', fileOf(m, 'sound'), '-c', String(places), '-ctk', 'q8_0', '-ctv', 'q8_0', ...(attempt > 1 ? ['-ngl', '24'] : []), '-n', String(frames), '-f', 'song.txt', '-o', 'song.wav'], l => {
       const n = /frames generated: (\d+)/.exec(l);
@@ -300,7 +303,7 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
       label: (name, a) => `Making music: ${String((a && a.title) || '').slice(0, 80)}`,
       async execute(name, a, signal, onProgress) {
         const bad = (text, summary) => ({ ok: false, text: `Error: ${text}`, summary, sources: [] });
-        const style = String((a && a.style) || '').trim().slice(0, 1500), title = String((a && a.title) || '').trim().slice(0, 100);
+        const now = inUse(), most = (now && now.describe) || DESCRIBE, whole = String((a && a.style) || '').trim(), style = whole.slice(0, most), title = String((a && a.title) || '').trim().slice(0, 100);
         if (!style) return bad('the style was empty.', 'empty style');
         const lyrics = String(a.lyrics || '').replace(/\r/g, '').trim();
         if (lyrics.length > 3000) return bad(`the lyrics are too long (${lyrics.length} characters, at most 3000). Shorten them.`, 'too long');
@@ -308,12 +311,12 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
           shorter = true;
           return bad(`the user asked for a short song, and these lyrics have ${sungLines(lyrics)} lines. Send it again with one verse and one chorus, at most ${SHORT} lines in all.`, 'too long for a short song');
         }
-        const now = inUse(), who = now && now.id === 'minimax' && artistIn(style, about.said);
+        const who = now && now.id === 'minimax' && artistIn(style, about.said);
         if (who) return bad(`this music model may not copy a real artist (${who}). Describe the sound itself instead: genre, tempo, instruments, kind of voice.`, 'names an artist');
         try {
           const r = await make({ style, lyrics, language: String(a.language || '').slice(0, 2).toLowerCase(), seconds: LENGTH.test(about.said || '') ? a.seconds : 0 }, signal, onProgress);
           return { ok: true, sound: label(r.sound, title, madeWith(r.model)), summary: `${r.seconds} s`, sources: [],
-            text: `Done: the music (${r.seconds} seconds) is now shown to the user in the chat. You cannot hear it yourself, so do not say how it sounds or that it came out right. Answer in one or two short sentences, without a link.` };
+            text: `Done: the music (${r.seconds} seconds) is now shown to the user in the chat.${whole.length > most ? ` Only the first ${most} characters of the style were used: tell the user that.` : ''} You cannot hear it yourself, so do not say how it sounds or that it came out right. Answer in one or two short sentences, without a link.` };
         } catch (e) {
           if (signal && signal.aborted) return { ok: false, text: 'The user stopped the music.', summary: 'stopped', sources: [] };
           log(`[music] make_music: ${e.message}`);
