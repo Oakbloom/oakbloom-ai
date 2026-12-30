@@ -1,4 +1,4 @@
-/* Oakbloom on Linux (2.75): the GNOME look (libadwaita colours, flat 6px buttons, 12px cards with a soft shadow,
+/* Oakbloom on Linux (2.75; the surface as names since 2.212, see the top of style.css): the GNOME look (libadwaita colours, flat 6px buttons, 12px cards with a soft shadow,
    switches, a toggle group for Thinking). Loaded after style.css only on Linux (app.js), so Windows never sees it.
    The accent follows the desktop's accent colour: the Oakbloom window (linux/window.js) sets --gnome-accent from
    GNOME's Settings → Appearance; elsewhere it is GNOME's default blue. */
@@ -33,6 +33,15 @@
   --pop-shadow: 0 1px 5px 1px rgb(0 0 0 / 30%), 0 2px 14px 3px rgb(0 0 0 / 20%);
   scrollbar-color: rgb(255 255 255 / 25%) transparent; }
 
+/* The surface: flat filled buttons and text boxes without lines, cards with a soft shadow, a faint ring round what lies in the text */
+:root {
+  --r-ctl: 6px; --r-card: 12px; --r-in: 8px; --r-pill: 999px; --r-box: 14px; --r-seg: 9px; --r-seg-in: 6px; --r-tiny: 6px;
+  --edge: 0 solid transparent; --edge-shadow: 0 0 0 1px var(--shade); --edge-hover: 0 0 0 1px color-mix(in srgb, var(--accent-bg) 60%, transparent); --lift: var(--pop-shadow), 0 0 0 1px var(--shade); --lift-high: var(--pop-shadow), 0 0 0 1px var(--shade);
+  --ctl-edge: 0 solid transparent; --ctl-low: transparent; --btn: var(--fill); --btn-hover: var(--fill-hover);
+  --field-edge: 0 solid transparent; --field-low: transparent; --field: var(--fill); --field-focus: 0 0 0 2px color-mix(in srgb, var(--accent-bg) 50%, transparent);
+  --hover: var(--fill);
+}
+
 /* Monospace: Adwaita Mono */
 code, pre, .md code, .sources pre.out { font-family: "Adwaita Mono", "Source Code Pro", monospace; }
 
@@ -41,18 +50,12 @@ aside { border-right: 0; box-shadow: inset -1px 0 var(--shade); }
 .brand { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 15px; }
 ::placeholder { color: var(--quiet); opacity: 1; }
 :root { --side: 6px; }
-.nav-row { border-radius: 6px; }
-.nav-row:hover, .nav-row:focus-within, #new-project:hover { background: var(--fill); }
-#setup-tabs [aria-selected="true"] { background: var(--sel); }
 .setup-head { box-shadow: none; }
 .setup-head h2, .set > h3 { font-weight: 700; }
-.chat { border-radius: 6px; margin: 1px 0; }
-.chat:hover { background: var(--fill); }
-.chat.active { background: var(--sel); }
+.chat { margin: 1px 0; }
 .chat .name { font-size: 14px; padding: 9px 10px; }
 .foot { border-top: 0; }
 .setup-link { color: var(--accent); }
-.setup-link:hover, .chat .icon:hover, .chat .icon[aria-expanded="true"], .theme-btn:hover { background: var(--fill); }
 
 /* The chat's header and Setup's header: flat with a shade line, like a GNOME header bar */
 header { border-bottom: 0; box-shadow: 0 1px var(--shade); position: relative; z-index: 2; }
@@ -66,68 +69,54 @@ header .title { flex: 0 1 auto; text-align: center; }
 .in-gnome-window :is(#menu, #setup-menu, #lib-menu) { display: none; }      /* the window's header bar has it (2.111) */
 
 /* Buttons: flat filled, 6px radius; the main action in the accent colour */
-.btn-quiet, .open-ws { border: 0; border-radius: 6px; background: var(--fill); padding: 7px 14px; }
-.btn-quiet:hover, .open-ws:hover { background: var(--fill-hover); }
-.btn-main, .start-llama { background: var(--accent-bg); color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; }
+.btn-quiet, .open-ws { padding: 7px 14px; } select { padding: 7px 10px; }
+.btn-main, .start-llama { background: var(--accent-bg); color: #fff; padding: 7px 14px; }
 .btn-main:hover { background: color-mix(in srgb, var(--accent-bg) 88%, black); }
 #send { background: var(--accent-bg); color: #fff; border-radius: 50%; }
 #stop { border-radius: 50%; }
-.attach:hover, .act:hover, .code-bar .copy:hover { background: var(--fill); }
-select { border: 0; border-radius: 6px; background: var(--fill); padding: 7px 10px; }
 :focus-visible { outline: 2px solid color-mix(in srgb, var(--accent-bg) 50%, transparent); outline-offset: 1px; }
 
 /* Pills: the Tools button and chips */
-.tools-btn { border: 0; background: var(--fill); color: var(--ink); }
-.tools-btn:hover, .tools-btn.open { background: var(--fill-hover); }
+.tools-btn { color: var(--ink); }
 .chip { background: color-mix(in srgb, var(--accent-bg) 18%, transparent); }
 
 /* The message box is a card */
-.box { border: 0; border-radius: 14px; background: var(--card); box-shadow: var(--card-shadow); }
+.box { border: 0; background: var(--card); box-shadow: var(--card-shadow); }
 .box:focus-within { box-shadow: var(--card-shadow), 0 0 0 2px color-mix(in srgb, var(--accent-bg) 50%, transparent); }
 .box textarea:focus-visible { outline: none; }
-.msg.user .body { background: var(--accent-soft); border-radius: 14px; }
+.msg.user .body { background: var(--accent-soft); }
 
 /* Code and tables */
-.code { border: 0; border-radius: 12px; background: var(--code); box-shadow: 0 0 0 1px var(--shade); }
 .code-bar { border-bottom: 1px solid var(--shade); }
-.md table { border-collapse: separate; border-spacing: 0; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--shade); background: var(--card); }
+.md table { border-collapse: separate; border-spacing: 0; border-radius: var(--r-card); overflow: hidden; box-shadow: var(--edge-shadow); background: var(--card); }
 .md .table { padding: 1px; }   /* room for the line round it, which was cut off */
 .md th, .md td { border: 0; border-bottom: 1px solid var(--shade); padding: 8px 12px; }
 .md tr:last-child td { border-bottom: 0; }
 .md th { background: none; font-weight: 700; }
 
 /* The Tools menu = a GNOME popover with switch rows and a toggle group */
-.tools-menu { border: 0; border-radius: 12px; background: var(--card); box-shadow: var(--pop-shadow), 0 0 0 1px var(--shade); }
-.tool-item { border-radius: 6px; }
-.tool-item:hover { background: var(--fill); }
 :is(.tool-item input[type=checkbox], .switch) { appearance: none; -webkit-appearance: none; flex: none; width: 40px; height: 22px; border-radius: 11px; background: var(--fill-hover); position: relative; cursor: pointer; transition: background .15s; margin: 0 0 0 auto; }
 :is(.tool-item input[type=checkbox], .switch)::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgb(0 0 0 / 20%); transition: left .15s; }
 :is(.tool-item input[type=checkbox], .switch):checked { background: var(--accent-bg); }
 :is(.tool-item input[type=checkbox], .switch):checked::after { left: 20px; }
 .think-sec { border-top: 1px solid var(--shade); }
-.seg { border: 0; border-radius: 9px; background: var(--fill); padding: 3px; gap: 3px; }
-.seg button { border-radius: 6px; }
-.seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 15%); font-weight: 700; }
+.seg, .m-seg, .p3-seg { background: var(--fill); padding: 3px; gap: 3px; }
+.seg button.on, .m-seg button.on, .p3-seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 15%); font-weight: 700; }
 
 /* Setup: a view switcher and boxed-list cards */
-:root[data-theme="dark"] .seg button.on { background: rgb(255 255 255 / 15%); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg button.on { background: rgb(255 255 255 / 15%); } }
-.card { border: 0; border-radius: 12px; box-shadow: var(--card-shadow); }
-.m-card { border: 0; border-radius: 12px; background: var(--fill); }
+:root[data-theme="dark"] :is(.seg button.on, .m-seg button.on, .p3-seg button[aria-pressed="true"]) { background: rgb(255 255 255 / 15%); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.seg button.on, .m-seg button.on, .p3-seg button[aria-pressed="true"]) { background: rgb(255 255 255 / 15%); } }
+.m-card { background: var(--fill); }
 .m-card.on { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent-bg) 60%, transparent); }
 /* cards that stand by themselves on the page, as the boxed lists do */
 .card.bare .m-card { background: var(--card); box-shadow: var(--card-shadow); }
 .card.bare .m-card.on { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-bg) 60%, transparent); }
 .m-bar { background: var(--fill-hover); } .m-card.on .m-bar > div { background: var(--accent-bg); }
-.m-seg { border: 0; border-radius: 9px; background: var(--fill); } .m-seg button { border-radius: 6px; }
-:root[data-theme="dark"] .m-seg button.on { background: rgb(255 255 255 / 15%); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .m-seg button.on { background: rgb(255 255 255 / 15%); } }
-.hw-bar { border: 0; border-radius: 12px; box-shadow: var(--card-shadow); }
-.badge { border-radius: 99px; padding: 1px 8px; background: color-mix(in srgb, var(--accent-bg) 18%, transparent); color: var(--accent); }
+.badge { padding: 1px 8px; background: color-mix(in srgb, var(--accent-bg) 18%, transparent); color: var(--accent); }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent-bg); }
 .bar, .inline-job .ij-bar { background: var(--fill); }
 .bar > div, .inline-job .ij-bar > div { background: var(--accent-bg); }
-button.remove.confirm { background: #e01b24; border-color: #e01b24; border-radius: 6px; }
+button.remove.confirm { background: #e01b24; border-color: #e01b24; }
 
 /* Setup → Files & folders on Linux: the Full workspace comes first (setup.js moves it), with a line under it. */
 .ws-linux #full-ws { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--shade); border-top: 0; }
@@ -142,20 +131,12 @@ button.remove.confirm { background: #e01b24; border-color: #e01b24; border-radiu
 @media (max-width: 760px) { .gnome-tall body.side-open aside#side { margin-top: 0; top: var(--top, 47px); } }
 
 /* The browser next to the chat */
-.web-ico:hover:not(:disabled) { background: var(--fill); }
-.web-addr { border: 0; background: var(--fill); text-align: center; }
-.web-addr:focus { outline: none; text-align: left; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent-bg) 50%, transparent); }
+.web-addr { text-align: center; }
+.web-addr:focus { text-align: left; }
 .web-bar.loading::after { background: var(--accent-bg); }
 .web-dot { background: var(--accent-bg); }
 
-/* Text boxes, lists and rows added since 2.82: flat like the rest */
-.tool-search input, .pd-input, .mem-edit, .voice-pick, .conn-row .conn-ask { border: 0; border-radius: 6px; background: var(--fill); }
-.tool-search input:focus, .pd-input:focus, .mem-edit:focus { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-bg) 50%, transparent); }
-.files-btn, .doc-folder, .pic-btn, .live-foot button { border: 0; border-radius: 6px; background: var(--fill); }
-.files-btn:hover, .doc-folder:hover, .pic-btn:hover, .live-foot button:hover { background: var(--fill-hover); }
-.preview, .doc-card, .chat-file, .folder-row, .wl-plan, .wl-opt { border: 0; border-radius: 12px; box-shadow: 0 0 0 1px var(--shade); }
-.chat-menu, .dialog { border: 0; border-radius: 12px; box-shadow: var(--pop-shadow), 0 0 0 1px var(--shade); }
-
-/* 2.201: the rest of the main buttons in the desktop's accent, and the list's head in line with the groups under it */
-.doc-open, #talk.on { background: var(--accent-bg); color: #fff; } .doc-open { border-radius: 6px; }
-.link-btn:hover, .menu-btn:hover, .queued button:hover, .cm-item:hover { background: var(--fill); }
+/* 2.201: the rest of the main buttons in the desktop's accent */
+.doc-open, #talk.on { background: var(--accent-bg); color: #fff; }
+/* 2.210: the kinds in the Library: the chosen one in the accent's soft colour, as the chips */
+.lib-kind.on { background: color-mix(in srgb, var(--accent-bg) 22%, transparent); }

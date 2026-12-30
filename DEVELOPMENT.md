@@ -27,7 +27,8 @@
   - `core/terminal.js`: the `oakbloom` command (`start.sh` and `start.ps1` write it); it runs the commands itself in the terminal, so `sudo` asks there.
     A `terminal-only` file in Oakbloom's folder (2.175, `install.sh --terminal`) means: no window, no app-grid entry, no workspaces.
   - `core/cad/`: scan to CAD in Python (CadQuery), run by the Core. `core/ui/`: the window (plain JavaScript and CSS;
-    `windows.css` and `gnome.css` give each system its own look). `core/vendor/pdfjs`: Mozilla pdf.js.
+    `windows.css` and `gnome.css` give each system its own look: corners, edges, shadows and buttons have names at the top of
+    `style.css`, and each look gives them its values. New parts use the names; `t227_looks_unit.js` fails otherwise). `core/vendor/pdfjs`: Mozilla pdf.js.
 - `install/`: the one-line installs. `installer/`: the Windows setup program (Inno Setup).
 - `logo/`: `final.py` makes icon.png and oakbloom.ico.
 - `.github/workflows/`: `tests.yml` on every pull request, `release.yml` and `windows-installer.yml` when a new `VERSION` is merged.
