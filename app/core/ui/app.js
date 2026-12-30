@@ -284,6 +284,7 @@ function makeTurn() {
       if (onPc(f) || !/\.(html?|svg|png|jpe?g|gif|webp)$/i.test(f)) continue;
       turn.previews = turn.previews || new Map();
       let card = turn.previews.get(f);
+      pageChanged(f);
       if (card) card.reload(); else { card = previewCard({ file: f }, nameOf(f)); turn.previews.set(f, card); }
       root.insertBefore(card, status);
       turn.text = null; turn.textSrc = '';
@@ -412,7 +413,7 @@ function renderMd(node, src, final) {
 // (the code folds away). Pages run in a sandboxed frame served by the Core (see /preview in core.js).
 async function previewId(spec) {
   const r = await getJson('/api/preview', { method: 'POST', body: JSON.stringify(spec) });
-  return `/preview/${r.id}/${encodeURIComponent(r.name)}`;
+  return { ...r, src: `/preview/${r.id}/${encodeURIComponent(r.name)}` };
 }
 const isPage = name => /\.html?$/i.test(name);
 const officeKind = f => /\.docx$/i.test(f) ? ['word', 'W', 'Word', 'Word document'] : /\.xlsx$/i.test(f) ? ['excel', 'X', 'Excel', 'Excel workbook'] : /\.pptx$/i.test(f) ? ['powerpoint', 'P', 'PowerPoint', 'PowerPoint presentation'] : /\.pdf$/i.test(f) ? ['pdf', 'PDF', 'the PDF reader', 'PDF document'] : null;
@@ -536,7 +537,7 @@ function ownPlayer(a) {
   show(); box.append(play, at, time, a); return box;
 }
 function previewCard(spec, title, opts = {}) {
-  const card = el('div', 'preview');
+  const card = el('div', 'preview'); card._file = spec.file; card._html = spec.html;
   const bar = el('div', 'pv-bar');
   const name = el('span', 'pv-name', title);
   const btns = el('span', 'pv-btns');
@@ -549,16 +550,17 @@ function previewCard(spec, title, opts = {}) {
   let loads = 0;   // 2.180.1: a file changed twice in a row was shown twice in its card
   const load = async () => {
     const mine = ++loads; let failed = '';
-    try { src = await previewId(spec); } catch (e) { failed = e.message; }
+    let got = null;
+    try { await Pages.settled(); got = await previewId(spec); src = got.src; } catch (e) { failed = e.message; }
     if (mine !== loads) return;
-    body.textContent = '';
+    body.textContent = ''; if (vers) vers.hidden = !(got && got.versions > 1);
     if (failed) { body.append(el('div', 'pv-err', `Can't show it: ${failed}`)); return; }
     if (page) {
       const f = el('iframe');
-      f.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
+      f.setAttribute('sandbox', 'allow-scripts allow-forms allow-pointer-lock');
       f.setAttribute('referrerpolicy', 'no-referrer');
       f.title = title; f.loading = 'lazy'; f.src = src;
-      body.append(f);
+      body.append(f); Pages.add(f, got, card);        // 2.210: what it saves is kept (library.js)
     } else {
       const img = el('img'); img.alt = title; img.src = src + `?t=${Date.now()}`;
       img.addEventListener('load', keepScrolled);
@@ -567,13 +569,14 @@ function previewCard(spec, title, opts = {}) {
     }
   };
   if (page) btn('Reload', 'Start the page again', () => load());
+  const vers = spec.file && /\.(html?|svg)$/i.test(spec.file) ? btn('Versions', 'See its earlier versions, and go back to one', () => openPanel(spec, title)) : null; if (vers) vers.hidden = true;
   btn('Bigger', 'Show it in a panel next to the chat', () => openPanel(spec, title));
   if (spec.file) btn(page ? 'Open in browser' : 'Open', `Open ${nameOf(spec.file)}`, async b => {
     const r = await getJson(`/api/workspace/open?file=${encodeURIComponent(spec.file)}`, { method: 'POST' }).catch(err => ({ opened: false, error: err.message }));
     flashButton(b, r.opened ? 'Opened' : 'Could not open');
     if (!r.opened && r.error) flashHint(r.error);
   });
-  if (spec.file) btn('Show in folder', `Show ${nameOf(spec.file)} in ${whereOf(spec.file)}`, b => openWorkspace(b, null, spec.file));
+  if (spec.file) btn('Show in folder', `Show ${nameOf(spec.file)} in ${whereOf(spec.file)}`, b => openWorkspace(b, null, spec.file)).classList.add('pv-more');
   // 2.203: a page or drawing that is only in the answer can be kept as a file too.
   if (!spec.file && opts.save) btn('Save', 'Save it as a file in your Downloads folder', b => {
     const text = spec.html || spec.svg, called = /<title[^>]*>([^<]{1,200})<\/title>/i.exec(text);
@@ -597,14 +600,14 @@ function showBlockPreviews(node) {
     fold.addEventListener('click', () => { const open = code.classList.toggle('unfolded'); fold.textContent = open ? 'Hide code' : 'Show code'; });
     code.classList.add('folded');
     code.querySelector('.code-bar').insertBefore(fold, code.querySelector('.code-bar .copy'));
-    code.before(previewCard(svg ? { svg: text } : { html: text }, svg ? 'Drawing' : 'Page', { save: true }));
+    code.before(previewCard(svg ? { svg: text } : { html: text, chat: state.current ? state.current.id : undefined }, svg ? 'Drawing' : 'Page', { save: true }));
   }
 }
 
 // The side panel: a bigger view of a page or picture, next to the chat.
 // 2.180.1: something else takes the panel's place: a live page there is no longer sent, and a 3D part lets go of the graphics card.
 function leavePanel() { Part3D.closed(); if (liveAbort) { liveAbort.abort(); liveAbort = null; } }
-function openPanel(spec, title) {
+function openPanel(spec, title, look = null) {
   leavePanel();
   const pane = $('panel');
   $('panel-title').textContent = title;
@@ -614,7 +617,8 @@ function openPanel(spec, title) {
   card.querySelector('.pv-bar').remove();
   body.append(card);
   $('panel-reload').onclick = () => card.reload();
-  $('panel-reload').hidden = false; $('panel-back').hidden = true; pane.dataset.mode = 'view';
+  $('panel-reload').hidden = false; $('panel-back').hidden = true; pane.dataset.mode = 'view'; pane.dataset.file = spec.file || '';
+  if (spec.file && /\.(html?|svg)$/i.test(spec.file)) versionBar({ file: spec.file }, title, look);
   pane.hidden = false;
   document.body.classList.add('with-panel');
 }
@@ -880,32 +884,6 @@ function plainText(md) {
     .replace(/^#+\s*/gm, '').replace(/^\s*[-*+]\s+/gm, '').replace(/[*_~>|]/g, '').replace(/https?:\/\/\S+/g, 'a link')
     .replace(/\n{2,}/g, '. ').replace(/\s+/g, ' ').trim();
 }
-// For the natural voice: leave out what does not read well (code, tables, pictures, links) and end list items
-// and headings with a full stop so the voice pauses.
-function speakableText(md) {
-  return md.replace(/```[\s\S]*?```/g, '\n').replace(/^\s*\|.*\|\s*$/gm, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/`([^`]*)`/g, '$1')
-    .replace(/^\s*(#+|[-*+]|\d+\.)\s+(.*?)[.:!?]?\s*$/gm, (m, a, t) => t ? `${t}.` : '')
-    .replace(/[*_~>|#]/g, '').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
-    .replace(/\s*\n+\s*/g, ' ').replace(/\s{2,}/g, ' ').replace(/\.\s*\./g, '.').trim();
-}
-// Pieces of at most ~220 characters, cut after a sentence (or else after a comma or a space).
-// The voice makes speech about 1.5x faster than it is spoken (i9-9900K test PC), so the pieces grow (100, 150, then
-// 220 characters): the voice starts talking sooner, and each next piece is ready before the one playing ends.
-function speechPieces(text, maxRest = 220, first = [100, 150]) {
-  const out = []; let cur = '';
-  for (let sent of text.split(/(?<=[.!?…])\s+/)) {
-    const max = first[out.length] || maxRest;
-    while (sent.length > max) {
-      let cut = sent.lastIndexOf(', ', max); if (cut < 60) cut = sent.lastIndexOf(' ', max); if (cut < 60) cut = max;
-      if (cur) { out.push(cur); cur = ''; }
-      out.push(sent.slice(0, cut + 1).trim()); sent = sent.slice(cut + 1).trim();
-    }
-    if (cur && (cur + ' ' + sent).length > max) { out.push(cur); cur = sent; } else cur = cur ? cur + ' ' + sent : sent;
-  }
-  if (cur) out.push(cur);
-  return out.filter(p => /[\p{L}\p{N}]/u.test(p));
-}
 const looksSwedish = text => (text.match(/[åäöÅÄÖ]/g) || []).length > text.length / 200 || /\b(och|att|det|är|inte)\b/i.test(text.slice(0, 400));
 function pickVoice(text) {
   const voices = speechSynthesis.getVoices();
@@ -985,6 +963,52 @@ async function speakNatural(md, button, voice = '') {
   if (speaking === me) stopSpeaking();
 }
 // 2.120: with a Chatterbox voice. The pieces are made one after the other, and playing starts when it will not run dry.
+// 2.210: reads an answer while it is written. source(): { md, done }; begun(): called when the first words are heard.
+async function speakLive(source, button, asked, begun) {
+  stopSpeaking();
+  const abort = new AbortController(), heard = {};
+  let audio = null, playing = false, said = '', count = 0, whole = '';
+  const me = { button, stop: () => { abort.abort(); if (audio) { audio.pause(); audio.src = ''; } if (heard.end) heard.end(); } };
+  speaking = me; button.classList.add('on'); button.title = 'Stop reading';
+  const make = async () => {
+    while (speaking === me) {
+      const s = source(); whole = s.md;
+      const n = nextAloud(s.md, s.done, said, count, !playing);
+      if (n) {
+        said = n.said; count++;
+        const lang = looksSwedish(said.length < 80 ? `${said} ${asked}` : said) ? 'sv' : 'en';
+        const r = await api('/api/speak', { method: 'POST', body: JSON.stringify({ text: n.piece, lang }), signal: abort.signal });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+        return URL.createObjectURL(await r.blob());
+      }
+      if (s.done) return null;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return null;
+  };
+  try {
+    let next = make();
+    for (;;) {
+      const url = await next;
+      if (!url || speaking !== me) { if (url) URL.revokeObjectURL(url); break; }
+      voiceState.running = playing = true;
+      if (begun) { begun(); begun = null; }
+      next = make(); next.catch(() => {});                              // made while this piece plays
+      audio = new Audio(url);
+      await new Promise((resolve, reject) => { heard.end = audio.onended = resolve; audio.onerror = () => (speaking === me ? reject(new Error('The speech could not be played.')) : resolve()); audio.play().catch(e => (speaking === me ? reject(e) : resolve())); });
+      playing = false; URL.revokeObjectURL(url);
+      if (speaking !== me) return;
+    }
+  } catch (e) {
+    if (speaking !== me || abort.signal.aborted) return;
+    flashHint(`The natural voice failed (${e.message}). Using the ${LINUX ? 'system' : 'Windows'} voice instead.`);
+    await waitFor(() => speaking !== me || source().done, 30 * 60 * 1000);
+    if (speaking !== me) return;
+    const left = speakableText(source().md); stopSpeaking(); if (begun) begun();
+    speakWindows(left.startsWith(said) ? left.slice(said.length) || left : left, button); return;
+  }
+  if (speaking === me) stopSpeaking();
+}
 async function speakSlow(pieces, lang, voice, button, abort) {
   let audio = null, wake = () => {}, playing = false;
   const me = { button, stop: () => { abort.abort(); wake(); if (!playing) clearHint(); if (audio) { audio.pause(); audio.src = ''; } } };
@@ -1808,7 +1832,7 @@ function rename(row, c) {
 
 let opening = 0;   // the newest chat asked for: a slower, older answer from the Core must not replace it
 // 2.127: a chat picked in the list opened behind Setup, as if nothing happened.
-const leaveSetup = () => { if (!$('setup').hidden) closeSetup(); };
+const leaveSetup = () => { if (!$('setup').hidden) closeSetup(); Library.close(); };
 function newChat(project = null) {
   opening++; stopPolling(); detachStream(); dropMedia(); clearHint();
   state.current = null;
@@ -2174,7 +2198,7 @@ function drawAttachments() {
 
 function flashHint(text, ms = 4000) {
   // 2.127: Setup lies over the line under the message box, so what happened there was never seen.
-  if (!$('setup').hidden) { const n = $('setup-note'); n.textContent = n.title = text; clearTimeout(flashHint.s); flashHint.s = setTimeout(() => { n.textContent = n.title = ''; }, Math.max(ms, 5000)); return; }
+  if (!$('setup').hidden || Library.isOpen()) { const n = $(Library.isOpen() ? 'lib-note' : 'setup-note'); n.textContent = n.title = text; clearTimeout(flashHint.s); flashHint.s = setTimeout(() => { n.textContent = n.title = ''; }, Math.max(ms, 5000)); return; }
   const h = $('hint');
   h.textContent = text; h.classList.add('warn');
   clearTimeout(flashHint.t); flashHint.t = setTimeout(clearHint, ms);
@@ -2512,6 +2536,7 @@ function handle(turn, ev, chatId) {
       if (turn.think) turn.think.remove(); if (turn.text) turn.text.remove(); turn.newRound(); break;
     case 'thinking': turn.setStatus(''); turn.addThinking(ev.text); break;
     case 'text': turn.setStatus(''); turn.addText(ev.text); break;
+    case 'mended': if (turn.text) { turn.textSrc = ev.text; turn.flush(); } break;        // a number copied wrong into a table (2.210)
     case 'speed': turn.setSpeed(ev, true); break;
     case 'stats': turn.flush(); turn.setSpeed(ev.stats); break;
     case 'partFiles': turn.partFiles(ev.files); break;
@@ -2726,7 +2751,8 @@ async function startTalk() {
   talk.on = true; $('talk').classList.add('on'); $('talk').title = 'End talk mode (Esc)';
   $('talk-bar').hidden = false;
   if (!voiceState.installed) flashHint('Tip: download the natural voice in "Setup" → Voice for a much better voice.');
-  else if (!voiceState.running) api('/api/voice/warm', { method: 'POST' }).then(() => { voiceState.running = true; }).catch(() => {});   // ready before the first answer
+  if ($('model').value) api('/api/talk/ready', { method: 'POST', body: JSON.stringify({ model: $('model').value, webSearch: $('web').checked }) }).catch(() => {});   // and the model
+  if (voiceState.installed && !voiceState.running) api('/api/voice/warm', { method: 'POST' }).then(() => { voiceState.running = true; }).catch(() => {});   // ready before the first answer
   talkLoop();
 }
 function endTalk() {
@@ -2764,34 +2790,47 @@ async function talkLoop() {
     text = (text || '').trim();
     if (!text) { talkStatus('', 'No words were heard. Listening again…'); await new Promise(r => setTimeout(r, 900)); continue; }
 
-    // Send it like a typed message, and wait for the whole answer.
+    // Send it like a typed message. 2.210: the voice starts with the first sentence, while the rest is still being written.
     talkStatus('working', `Thinking… (“${text.length > 60 ? text.slice(0, 59) + '…' : text}”)`);
     input.value = text; autosize(); updateSend();
     const before = log.querySelectorAll('.msg.ai').length, sentAt = Date.now();
     $('ask').requestSubmit();
     await waitFor(() => !talk.on || (document.body.classList.contains('busy') || log.querySelectorAll('.msg.ai').length > before), 15000);
     // The answer is complete at "answered"; the chat title is made after it, and talk mode need not wait for that.
-    await waitFor(() => !talk.on || !document.body.classList.contains('busy') || (state.answeredAt || 0) > sentAt, 30 * 60 * 1000);
+    const done = () => !document.body.classList.contains('busy') || (state.answeredAt || 0) > sentAt;
+    const mine = () => { const turns = log.querySelectorAll('.msg.ai'); return turns.length > before ? turns[turns.length - 1] : null; };
+    if (!voiceState.installed) await refreshVoiceState();
+    const live = voiceState.installed;
+    if (!live) await waitFor(() => !talk.on || done(), 30 * 60 * 1000);
     if (!talk.on) return;
-    const turns = log.querySelectorAll('.msg.ai'), last = turns[turns.length - 1];
-    const failed = last && last.querySelector('.error');
-    if (failed) { const msg = failed.textContent; endTalk(); micHint(`Talk mode stopped: ${msg}`, 'warn'); return; }
-    const md = last ? turnText(last) : '';
-    if (!md) continue;
 
     // Read it aloud, then listen again. Interrupt (or Space) stops the reading.
-    talkStatus('speaking', 'Speaking… (just talk to interrupt)');
-    const btn = last.querySelector('.act[title="Read aloud"]') || document.createElement('button');
-    stopSpeaking();
     let skipped = false, reading = true;
     talk.skip = () => { skipped = true; talk.skip = null; stopSpeaking(); };
     // Listen while the answer is read: talking over it stops the reading (a stricter level while it plays,
     // so the voice itself is not taken for you). What you say then becomes the next message.
-    pending = listenOnce({ during: () => reading, onStart: () => { if (reading && talk.skip) talk.skip(); } });
-    pending.catch(() => {});
-    await speak(md, btn, { talk: true });                                         // the natural voice returns when it has finished
-    if (!skipped) await waitFor(() => !speaking || !talk.on || skipped, 30 * 60 * 1000);   // Windows' voice does not
+    const begun = () => {
+      if (!talk.on) return;
+      talkStatus('speaking', 'Speaking… (just talk to interrupt)');
+      pending = listenOnce({ during: () => reading, onStart: () => { if (reading && talk.skip) talk.skip(); } });
+      pending.catch(() => {});
+    };
+    const failure = () => { const e = mine() && mine().querySelector('.error'); if (!e || skipped) return false; const msg = e.textContent; endTalk(); micHint(`Talk mode stopped: ${msg}`, 'warn'); return true; };
+    if (live) {
+      await speakLive(() => ({ md: mine() ? turnText(mine()) : '', done: done() }), document.createElement('button'), text, begun);
+      // Interrupted while it was still writing: a plain answer ends here, one that does a job goes on to its end.
+      if (skipped && talk.on && !done()) { if (!mine() || !mine().querySelector('.step')) $('stop').click(); else talkStatus('working', 'Finishing the job…'); }
+      if (talk.on) await waitFor(() => !talk.on || done(), 30 * 60 * 1000);
+    } else {
+      if (failure()) return;
+      const md = mine() ? turnText(mine()) : '';
+      if (!md) { talk.skip = null; continue; }
+      stopSpeaking(); begun();
+      await speak(md, mine().querySelector('.act[title="Read aloud"]') || document.createElement('button'), { talk: true });
+    }
+    if (!skipped) await waitFor(() => !speaking || !talk.on || skipped, 30 * 60 * 1000);   // Windows' voice does not wait for its end
     reading = false; talk.skip = null;
+    if (!talk.on || failure()) return;
     if (talk.on) talkStatus('listening', skipped ? 'Listening… go on' : 'Listening… just talk');
   }
 }

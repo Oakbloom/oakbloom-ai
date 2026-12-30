@@ -63,7 +63,7 @@ header .title { flex: 0 1 auto; text-align: center; }
 .in-gnome-window #main > header .title { visibility: hidden; }
 /* …and the chat's own header row folds away when it has nothing else to show (no project, no files, no live page). */
 .in-gnome-window #main > header:not(:has(.files-btn:not([hidden]), .proj-label:not([hidden]))) { min-height: 0; height: 0; padding: 0; overflow: hidden; box-shadow: none; }
-.in-gnome-window :is(#menu, #setup-menu) { display: none; }      /* the window's header bar has it (2.111) */
+.in-gnome-window :is(#menu, #setup-menu, #lib-menu) { display: none; }      /* the window's header bar has it (2.111) */
 
 /* Buttons: flat filled, 6px radius; the main action in the accent colour */
 .btn-quiet, .open-ws { border: 0; border-radius: 6px; background: var(--fill); padding: 7px 14px; }

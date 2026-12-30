@@ -30,6 +30,7 @@ $('setup-tabs').addEventListener('keydown', e => {   // up and down, Home and En
 document.querySelector('.setup-body').addEventListener('scroll', e => e.target.classList.toggle('scrolled', e.target.scrollTop > 4), { passive: true });
 // The side list shows the chats, or Setup's sections.
 function setupShown(on) {
+  if (on) Library.close();
   $('setup').hidden = !on; $('side-setup').hidden = !on; $('side-chats').hidden = on;
   document.body.classList.toggle('in-setup', on);
   if (on) document.querySelector('#setup-tabs [aria-selected="true"]').focus({ preventScroll: true, focusVisible: false });   // the row is marked already; the ring comes with the arrow keys

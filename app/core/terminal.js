@@ -319,6 +319,7 @@ async function answer(content, first) {
   let whole = '';
   const quiet = async ev => {
     if (ev.type === 'text') whole += ev.text;
+    else if (ev.type === 'mended') whole = ev.text;
     else if (ev.type === 'discard' || (ev.type === 'step' && ev.status === 'running')) whole = '';      // what is said before a step is not the answer
     else if (ev.type === 'approve') await json('POST', `/api/chats/${chat}/approve`, { call: ev.id, choice: 'deny' });
     else if (ev.type === 'exec') await json('POST', `/api/chats/${chat}/exec`, await runHere(ev));
@@ -332,6 +333,7 @@ async function answer(content, first) {
     else if (ev.type === 'status') { endText(); status(ev.text); }
     else if (ev.type === 'round') { endText(); status('Thinking…'); }
     else if (ev.type === 'discard') { endText(); line(dim('(starting this part again)')); }
+    else if (ev.type === 'mended') { endText(); line(dim(`(copied wrong above: ${ev.numbers.map(n => `${n.was} should be ${n.now}`).join(', ')})`)); }
     else if (ev.type === 'approve') { endText(); const choice = await approve(ev); await json('POST', `/api/chats/${chat}/approve`, { call: ev.id, choice }).catch(() => {}); }
     else if (ev.type === 'exec') { hits = 0; if (ev.looks) status('Running…'); const r = await runHere(ev); await json('POST', `/api/chats/${chat}/exec`, r).catch(() => {}); }
     else if (ev.type === 'step') {

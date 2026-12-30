@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.209.0';
+const VERSION = '2.210.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -903,11 +903,23 @@ function lostCard(msg, model) {
 // Validates, then calls prepare(emit) to change the stored chat, then runs the model and streams events.
 // 2.195: the whole answer works in the chat's own folder: its project's, else Workspace (lib/projectdirs.js).
 const answer = (res, chatId, ...rest) => { const f = folderOf(chatId); return inFolder(f, () => answerIn(f, res, chatId, ...rest)); };
-async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorkspace, research = false, talk = false) {
+// 2.210: talk mode was opened and the model sleeps: it is loaded and reads its instructions while the user thinks of what
+// to say (78 s to the first word on a laptop, 12 to 18 after that). An answer in no chat: nothing is saved, and the model writes one word.
+const WARM = 'warm';
+async function warmUp(model, web) {
+  if (!model || engineTurn.busy || running.has(WARM)) return false;
+  const m = ((await llamaModels()).models || []).find(x => x.id === model);
+  if (!m || m.missing || m.state === 'loaded' || engineTurn.busy || running.has(WARM)) return false;
+  const t0 = Date.now(), nowhere = { on() {}, writableEnded: true };
+  await answerIn(null, nowhere, WARM, model, web, () => {}, undefined, false, true, true);
+  console.log(`[talk] ${model}: ready before the first question, in ${Math.round((Date.now() - t0) / 1000)} s`);
+  return true;
+}
+async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorkspace, research = false, talk = false, warm = false) {
   const abort = new AbortController();
   running.set(chatId, abort);
   platform.fullSpeed(); const working = setInterval(platform.fullSpeed, 20000);   // 2.203: until the answer is there
-  openStream(res);
+  if (!warm) openStream(res);
   // The answer keeps running when the window looks at another chat or reloads; only Stop ends it.
   // Its events are kept, so a window that comes back can replay them and follow the rest (/live).
   const run = { events: [], listeners: new Set([res]), userId: null };
@@ -942,7 +954,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     // One answer at a time: on one graphics card two answers side by side are each much slower (Qwen4:
     // about 8 + 8 tok/s instead of 23). The others wait their turn; Stop also works while waiting.
     if (engineTurn.busy) {
-      emit({ type: 'status', text: 'Waiting for the answer in another chat to finish…' });
+      emit({ type: 'status', text: running.has(WARM) ? 'Getting the model ready…' : 'Waiting for the answer in another chat to finish…' });
       await engineTurn.wait(abort.signal);
     } else engineTurn.busy = true;
     turnHeld = true;
@@ -987,6 +999,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     if (wantWs) ws = await wsNow();
     // 2.22: Word and Excel files can be made in every chat: without a workspace to run code in they go into the
     // workspace folder too (the model gets create_document only, not running code).
+    const wsKind = ws === workspace ? 'full' : 'light';
     let files = null;
     if (here) ws = here;
     else if (!ws) files = await wsNow();
@@ -1073,9 +1086,9 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const asked = conns && conns.askedFor ? conns.askedFor() : [];
     const ownOut = asked.length > 0 && !asked.some(n => /cadquery/i.test(n));
     const suggest = here ? null : suggestTools(aboutPrograms);
-    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, notYet: notYet.filter(Boolean).join('\n'), savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => untilStop(programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()), abort.signal),
+    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(withVersions(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), ws && !here ? wsKind : null, chatId), { askUser, notYet: notYet.filter(Boolean).join('\n'), savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => untilStop(programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()), abort.signal),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
-      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.orConnect(await suggest.cadCard(await untilStop(programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() }), abort.signal))), atWork: () => untilStop(programs.note(aboutPrograms()), abort.signal), copying: a => untilStop(programs.copying(a, aboutPrograms()), abort.signal) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
+      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.orConnect(await suggest.cadCard(await untilStop(programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() }), abort.signal))), atWork: () => untilStop(programs.note(aboutPrograms()), abort.signal), copying: a => untilStop(programs.copying(a, aboutPrograms()), abort.signal) }) }), chatId, model, research: !!research, talk, warm, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
     catch (e) {
       // A model that crashes the engine while loading: fix the known cases in its settings and try once more.
@@ -1106,7 +1119,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     ctx.learnProps(llama, model).catch(() => {});
     thinking.learn(llama, model).then(n => { if (n) emit({ type: 'thinking-info', model, info: thinking.info(model) }); }).catch(() => {});
     // 2.127: not after Stop: the window stayed busy, with no Continue button, until the title was written. The next answer names it.
-    if (!abort.signal.aborted) await nameChat(chatId, model, emit, abort.signal);
+    if (!abort.signal.aborted && !warm) await nameChat(chatId, model, emit, abort.signal);
   } catch (e) {
     if (abort.signal.aborted) { noteStop(); console.log(`[chat] ${chatId.slice(0, 8)}: stopped by the user (${model})`); emit({ type: 'stopped' }); }
     else {
@@ -1295,6 +1308,9 @@ async function handleAnswer(req, res, chatId, mode, msgId) {
     const data = {};
     if (saved.length) data.images = saved;
     if (files.length) data.files = files;
+    if (body.talk === true) data.talk = true;                 // lib/agent.js: how to answer something said out loud
+    // 2.210: pages the user put back to an earlier version since (the model would go on from the newest).
+    const back = [...new Set([...((old && old.data && old.data.pagesBack) || []), ...store.pages.backs(chatId)])]; if (back.length) data.pagesBack = back;
     const userId = store.addMessage(chatId, 'user', content, Object.keys(data).length ? data : null);
     emit({ type: 'user', id: userId });
     if (first && !old) {
@@ -2060,6 +2076,12 @@ async function api(req, res, url) {
     try { await setup.deleteModel(LLAMA, engine.VOICE_MODEL); } catch (e) { return sendJson(res, 500, { error: e.message }); }
     return sendJson(res, 200, { ok: true });
   }
+  if (M === 'POST' && p === '/api/talk/ready') {
+    let b = {}; try { b = await readJson(req); } catch { /* none */ }
+    listen.start().catch(() => {});                                       // the listener too: 3 s of the first question
+    warmUp(String(b.model || ''), b.webSearch).catch(e => console.log(`[talk] not ready early: ${e.message}`));
+    return sendJson(res, 200, { ok: true });
+  }
   if (M === 'POST' && p === '/api/voice/warm') {
     // Start the voice engine ahead of time (Setup → Voice, talk mode), so the first speech comes sooner.
     if (!(await llamaModels()).voiceInstalled) return sendJson(res, 200, { ok: false });
@@ -2187,6 +2209,7 @@ async function api(req, res, url) {
       return sendJson(res, 200, { text: r.text, name: r.name, path: r.path });
     } catch (e) { return sendJson(res, 400, { error: e.message }); }
   }
+  if (p === '/api/library' || p.startsWith('/api/pages/')) return pagesRoute(req, res, p, M, url);
   if (M === 'POST' && p === '/api/preview') {
     // body: { file } (a page or picture in the workspace) or { html | svg } (a block from an answer)
     let body = {}; try { body = await readJson(req, 4_000_000); } catch { return sendJson(res, 400, { error: 'bad request' }); }
@@ -2195,7 +2218,8 @@ async function api(req, res, url) {
       const text = isSvg ? body.svg : body.html;
       if (text.length > 2_000_000) return sendJson(res, 400, { error: 'too large' });
       const name = isSvg ? 'drawing.svg' : 'page.html';
-      return sendJson(res, 200, { id: newPreview({ html: text, name }), name });
+      const page = isSvg || !store.getChat(String(body.chat || '')) ? null : pagesLib.answerPage(String(body.chat), text);
+      return sendJson(res, 200, { id: newPreview({ html: text, name, page }), name, page });
     }
     const file = String(body.file || '').replace(/\\/g, '/').replace(/^\.?\//, '');
     if (!/\.(html?|svg|png|jpe?g|gif|webp|bmp)$/i.test(file)) return sendJson(res, 400, { error: 'Only pages and pictures can be shown.' });
@@ -2204,7 +2228,10 @@ async function api(req, res, url) {
       const full = kind === 'full' ? workspace.windowsPathOf(file) : lightws.wsPath(file);
       if (!fs.existsSync(full)) return sendJson(res, 404, { error: 'That file is not in the workspace any more.' });
     } catch (e) { return sendJson(res, 400, { error: e.message }); }
-    return sendJson(res, 200, { id: newPreview({ kind, file }), name: path.posix.basename(file) });
+    // version: an earlier one, only looked at: what it saves is not kept.
+    const page = pagesLib.PAGE.test(file) ? pageOf(kind, file) : null, version = page && body.version ? store.pages.files(page, Number(body.version)) : null;
+    if (body.version && !version) return sendJson(res, 404, { error: 'That version is not there any more.' });
+    return sendJson(res, 200, { id: newPreview({ kind, file, page, version }), name: path.posix.basename(file), page: version ? null : page, versions: page ? store.pages.versions(page).length : 0 });
   }
   if (M === 'POST' && p === '/api/workspace/setup-light') {
     return job(res, async send => {
@@ -2506,14 +2533,103 @@ const PREVIEW_MIME = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; 
   '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json', '.csv': 'text/csv; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
   '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
-const PREVIEW_CSP = "sandbox allow-scripts allow-pointer-lock; default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; " +
+// 2.210: allow-forms: without it a form's own submit event never comes, and a list with "Add" in a form did nothing. form-action keeps it from sending anything.
+const PREVIEW_CSP = "sandbox allow-scripts allow-forms allow-pointer-lock; default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; " +
   "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; " +
   "connect-src 'self'; worker-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
-const STORAGE_SHIM = '<script>(function(){function mem(){var d=Object.create(null);return{getItem:function(k){k=String(k);return k in d?d[k]:null},' +
-  'setItem:function(k,v){d[String(k)]=String(v)},removeItem:function(k){delete d[String(k)]},clear:function(){d=Object.create(null)},' +
-  'key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}' +
-  '["localStorage","sessionStorage"].forEach(function(n){try{window[n].length}catch(e){try{Object.defineProperty(window,n,{value:mem(),configurable:true})}catch(_){}}});' +
-  'try{document.cookie}catch(e){try{Object.defineProperty(document,"cookie",{get:function(){return""},set:function(){},configurable:true})}catch(_){}}})();</script>';
+// 2.210: which page this is, for what it saves and its versions (lib/pages.js). On Linux both workspaces are the same folder.
+const pagesLib = require('./lib/pages');
+const pageOf = (kind, file) => `${kind === 'full' && !platform.LINUX ? 'wsl' : 'ws'}:${file}`;
+const wsFile = (kind, file) => (kind === 'full' ? workspace.windowsPathOf(file) : lightws.wsPath(file));
+const pageName = f => String(f || '').replace(/\\/g, '/').replace(/^\.?\//, '');
+// A page as it is now, with what it loads from its own folder (never by a link out of it).
+function readAt(full) {
+  const dir = path.dirname(full); let root; try { root = fs.realpathSync(dir) + path.sep; } catch { return null; }
+  return pagesLib.read(path.basename(full), n => { try { const f = fs.realpathSync(path.join(dir, n)); return f.startsWith(root) && fs.statSync(f).size <= 4e6 ? fs.readFileSync(f) : null; } catch { return null; } });
+}
+const readPage = (kind, file) => inFolder(null, () => { try { return readAt(wsFile(kind, file)); } catch { return null; } });
+// Around the steps of an answer: how a page was before a step that writes it, and how it is after.
+function withVersions(tools, kind, chatId) {
+  if (!kind) return tools;
+  const run = crypto.randomUUID(), execute = tools.execute, quietly = fn => { try { return fn(); } catch (e) { console.log(`[pages] ${e.message}`); return null; } };
+  tools.execute = async function (name, args, ...rest) {
+    const writes = /^(write_file|edit_file|create_document)$/.test(name) && args && pagesLib.PAGE.test(String(args.path || '').trim());
+    let was = null;
+    if (writes) try { was = readAt(wsFile(kind, args.path)); } catch { /* a new page */ }
+    const r = await execute.call(this, name, args, ...rest);
+    if (r && r.ok && !r.notWritten && /^(write_file|edit_file|create_document|run_\w+)$/.test(name)) quietly(() => {
+      const said = String((store.messages(chatId).filter(m => m.role === 'user' && !(m.data && m.data.hidden)).pop() || {}).content || '').replace(/\s+/g, ' ').trim(), from = { chat: chatId, run, said };
+      const made = [...new Set([r.file, ...(r.files || [])])].filter(f => typeof f === 'string' && f && !path.isAbsolute(f) && !/^[a-z]:/i.test(f)).map(pageName), todo = new Set();
+      for (const f of made) if (pagesLib.PAGE.test(f)) todo.add(pageOf(kind, f)); else for (const p of store.pages.loading(f)) todo.add(p);
+      for (const page of todo) {
+        const file = pagesLib.nameOf(page), now = readPage(kind, file); if (!now) continue;
+        if (writes && r.file && pageName(r.file) === file) {
+          // A new page under a name that an earlier one had, in another chat: nothing of that one's.
+          if (!was && !store.pages.versions(page).some(v => v.chat === chatId)) store.pages.forget(page);
+          if (was) store.pages.keep(page, was, { chat: chatId }, true);
+        }
+        store.pages.keep(page, now, from);
+      }
+    });
+    return r;
+  };
+  return tools;
+}
+const pageThere = new Map();   // full path -> { mtime, title }
+// Everything made in the chats (lib/library.js).
+async function libraryNow() {
+  const kind = (await workspaceStatus()).kind, far = kind === 'full' && !platform.LINUX, saved = store.pages.withData();
+  const there = file => {
+    const pc = path.isAbsolute(file) || /^[a-z]:/i.test(file);
+    if (pc) { const f = VIEWABLE.test(file) && computer.mine(file); return f && fs.existsSync(f) ? {} : null; }
+    if (far) return {};                                                    // asking for each file would start Linux
+    let full; try { full = wsFile(kind, file); } catch { return null; }
+    let st; try { st = fs.statSync(full); } catch { return null; }
+    if (!st.isFile()) return null;
+    if (!/\.html?$/i.test(file)) return {};
+    const had = pageThere.get(full); if (had && had.mtime === st.mtimeMs) return had;
+    let title = ''; try { const h = fs.openSync(full, 'r'), b = Buffer.alloc(8192), n = fs.readSync(h, b, 0, 8192, 0); fs.closeSync(h); title = (/<title[^>]*>([^<]{1,200})<\/title>/i.exec(b.toString('utf8', 0, n)) || ['', ''])[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&(?:quot|#39|nbsp);/g, m => ({ '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' }[m])).replace(/\s+/g, ' ').trim(); } catch { /* without */ }
+    const now = { mtime: st.mtimeMs, title }; pageThere.set(full, now); return now;
+  };
+  return require('./lib/library').make(store.makers(), { there, part: n => fs.existsSync(path.join(PARTS_DIR, n)), image: id => !!images.source(id) })
+    .map(({ page, ...i }) => ({ ...i, saves: i.kind === 'page' && saved.has(page || pageOf(kind, i.file)) || undefined }));
+}
+async function pagesRoute(req, res, p, M, url) {
+  if (M === 'GET' && p === '/api/library') return sendJson(res, 200, { items: await libraryNow() });
+  if (M !== 'POST' && p !== '/api/pages/versions') return sendJson(res, 404, { error: 'not found' });
+  let b = {}; if (M === 'POST') try { b = await readJson(req, 24_000_000); } catch { return sendJson(res, 400, { error: 'bad request' }); }
+  // What a page saves: named by the preview it runs in, which only the window knows.
+  if (p === '/api/pages/save') {
+    const id = String(b.id || ''), e = previews.get(id);
+    if (!e || !e.page || e.version) return sendJson(res, 404, { error: 'That page is not shown any more.' });
+    previews.delete(id); previews.set(id, e);                              // in use: not the next one to go
+    let ok = false; try { ok = store.pages.save(e.page, b.ops); } catch { return sendJson(res, 413, { error: 'The page has no room left to save in.' }); }
+    return ok ? sendJson(res, 200, { ok: true }) : sendJson(res, 400, { error: 'bad request' });
+  }
+  if (p === '/api/pages/erase' && typeof b.html === 'string') { store.pages.erase(pagesLib.answerPage(String(b.chat || ''), b.html)); return sendJson(res, 200, { ok: true }); }
+  const file = pageName(M === 'GET' ? url.searchParams.get('file') : b.file), kind = (await workspaceStatus()).kind, page = pageOf(kind, file);
+  if (!pagesLib.PAGE.test(file)) return sendJson(res, 400, { error: 'bad request' });
+  if (p === '/api/pages/erase') { store.pages.erase(page); return sendJson(res, 200, { ok: true }); }
+  const now = store.pages.versions(page).length ? readPage(kind, file) : null;
+  if (p === '/api/pages/versions') {
+    if (now) store.pages.keep(page, now, {}, true);                        // changed by hand since: that is a version too
+    const list = now ? store.pages.versions(page) : [], hash = now && store.pages.hashOf(now.files);
+    let at = -1; list.forEach((v, i) => { if (v.hash === hash) at = i; });
+    return sendJson(res, 200, { versions: list.map((v, i) => ({ id: v.id, said: v.said, at: v.at, now: i === at })) });
+  }
+  if (p === '/api/pages/back') {
+    const id = Number(b.version), old = store.pages.files(page, id);
+    if (!old || !now) return sendJson(res, 404, { error: 'That version is not there any more.' });
+    if ([...running.keys()].some(c => store.pages.versions(page).some(v => v.chat === c))) return sendJson(res, 409, { error: 'Wait until the answer is done.' });
+    store.pages.keep(page, now, {}, true);
+    const dir = path.posix.dirname(file);
+    try { inFolder(null, () => { for (const [n, bytes] of Object.entries(old)) { const f = wsFile(kind, dir === '.' ? n : `${dir}/${n}`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, bytes); } }); }
+    catch (e) { return sendJson(res, 500, { error: `The page could not be written: ${e.message}` }); }
+    store.pages.wentBack(page, id);
+    return sendJson(res, 200, { ok: true });
+  }
+  return sendJson(res, 404, { error: 'not found' });
+}
 function newPreview(entry) {
   const id = crypto.randomBytes(16).toString('hex');
   previews.set(id, entry);
@@ -2530,7 +2646,8 @@ async function servePreview(req, res, url) {
     if (entry.html != null) {
       if (name !== entry.name) throw new Error('not found');
       body = Buffer.from(entry.html, 'utf8');
-    } else {
+    } else if (entry.version && Object.hasOwn(entry.version, path.posix.normalize(name))) body = entry.version[path.posix.normalize(name)];
+    else {
       // A page may load files next to it (a picture, a sound): only inside the same workspace.
       const its = splitName(entry.file);                      // 2.195: inside the same project's folder
       let rel = path.posix.normalize(path.posix.join(path.posix.dirname(its ? its.rel : entry.file), name));
@@ -2541,9 +2658,13 @@ async function servePreview(req, res, url) {
       body = fs.readFileSync(full);
     }
   } catch { res.writeHead(404); return res.end('not found'); }
-  // A sandboxed page has no storage: localStorage throws, and a game that saves its best score stops at
-  // that line (Play does nothing). Give pages an in-memory stand-in before their own scripts run.
-  if (/\.html?$/i.test(name)) body = Buffer.concat([Buffer.from(STORAGE_SHIM), body]);
+  // A sandboxed page has no storage: localStorage throws, and a game that saves its best score stops at that line. It gets one that
+  // starts with what it saved before (lib/pages.js).
+  if (/\.html?$/i.test(name)) {
+    if (entry.shown) await new Promise(r => setTimeout(r, 150));          // the page loaded itself again: what it saved just before is on its way
+    entry.shown = true;
+    body = pagesLib.serve(body, entry.page ? store.pages.data(entry.page) : [], !entry.version);
+  }
   res.writeHead(200, { 'Content-Type': PREVIEW_MIME[path.extname(name).toLowerCase()] || 'application/octet-stream',
     'Cache-Control': 'no-store', 'Content-Security-Policy': PREVIEW_CSP, 'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer', 'Access-Control-Allow-Origin': '*' });
@@ -2644,6 +2765,7 @@ server.listen(PORT, '127.0.0.1', () => {
   setTimeout(() => {   // documents, pictures, videos and sounds left by chats deleted earlier (until 2.121 a deleted project left its chats' pictures)
     sweepDocs();
     try { const r = images.sweep(store.imageRefs()); made.tidy(store.imageRefs()); if (r.removed) console.log(`[images] removed ${r.removed} unused file(s), ${Math.round(r.bytes / 1048576)} MB`); } catch (e) { console.log(`[images] sweep failed: ${e.message}`); }
+    try { store.pages.tidy(page => page.startsWith('ws:') && fs.existsSync(HOME.workspace) && (() => { try { return !fs.existsSync(lightws.wsPath(pagesLib.nameOf(page))); } catch { return fs.existsSync(HOME.home); } })()); } catch (e) { console.log(`[pages] ${e.message}`); }
   }, SWEEP_MS);
   // 2.40: tool files Windows would not let go of earlier (old versions, removed tools); helpers such as uv stay.
   setTimeout(() => { try { const keep = new Set([...Object.keys(addedTools()), ...toolbox.list({}).filter(t => t.helper).map(t => t.id)]); toolbox.cleanup(keep); } catch (e) { console.log(`[tools] clean-up: ${e.message}`); } }, 20 * 1000);

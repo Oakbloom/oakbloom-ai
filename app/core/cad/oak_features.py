@@ -673,8 +673,17 @@ def _sides(g, sizes):
             continue
         if q.get('cyl'):                                     # 2.204: a round hole that is wider at an end
             y = q['cyl']
+            nm_ = {'hole': 'SmallHole', 'depth': 'HoleDepth'}.get(q.get('made'), 'WideEnd')
+            if y.get('plug'):                                # (2.210: a hole drawn to another depth: closed, then drilled again)
+                a3 = np.array(y['a'], float)
+                u3 = np.cross(a3, [1.0, 0.0, 0.0] if abs(a3[0]) < 0.9 else [0.0, 1.0, 0.0])
+                u3 /= np.linalg.norm(u3)
+                out.append({'command': 'sketch.create', 'params': {'plane': {'origin': r6(np.array(y['p'], float) + float(y['plug'][1]) * a3), 'x_dir': r6(u3), 'y_dir': r6(np.cross(a3, u3))}, 'name': f'{nm_}{k}FillSketch', 'offset': 0}})
+                out.append({'command': 'sketch.circle.center', 'params': {'center': [0, 0], 'diameter': round(2 * float(y['plug'][0]), 3)}})
+                out.append({'command': 'sketch.finish', 'params': {}})
+                out.append({'command': 'solid.extrude', 'params': {'distance': round(float(y['plug'][2]), 4), 'operation': 'join', 'targets': [whole], 'name': f'{nm_}{k}Fill'}})
             out.append({'command': 'solid.hole', 'params': {'position': r6(y['p']), 'direction': r6(y['a']), 'diameter': round(2 * float(y['r']), 3), 'from_position': True,
-                                                            'depth': round(float(y['len']), 3), 'targets': [whole], 'name': f'WideEnd{k}'}})
+                                                            'depth': round(float(y['len']), 3), 'targets': [whole], 'name': f'{nm_}{k}'}})
             continue
         if q.get('lo') is not None:                          # 2.204: the room under a lip: a plain box
             if q.get('fillets') and 'the roundings in a room under a lip' not in left:
@@ -1417,7 +1426,17 @@ def _levels(g, sizes, pfx='', plain=False):
             nrm = math.sqrt(sum(v * v for v in d))
             d = [round(v / nrm, 6) for v in d]
             d = [int(v) if abs(v) in (0.0, 1.0) else v for v in d]
-            add('solid.hole', position=P(y['p'][:2]) + [round(y['p'][2] - g['BASE'], 4)], direction=d, diameter=round(2 * float(y['r']), 3), from_position=True, depth=round(float(y['len']), 3), name=f'SideSlotEnd{k}')
+            nm_ = {'hole': 'SmallHole', 'depth': 'HoleDepth'}.get(c.get('made'), 'SideSlotEnd')
+            if y.get('plug'):                                # (2.210: a hole drawn to another depth: closed, then drilled again)
+                a3 = np.array(d, float)
+                u3 = np.cross(a3, [1.0, 0.0, 0.0] if abs(a3[0]) < 0.9 else [0.0, 1.0, 0.0])
+                u3 /= np.linalg.norm(u3)
+                o3 = np.array(P(y['p'][:2]) + [y['p'][2] - g['BASE']], float) + float(y['plug'][1]) * a3
+                add('sketch.create', plane={'origin': [round(float(v), 6) for v in o3], 'x_dir': [round(float(v), 9) for v in u3], 'y_dir': [round(float(v), 9) for v in np.cross(a3, u3)]}, name=f'{nm_}{k}FillSketch', offset=0)
+                add('sketch.circle.center', center=[0, 0], diameter=round(2 * float(y['plug'][0]), 3))
+                add('sketch.finish')
+                add('solid.extrude', distance=round(float(y['plug'][2]), 4), operation='join', name=f'{nm_}{k}Fill')
+            add('solid.hole', position=P(y['p'][:2]) + [round(y['p'][2] - g['BASE'], 4)], direction=d, diameter=round(2 * float(y['r']), 3), from_position=True, depth=round(float(y['len']), 3), name=f'{nm_}{k}')
             continue
         if c.get('poly'):                                    # 2.150: an opening of equal flat walls (a nut's hexagon): its outline, cut through its length
             y = c['poly']
@@ -2162,7 +2181,7 @@ def write(design, path, step=None, log=lambda s: None):
                 cmds, info['check'] = keep_, again
                 info['left_out'] = left = left + ['sloping, curved and free-form faces']
                 info['features'] = sum(1 for c in cmds if c['command'].startswith('solid.'))
-        late_ = re.compile(r'(WideEnd|LipRoom|BallBoss|RoundFoot)\d+(Ring|Air|Hole\d+)?(Sketch)?$')
+        late_ = re.compile(r'(WideEnd|SmallHole|HoleDepth|LipRoom|BallBoss|RoundFoot)\d+(Ring|Air|Fill|Hole\d+)?(FillSketch|Sketch)?$')
         if not info['check'].get('same') and any(late_.match(str(c['params'].get('name', ''))) for c in cmds):
             # (2.204: what was read on the finished part, a wider hole end, the room under a lip, a boss cut to a ball, does
             # not come out in this list's own build (a cut in a body of all but coinciding sides): the list without it, said so)

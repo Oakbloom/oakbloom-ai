@@ -76,6 +76,11 @@ function modelIdentity(id) {
 // an English message with "41 300 SEK" and a long English text got a Swedish answer now and then.
 // 2.47: the tag for one message, from the time the chat stored it (UTC "YYYY-MM-DD HH:MM:SS").
 // 2.209: a short message that is plainly English says so by name (seen: "Remind me tomorrow at 9" with a Swedish time zone, answered in Swedish).
+// 2.210: how to answer in talk mode stands on the message that was spoken, no longer in the system prompt: there it made the engine read
+// all instructions anew at the first spoken question (14 s of 19 s on a laptop). In full on a chat's first one, then in short.
+const SPOKEN = '\n\n[I said this out loud, and a voice reads your answer to me while you write it. Answer like in a spoken conversation: 1 to 4 short sentences, natural and friendly. ' +
+  'No headings, lists, tables, bold text, code, links or emoji: they cannot be spoken. Ask a short question back when it helps. Say so when you do not know something about Oakbloom.]';
+const SPOKEN_AGAIN = '\n\n[said out loud: answer in 1 to 4 spoken sentences, no lists]';
 function sentTag(at, said = '') {
   const d = at instanceof Date ? at : new Date(String(at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(at)) ? '' : 'Z'));
   if (isNaN(d)) return '';
@@ -97,6 +102,8 @@ const ABOUT_COMPUTER = LINUX || process.platform === 'win32' ? 'To install progr
 const ABOUT_SETUP = 'Setup → General: theme, keep running when the window is closed, keyboard shortcuts (Ctrl+/). Setup → Model: also the engine, this computer\'s parts, and where the models are saved. ' +
   'Setup → Files & folders → Change folder moves the folder where files are saved, with its files. Setup → Tools & programs: connectors (MCP: other programs and services you can then use) are added, switched on and off and removed there, and tools like CadQuery; the user can also ask for one in a chat. It also lets other programs use Oakbloom\'s model. ' +
   'Setup → About & updates: the version, and updates from GitHub or from a file. ';
+// 2.210: read only when the user asks how the app works.
+const ABOUT_LIBRARY = 'Library in the left side list shows everything made in the chats. A page keeps what it saves with localStorage, also when Oakbloom is closed (opened in another browser it has its own); its earlier versions are under Versions on its card. ';
 const ABOUT_MODELS = 'Qwen 4 (the standard one), Gemma 4 (faster, simpler; the standard one on graphics cards under 8 GB) and Muse Glimmer 1.5 (strong at code and jobs with many steps, needs a graphics card with 24 GB), each also in an uncensored version. ';
 const ABOUT =
     'About Oakbloom AI: ' +
@@ -108,7 +115,7 @@ const ABOUT =
       'The waveform button next to the microphone starts talk mode: the user talks, Oakbloom writes it down, you answer, and your answer is read aloud. You cannot change how you sound yourself; point the user to Setup → Voice. ' +
       'Word, Excel, PowerPoint and PDF files you make with create_document appear in the chat with an Open button and are saved in the workspace folder (' + (LINUX ? 'Documents/Oakbloom/Workspace' : 'Documents\\Oakbloom\\Workspace') + '; in a project\'s chats the project\'s own folder, Projects in the Oakbloom folder). ' +
       'Jobs that need a terminal (git, npm, pip) need the Full workspace: Setup → Files & folders → Full workspace, a sealed Linux ' + (LINUX ? 'container' : 'computer inside Windows') + '. ' +
-      ABOUT_SETUP + ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH +
+      ABOUT_SETUP + ABOUT_LIBRARY + ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH +
       'You can also search the user\'s earlier chats when they refer to one (this can be switched off in Setup → Memory). ' +
       'The user can let you read their own folders (Setup → Files & folders → Your folders); you can never change files there. ' +
       'Memory (facts you remember about the user) can be seen and edited in "Setup" → Memory; there the user can also write their own instructions for how you answer in every chat. Everything runs on this computer; only web searches go to the internet.';
@@ -132,7 +139,7 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
   const date = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const byTool = tools.some(t => t.function.name === 'oakbloom_help');
   // 2.49: with the tool, its own description says when to call it, and its result says to answer only from it.
-  const HELP_LINE = byTool ? null : '(Use this when the user asks how the app works; do not search the web for it.) ' + ABOUT.replace(ABOUT_SETUP + ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH, '');
+  const HELP_LINE = byTool ? null : '(Use this when the user asks how the app works; do not search the web for it.) ' + ABOUT.replace(ABOUT_SETUP + ABOUT_LIBRARY + ABOUT_COMPUTER + ABOUT_BROWSER + ABOUT_PICTURES + ABOUT_SPEECH, '');
   const hasLook = tools.some(t => t.function.name === 'look_at_page');
   const lines = [
     `You are ${who.name}${who.maker ? `, an open AI model by ${who.maker}` : ''}${who.uncensored ? ' (an uncensored version, changed by someone else)' : ''}, a helpful assistant running on the user's own computer${computerRules || !SYSTEM ? '' : ` (${SYSTEM})`} in the app Oakbloom AI. Oakbloom is the app, not your name: if asked who you are, say ${who.name}${who.maker ? ` by ${who.maker}` : ''}, running in Oakbloom AI.`,
@@ -199,11 +206,6 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
   // 2.110: only in a chat that uses the browser pane.
   if (names.has('browser_open')) lines.push(require('./browser').RULE);
   // (Also in the last round, which has no tools: the report format still applies.)
-  // Talk mode: the answer is read aloud right away, so it should sound like speech, not look like a page.
-  if (talk) lines.push('TALK MODE: the user is talking with you out loud, and your answer is read aloud by a voice as soon as it is written. ' +
-    'Answer like in a spoken conversation: short (usually 1-4 sentences), natural and friendly, in the language the user speaks. ' +
-    'Never use headings, tables, bullet or numbered lists, bold text, code blocks, links or emoji: they cannot be spoken. Ask a short question back when it helps the conversation. ' +
-    (byTool ? 'Say so when you do not know something about Oakbloom.' : 'If the user asks about Oakbloom, use only the facts in "About Oakbloom AI" above; never invent settings, buttons or options, and say so when you do not know.'));
   if (research) lines.push(
       'RESEARCH MODE: the user switched on Research and wants a thorough, well-sourced answer, even if it takes a few minutes. Work like this:',
       '1. Split the question into its parts. 2. Search each part separately, with several different searches (other words, the local language, e.g. Swedish for Swedish topics). ' +
@@ -689,16 +691,18 @@ function toModelMessages(rows, dataUrl, { toolImages = true, budget = CONTEXT_CH
       ...urls.map(url => ({ type: 'image_url', image_url: { url } })) ] });
     shots = [];
   };
+  const firstSaid = rows.find(r => r.role === 'user' && r.data && r.data.talk);
   for (const r of rows) {
     if (r.role !== 'tool') flushShots();
     const d = r.data || {};
     if (r.role === 'user') {
       const imgs = d.images || [];
       const there = imgs.filter(i => i.at).map(i => i.at), saved = there.length ? `\n\n[Saved as ${there.join(', ')}]` : '';     // 2.204: for the steps that work with them (lib/attached.js)
-      const text = withFiles(r.content, d.files) + offertext.noCad(rows, rows.indexOf(r)) + (String(r.content || '').trim() ? saved : '');
+      const text = withFiles(r.content, d.files) + offertext.noCad(rows, rows.indexOf(r)) + (String(r.content || '').trim() ? saved : '') +
+        (d.pagesBack && d.pagesBack.length ? `\n\n[The user put ${d.pagesBack.map(f => f.replace(/^\.\.\/Projects\/[^/]+\//, '')).join(', ')} back to an earlier version. Read it before changing it.]` : '');
       // 2.47: every message keeps the time it was sent (and the language rule) for good. Until 2.46 only the newest message
       // carried it, so each new message changed the one before it and the engine read that whole exchange again.
-      const tag = stamp && r.at && !(d.hidden) ? sentTag(r.at, String(r.content || '')) : '';
+      const tag = (d.talk ? (r === firstSaid ? SPOKEN : SPOKEN_AGAIN) : '') + (stamp && r.at && !(d.hidden) ? sentTag(r.at, String(r.content || '')) : '');
       if (!imgs.length) { out.push({ role: 'user', content: text + tag }); continue; }
       const urls = keep.has(r) && dataUrl ? imgs.map(dataUrl).filter(Boolean) : [];
       if (!urls.length) {
@@ -913,7 +917,7 @@ function overScan(tool, args, rows, dir) {
   return look(args, /export|save|write/i.test(tool));
 }
 
-async function run({ llama, store, tools, connectors = null, chatId, model, research = false, talk = false, project = null, instructions = '', thinking, signal, emit, dataUrl, saveImage, saveClip, saveSound, keepMade, buildPictures = true }) {
+async function run({ llama, store, tools, connectors = null, chatId, model, research = false, talk = false, warm = false, project = null, instructions = '', thinking, signal, emit, dataUrl, saveImage, saveClip, saveSound, keepMade, buildPictures = true }) {
   const maxRounds = research ? RESEARCH_ROUNDS : MAX_ROUNDS;
   let toolImages = true;   // false once the model has shown it cannot read images
   let looks = 0;           // look_at_page calls in this answer
@@ -1542,6 +1546,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     const hurryNow = hurry; hurry = false;
     // 2.188: the install the user just said yes to on its card is run as it was shown there; the model starts with its result.
     const first = rounds === 1 && early ? { name: 'find_tool', args: { query: early.query || (early.install || early.suggest).name } } : rounds === 1 && !finalRound && scanFirst ? { name: 'part_sketches', args: { path: connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir ? path.join(connectorNotes[0].partsDir, scanFirst.file) : scanFirst.file } } : rounds === 1 && !finalRound && tools.computer && tools.computer.first || (endLook ? { name: 'look_at_page', args: { file: tools.computer.unseen } } : null);
+    if (warm) {                                              // 2.210: only so that the engine has read it (core.js warmUp)
+      await llama.streamChat({ model, messages: [messages[0], { role: 'user', content: 'Hi' }], tools: toolDefs, signal: round.signal, extra: { ...thinkOff(model), max_tokens: 1 }, onEvent() {} });
+      return;
+    }
     try {
       last = first ? { content: '', thinking: '', toolCalls: [{ id: require('crypto').randomUUID(), name: first.name, arguments: JSON.stringify(first.args) }], finishReason: 'tool_calls', stats: {} } : await llama.streamChat({
         model, messages, tools: bare ? [] : toolDefs, signal: round.signal,
@@ -1767,6 +1775,14 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     if (noStep) noStep = 2;
     if (noFile) noFile = 2;
     const isLast = !calls.length || finalRound;
+    // 2.210: a digit copied wrong into a table: put right from the numbers in this chat's own steps (lib/tableslip.js).
+    if (isLast && !goesOn && /^\s*\|/m.test(last.content || '')) {
+      const r = require('./tableslip').mendTables(last.content, rowsNow().flatMap(x => (x.role === 'assistant' ? [] : [String(x.content || ''), JSON.stringify((x.data && x.data.args) || '')])));
+      if (r.mended.length) {
+        console.log(`[answer] ${String(chatId).slice(0, 8)}: ${r.mended.length} number${r.mended.length > 1 ? 's' : ''} copied wrong into a table, put right`);
+        last.content = r.text; emit({ type: 'mended', text: r.text, numbers: r.mended });
+      }
+    }
     let partFiles;
     // 2.174: after a no, a small model can still say that it made the change (seen on a laptop with a 6 GB card: a no three times, then "has been
     // changed"). So Oakbloom says it, in the answer itself: the model reads it there too when the chat goes on.
@@ -2093,6 +2109,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       else if (call.name === 'compare_to_scan' && result.score && rebuiltPart(store.messages(chatId), result.score.model)) result.text = result.text.replace(/export STEP (?:now )?and give your answer/g, 'give your answer (the STEP file is already up to date)');
       if (call.name === 'compare_to_scan' && result.score) { scanOf = result.score.scan; if (prog.compared(result.score, rounds) && usedConnector && !ownStep) await saveBest(result.score); }
       for (const p of [result.suggest, result.install]) if (p) p.says = offertext.buttons(p, offertext.swedish(asked()));   // 2.201
+      if (result.ok && connectors && connectors.has(call.name)) result.text += headway.besideOld(store.messages(chatId), call.name, args, result.text);
       store.addMessage(chatId, 'tool', result.text, { toolCallId: call.id, name: call.name, label: connectors && connectors.has(call.name) ? tools.label(call.name, args || {}) : toolNames.includes(call.name) ? undefined : stepName, args: args || {}, ok: result.ok, notWritten: result.notWritten, sketchEnd, summary: result.summary, sources: result.sources, output: result.output, file: result.file, files: result.files, chats: result.chats, local: result.local, loaded: result.loaded, images: shots, buildShots: call.name === 'part_sketches' || traced ? (buildShots.length ? buildShots : undefined) : undefined, forUser: result.forUser || undefined, suggest: result.suggest, install: result.install, needsFull: result.needsFull || undefined });
       if (call.name === 'part_sketches' || traced) buildShots = [];
       emit({ type: 'step', id: call.id, name: call.name, status: result.ok ? 'done' : 'failed', summary: result.summary, sources: result.sources, output: result.output, file: result.file, files: result.files, chats: result.chats, local: result.local, saved: savedAs, image: shots ? shots[0].id : undefined, suggest: result.suggest, install: result.install, needsFull: result.needsFull || undefined });

@@ -97,6 +97,7 @@ function open(dataDir) {
   const parse = m => ({ ...m, data: m.data ? JSON.parse(m.data) : null });
 
   return {
+    pages: require('./pages').open(db),                     // 2.210: what pages save, and their earlier versions
     // Every large document and set of slide pictures still referred to ([doc:<id>], [pics:<id>] in a message or a project file), so that documents of
     // deleted chats and project files can be removed from disk (2.19.2).
     // 2.203: the attached files that a message still has (lib/attached.js).
@@ -165,7 +166,7 @@ function open(dataDir) {
       q.delProject.run(id);
     },
     touchChat: (id, model) => q.touch.run(model || null, id),
-    deleteChat(id) { q.delVersions.run(id); q.delMsgs.run(id); q.delChat.run(id); },
+    deleteChat(id) { q.delVersions.run(id); q.delMsgs.run(id); q.delChat.run(id); this.pages.chatGone(id); },
     messages: id => q.msgs.all(id).map(parse),
     // Every message of a chat, the earlier versions' too (for what must go when the chat is deleted).
     allMessages: id => [...q.msgs.all(id), ...q.asideMsgs.all(id)].map(parse),
@@ -174,6 +175,14 @@ function open(dataDir) {
       const skip = new Set(ids);
       for (const r of db.prepare(`SELECT chat_id, (SELECT project FROM chats WHERE id = chat_id) AS project, role, CASE WHEN role = 'user' THEN content ELSE '' END AS content, data FROM ${ALL_ROWS} WHERE role = 'user' OR data IS NOT NULL`).iterate()) if (!skip.has(r.chat_id)) yield r;
     },
+    // 2.210: every step and answer that made something, oldest first, for the Library (lib/library.js). Only what it needs: a step's data can be long.
+    makers: () => db.prepare(`SELECT m.chat_id AS chat, c.title, c.project, m.role, m.at, m.data ->> '$.name' AS name, m.data ->> '$.ok' AS ok, m.data ->> '$.notWritten' AS notWritten,
+        m.data ->> '$.file' AS file, m.data -> '$.files' AS files, m.data -> '$.images' AS images, m.data -> '$.partFiles' AS partFiles,
+        COALESCE(m.data ->> '$.args.prompt', m.data ->> '$.args.instruction', m.data ->> '$.args.title', m.data ->> '$.args.text') AS asked, m.data ->> '$.args.file' AS looked,
+        CASE WHEN m.role = 'assistant' THEN m.content ELSE '' END AS content
+      FROM chat_messages m JOIN chats c ON c.id = m.chat_id
+      WHERE (m.role = 'tool' AND (m.data LIKE '%"file":"%' OR m.data LIKE '%"files":[%' OR m.data LIKE '%"images":[%')) OR (m.role = 'assistant' AND (m.data LIKE '%"partFiles":[%' OR m.content LIKE '%\`\`\`html%'))
+      ORDER BY m.id`).all(),
     // ---------- earlier versions (2.129) ----------
     // Sets everything after message `after` aside as an earlier version. A tail with no answer in it (only an error) is
     // not worth keeping: it is deleted, and its rows are returned so their images can be removed.
