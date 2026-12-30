@@ -7978,6 +7978,7 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
             # against the STEP by building it again from the list
             try:
                 import oak_features
+                _in_case(step, info)
                 ft = oak_features.write(design, design[:-3] + '-features.json', step, log)
                 if ft and not (ft.get('check') or {}).get('same'):
                     os.remove(ft['file'])                    # a list that does not make this part is not handed out
@@ -7986,8 +7987,25 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
                     info['features'] = ft
             except Exception as e:
                 log(f'feature list not written ({e})')
+            _in_case(step)
     info['seconds'] = round(time.time() - t0, 1)
     return info
+
+
+def _in_case(step, info=None):
+    """2.212: the part is written, its feature list is not. When the kernel runs out of memory in the list the whole CAD
+    program can be ended (oak_watch.py), and a finished part would be lost with it: what is known of the part lies next
+    to it meanwhile, as <name>-saved.json, and Oakbloom goes on from there (agent.js). Without info: taken away again."""
+    import json
+    path = os.path.splitext(step)[0] + '-saved.json'
+    try:
+        if info is None:
+            os.remove(path)
+        else:
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(info, f, default=lambda o: o.tolist() if hasattr(o, 'tolist') else str(o))
+    except Exception:
+        pass
 
 
 def _as_sheet(rec, m, body, near, log):
@@ -11757,6 +11775,7 @@ def _build_sides(scan, step, stl, frame=None, log=lambda s: None, design=None, f
             # 2.157.1: up to 400 faces (was 300: the Prusa X carriage back, 351 faces, got none; its list takes 25 s)
             try:
                 import oak_features
+                _in_case(step, info)
                 ft = oak_features.write(design, design[:-3] + '-features.json', step, log)
                 if ft and not (ft.get('check') or {}).get('same'):
                     os.remove(ft['file'])
@@ -11765,6 +11784,7 @@ def _build_sides(scan, step, stl, frame=None, log=lambda s: None, design=None, f
                     info['features'] = ft
             except Exception as e:
                 log(f'feature list not written ({e})')
+            _in_case(step)
     if hullp:                                                # 2.137: how well the part holds the sloping faces the whole scan lies under
         info['hull'] = bool(hull)
         info['hull_planes'] = len(hullp)

@@ -52,7 +52,7 @@ if (!LINUX) {
       st.setProperty('--win-accent-dark', a.dark); st.setProperty('--win-on-accent-dark', onColour(a.dark));
     } catch { /* keeps the colour it has */ }
   };
-  look(); window.addEventListener('focus', look);
+  queueMicrotask(look); window.addEventListener('focus', look);   // after this script: getJson needs what stands further down (2.212: blue until the first focus)
 }
 // 2.109: in Oakbloom's own window on Windows 11 (window.ps1) the page draws the title bar, and is see-through over
 // Windows' backdrop where it has no background of its own. The window says when the backdrop really works

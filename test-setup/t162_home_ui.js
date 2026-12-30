@@ -1,8 +1,9 @@
+// The other place is in the home folder: /dev/shm and /tmp belong to the system, and Oakbloom refuses them.
 // 2.162 in the real Core and page: Setup → Workspace → Change folder, to another place and back.  node test-setup/t162_home_ui.js   (SHOTS=folder)
 const { chromium } = require('playwright'), { spawn } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
 const OUT = process.env.SHOTS, T = 'a'.repeat(64), wait = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const check = (ok, what, more) => { console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : more ?? ''); if (!ok) bad++; };
 (async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oak162u-')), core = Number(process.env.PORT0) || 3462, D = path.join(dir, 'Dokument'), data = path.join(dir, 'data'), other = fs.mkdtempSync(path.join(fs.existsSync('/dev/shm') ? '/dev/shm' : os.tmpdir(), 'Disk-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oak162u-')), core = Number(process.env.PORT0) || 3462, D = path.join(dir, 'Dokument'), data = path.join(dir, 'data'), other = fs.mkdtempSync(path.join(os.homedir(), 'oak-Disk-'));
   for (const x of [D, path.join(data, 'images'), path.join(dir, '.config')]) fs.mkdirSync(x, { recursive: true });
   fs.writeFileSync(path.join(dir, '.config/user-dirs.dirs'), 'XDG_DOCUMENTS_DIR="$HOME/Dokument"\n'); fs.writeFileSync(path.join(data, 'settings.json'), '{"welcomed":true}');
   const id = crypto.randomUUID() + '.png'; fs.copyFileSync(path.join(__dirname, '../app/core/ui/icon.png'), path.join(data, 'images', id));

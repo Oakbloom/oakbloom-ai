@@ -394,7 +394,8 @@ class Session:
         first = ('import os, runpy, sys\n'
                  'sys.path.insert(0, sys.argv[1])\n'
                  'try:\n    import oak_speed; oak_speed.full_speed()\nexcept Exception:\n    pass\n'
-                 'sys.path.pop(0); sys.modules.pop("oak_speed", None)\n'
+                 'try:\n    import oak_limit; oak_limit.limit()\nexcept Exception:\n    pass\n'    # (2.212: and keeps to its share of the memory, oak_limit.py)
+                 'sys.path.pop(0); sys.modules.pop("oak_speed", None); sys.modules.pop("oak_limit", None)\n'
                  'sys.argv = sys.argv[2:]; sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[0])))\n'
                  'runpy.run_path(sys.argv[0], run_name="__main__")\n')
         r = subprocess.run([sys.executable, '-c', first, os.path.dirname(os.path.abspath(__file__)), script], cwd=os.path.dirname(script), capture_output=True, text=True, timeout=900)
@@ -857,9 +858,19 @@ def main():
             sys.stderr.write('[oak_cq] Windows did not take the ask for full speed\n')
     except Exception:
         pass
+    try:                                                    # 2.212: a share of the computer's memory that the CAD work cannot pass (oak_limit.py)
+        import oak_limit
+        got = oak_limit.limit()
+        if got is False:
+            sys.stderr.write('[oak_cq] the system did not take the memory limit\n')
+        elif got:
+            sys.stderr.write(f'[oak_cq] memory limit {got / (1 << 30):.1f} GB\n')
+    except Exception:
+        pass
     for i, x in enumerate(args):
         if x == '--allow-path' and i + 1 < len(args):
             ALLOWED.append(os.path.abspath(args[i + 1]))
+    tell = None                                             # 2.212: the watcher that ends a step that stands still (oak_watch.py)
     send = lambda m: (sys.stdout.write(json.dumps(m) + '\n'), sys.stdout.flush())
     for line in sys.stdin:
         line = line.strip()
@@ -878,14 +889,26 @@ def main():
         elif method == 'tools/call':
             prm = m.get('params') or {}
             t0 = time.time()
+            if tell is None:
+                try:
+                    import oak_watch
+                    tell = oak_watch.start()
+                except Exception:
+                    tell = lambda busy: None
+            tell(True)
             try:
                 r = call_tool(prm.get('name'), prm.get('arguments'))
                 send({'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': json.dumps(r)}]}})
             except CadError as e:
                 send({'jsonrpc': '2.0', 'id': mid, 'result': {'isError': True, 'content': [{'type': 'text', 'text': f'Error: {e}'}]}})
+            except MemoryError:                             # (2.212: the share of oak_limit.py is used up)
+                import gc
+                gc.collect()
+                send({'jsonrpc': '2.0', 'id': mid, 'result': {'isError': True, 'content': [{'type': 'text', 'text': 'Error: this step needed more memory than Oakbloom lets its CAD work take (so that the computer stays usable), and was stopped before it was done. The same step will most likely stop again; it can work when other programs are closed first, or with a simpler part.'}]}})
             except Exception as e:
                 traceback.print_exc(file=sys.stderr)
                 send({'jsonrpc': '2.0', 'id': mid, 'result': {'isError': True, 'content': [{'type': 'text', 'text': f'Error: {type(e).__name__}: {e}'}]}})
+            tell(False)
             sys.stderr.write(f'[oak_cq] {(prm.get("arguments") or {}).get("id") or prm.get("name")} {time.time() - t0:.2f} s\n'); sys.stderr.flush()
         elif mid is not None and method:
             send({'jsonrpc': '2.0', 'id': mid, 'result': {}} if method == 'ping' else {'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': f'no method {method}'}})

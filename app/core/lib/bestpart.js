@@ -576,4 +576,15 @@ function saidPlaces(text) {
   if (out.length) out.push('  These are the orange and red places in the picture; check them before using the part.');
   return out;
 }
-module.exports = { memoryTight, saidPlaces, skinWins, wantsSkin, levelsWin, sidesBetter, sidesWorthTrying, levelsDone, levelsKept, sidesKept, readJson, farWorse, LOFT_S, LOFT_CHECK_S, LOFT_EVERY_S, commands, failedSketches, recuts, retries, checks, checksNote, fillCommands, loftCommands, edgeCommands, runEdges, notWorse, run, failed, nameFor, progress, to3d, GAIN, MORE_ROUNDS, MAX_ROUNDS, FAIL_RUN, SAME_ERROR };
+// 2.212: what a build wrote about its finished part before it went on to the part's feature list (cad/oak_levels.py,
+// _in_case), when the CAD program was ended there: read once and taken away. null when there is none from this build.
+function savedPart(step, since) {
+  const fs = require('fs'), f = String(step).replace(/\.step$/i, '') + '-saved.json';
+  try {
+    const fresh = p => fs.statSync(p).mtimeMs >= since - 2000;
+    if (!fresh(f)) { fs.unlinkSync(f); return null; }
+    const info = JSON.parse(fs.readFileSync(f, 'utf8')); fs.unlinkSync(f);
+    return info && info.valid && !info.err && fresh(step) ? info : null;
+  } catch { return null; }
+}
+module.exports = { memoryTight, savedPart, saidPlaces, skinWins, wantsSkin, levelsWin, sidesBetter, sidesWorthTrying, levelsDone, levelsKept, sidesKept, readJson, farWorse, LOFT_S, LOFT_CHECK_S, LOFT_EVERY_S, commands, failedSketches, recuts, retries, checks, checksNote, fillCommands, loftCommands, edgeCommands, runEdges, notWorse, run, failed, nameFor, progress, to3d, GAIN, MORE_ROUNDS, MAX_ROUNDS, FAIL_RUN, SAME_ERROR };

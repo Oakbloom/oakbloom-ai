@@ -238,6 +238,8 @@ jobs:
           node test-setup/t206_round_foot_unit.js
           node test-setup/t206_turn_mid_unit.js
           python3 -B test-setup/t204_speed_test.py
+          python3 -B test-setup/t212_cad_memory_test.py
+          node test-setup/t212_cad_still_test.js
           node test-setup/t169_side_walls_unit.js
           node test-setup/t100_cadquery_offer_unit.js
           node test-setup/t100_sizes_unit.js
@@ -255,3 +257,4 @@ jobs:
           node test-setup/t162_pyenv_unit.js
           node test-setup/t208_edit_stop_unit.js
           node test-setup/t225_pages_unit.js
+          node test-setup/t227_looks_unit.js
