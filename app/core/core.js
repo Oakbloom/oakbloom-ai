@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.208.0';
+const VERSION = '2.209.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -1053,6 +1053,13 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     // 2.130: the video tool, the same way.
     const aboutVideo = require('./lib/pictures').wantsVideo({ said: aboutSpeech.said, used: !!newestClip(chatId),
       offered: store.messages(chatId).filter(m => m.role === 'assistant').map(m => String(m.content || '')).join('\n') });
+    // 2.209: a video or a song is asked for, and its model is not here: where it is, how large, and whether this computer can run it (lib/notyet.js).
+    const notYet = [], aboutSong = require('./lib/music').wanted(aboutMusic);
+    if ((aboutVideo || aboutSong) && !research && !talk) try {
+      const pic = pictures.status(), mus = music.status(), hw = await setup.hardware().catch(() => null), NY = require('./lib/notyet');
+      if (aboutVideo && pic.supported) notYet.push(NY.line('real videos', pic.models.filter(m => m.video), hw, ' A drawn animation as a page you can still offer.'));
+      if (aboutSong && mus.supported) notYet.push(NY.line('songs and music', mus.models, hw));
+    } catch (e) { console.log(`[notyet] ${e.message}`); }
     const askUser = waiting((what, callId, sig) => connectors.waitApproval(chatId, callId, what, sig));
     if (conns && conns.failed.length) emit({ type: 'status', text: conns.failed.map(f => `${f.name} could not start: ${f.error}`).join(' · ') });
     // 2.49: workspace on demand (setting workspaceOnDemand, on unless set to false; OAK_WS_ON_DEMAND=0/1 for tests): a chat that has not used the workspace gets one small tool
@@ -1066,7 +1073,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const asked = conns && conns.askedFor ? conns.askedFor() : [];
     const ownOut = asked.length > 0 && !asked.some(n => /cadquery/i.test(n));
     const suggest = here ? null : suggestTools(aboutPrograms);
-    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => untilStop(programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()), abort.signal),
+    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), { askUser, notYet: notYet.filter(Boolean).join('\n'), savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => untilStop(programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()), abort.signal),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
       ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.orConnect(await suggest.cadCard(await untilStop(programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() }), abort.signal))), atWork: () => untilStop(programs.note(aboutPrograms()), abort.signal), copying: a => untilStop(programs.copying(a, aboutPrograms()), abort.signal) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
@@ -1164,7 +1171,7 @@ async function nameChat(chatId, model, emit, stop) {
   let out = '';
   try {
     await llama.streamChat({ model, signal: AbortSignal.any([AbortSignal.timeout(30000), ...(stop ? [stop] : [])]), messages: [
-      { role: 'system', content: 'You name chats. Reply with a short title of 2 to 5 words for the chat below, in the language the user wrote in. ' +
+      { role: 'system', content: 'You name chats. Reply with a short title of 2 to 5 words for the chat below, in ' + (offertext.swedish(user.content) ? 'Swedish. ' : offertext.english(user.content) ? 'English. ' : 'the language the user wrote in. ') +
         'Only the title: no quotes, no full stop, no emoji, no "Title:".' },
       { role: 'user', content: `The user wrote:\n${ask}\n\nThe answer began:\n${answerText.slice(0, 600)}` },
     ], extra: { ...(thinking.alwaysThinks(model) ? thinking.quick(model, 24) : { max_tokens: 24, chat_template_kwargs: { enable_thinking: false } }), temperature: 0.3 },
@@ -1182,6 +1189,7 @@ async function nameChat(chatId, model, emit, stop) {
 // mode: 'send' (new message), 'edit' (replace message :msgId and everything after it), 'regenerate'
 // 2.174: "This computer" (lib/computer.js), and the terminals that wait for an answer ("oakbloom", terminal.js). A command of
 // such a chat goes to its terminal as an event of the answer; the terminal runs it and posts what came of it (/exec).
+const offertext = require('./lib/offertext');
 const computerLib = require('./lib/computer');
 const computer = computerLib.make({ dataDir: DATA, hint: programs.hint });
 const terminals = new Map();
@@ -2814,6 +2822,8 @@ async function watchModels() {
   console.log(`[models] old files removed (${await clearModels(from, modelBase, steps)} left)`);
 }
 setInterval(() => watchModels().catch(e => console.log(`[models] ${e.message}`)), 5000).unref();
+
+setTimeout(() => require('./lib/preview').sweepProfiles(DATA), 30000).unref();
 
 // Stops everything Oakbloom started, then itself.
 function shutDown() {

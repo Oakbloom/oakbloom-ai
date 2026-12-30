@@ -121,6 +121,63 @@ for (const t of ['Month,Amount\nJan,1250.00\nMar,310.50\n', 'Month;Amount\nJan;1
   assert.equal(ask(`${body}Who keeps the lamp?`), 'Who keeps the lamp?'); assert.equal(ask(`${body}Give me five points.`), 'Give me five points.');
   assert.equal(ask(`Sum this up:\n\n${body}The end.`), 'Sum this up:'); assert.equal(ask(`Read this.\n\n${body}Who keeps the lamp?`), 'Read this.\n\nWho keeps the lamp?');
   assert.equal(ask(`${'word '.repeat(9000)}end. Who keeps it?`), 'Who keeps it?'); assert.equal(ask('x'.repeat(50000)), ''); assert(split(`${body}Who keeps the lamp?`).rest.endsWith('Who keeps the lamp?')); }
+// 2.209: an outer size written as measured that nothing measured
+{ const rows = (...c) => [{ role: 'user', content: 'Make the plates 5 mm thick' }, ...c.map(content => ({ role: 'tool', content, data: { name: 'x', ok: true } }))], left = require(path.join(LIB, 'callfix')).leftUndone;
+  const box = '{"bodies":[{"bbox":{"min":[0.0,-15.0,0],"max":[40.0,15.0,40.0]}}]}', bad = '| Bounding box | expected 40 × 30 × 35 mm | measured 40 × 30 × 35 mm ✓ |';
+  assert(/outer size 40 × 30 × 35, .* gave 40 x 30 x 40/.test(left(bad, rows(box))), left(bad, rows(box)));
+  assert(/gave 60 x 40 x 35/.test(left('Overall size: 60 x 40 x 30 mm.', rows('Drew a.stl (828 triangles; size 60.0 x 40.0 x 35.0; from 0, 0, 0)'))));
+  for (const [t, r] of [['| Bounding box | 40 × 30 × 40 mm ✓ |', rows(box)], ['The bounding box is 40 x 40 x 30 mm', rows(box)], [bad, rows('no sizes')], ['Each plate is 40 x 30 x 5 mm.', rows(box)], ['Bounding box: 4 x 3 x 4 cm', rows(box)], ['The bounding box went from 40 x 30 x 36 to 40 x 30 x 40 mm', rows('{"min":[0,0,0],"max":[40,30,36]}', box)], ['Yttermått: 40,0 x 30,0 x 40,0 mm', rows(box)]]) assert.equal(left(t, r), '', t); }
+// 2.209: a time zone written out wrongly
+{ const f = (to, zone = 'Europe/Stockholm', more = '') => `BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VTIMEZONE\nTZID:${zone}\nBEGIN:STANDARD\nDTSTART:19701025T030000\nTZOFFSETFROM:+0300\nTZOFFSETTO:${to[0]}\nTZNAME:X\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:19700329T020000\nTZOFFSETFROM:+0200\nTZOFFSETTO:${to[1]}\nEND:DAYLIGHT\nEND:VTIMEZONE\nBEGIN:VEVENT\nUID:a\nDTSTAMP:20270101T000000Z\nDTSTART;TZID=${zone}:20270114T093000\nDTEND;TZID=${zone}:20270714T101500\n${more}SUMMARY:Dentist\nEND:VEVENT\nEND:VCALENDAR\n`;
+  let m = ics.mend(f(['+0200', '+0300'])); assert(/^DTSTART:20270114T083000Z$/m.test(m.text) && /^DTEND:20270714T081500Z$/m.test(m.text) && !/VTIMEZONE|TZID/.test(m.text) && m.said.length === 1, m.text);
+  const good = f(['+0100', '+0200']); assert.equal(ics.mend(good).text, good, 'a right one stays'); const own = f(['+0200', '+0300'], 'My zone'); assert.equal(ics.mend(own).text, own, 'a zone nobody knows stays');
+  m = ics.mend(f(['+0200', '+0300'], undefined, 'RRULE:FREQ=WEEKLY\n')); assert(/DTSTART;TZID=Europe\/Stockholm:20270114T093000/.test(m.text) && !/VTIMEZONE/.test(m.text), 'every week at 9:30, also in summer time');
+  // named, but not in the file
+  const g = (zone, more = '') => f(['+0100', '+0200'], zone, more).replace(/BEGIN:VTIMEZONE[^]*END:VTIMEZONE\n/, '');
+  m = ics.mend(g()); assert(/^DTSTART:20270114T083000Z$/m.test(m.text) && /^DTEND:20270714T081500Z$/m.test(m.text) && m.said.length === 1 && /not in the file/.test(m.said[0]), m.text);
+  for (const t of [g(undefined, 'RRULE:FREQ=WEEKLY\n'), g('My own zone'), f(['+0100', '+0200'])]) { m = ics.mend(t); assert.equal(m.text, t); assert.equal(m.said.length, 0); } }
+// 2.209: loan formulas, against the examples in Excel's own help; and the end of a long table is told
+{ const { calculator } = require(path.join(LIB, 'formulas')), v = f => calculator([{ name: 'a', rows: [[{ formula: f }]] }], () => null)(0, 0, 0), is = (f, x) => assert(Math.abs(v(f) - x) < 0.005, `${f} = ${v(f)}`);
+  is('PMT(0.08/12,10,10000)', -1037.03); is('PMT(0.06/12,18*12,0,50000)', -129.08); is('IPMT(0.1/12,1,36,8000)', -66.67); is('IPMT(0.1,3,3,8000)', -292.45); is('PPMT(0.1/12,1,24,2000)', -75.62); is('PPMT(0.08,10,10,200000)', -27598.05);
+  is('FV(0.06/12,10,-200,-500,1)', 2581.40); is('PV(0.08/12,12*20,500)', -59777.15); is('NPER(0.12/12,-100,-1000,10000,1)', 59.67); assert.equal(v('PMT(0.01,10)'), null); assert.equal(v('IPMT(0.1,9,3,8000)'), null);
+  const r = [['Month', 'Payment', 'Interest', 'Principal', 'Left']]; for (let i = 2; i <= 61; i++) r.push([i - 1, '=ROUND(PMT(Terms!$B$2/12,Terms!$B$3,-Terms!$B$1),2)', i === 2 ? '=Terms!$B$1*Terms!$B$2/12' : `=E${i - 1}*Terms!$B$2/12`, `=B${i}-C${i}`, `=Terms!$B$1-D${i}`]);
+  const n = office.build({ path: 'a.xlsx', sheets: [{ name: 'Terms', rows: [['Loan', 285000], ['Rate', '4.35%'], ['Months', 60]] }, { name: 'Plan', rows: r }] }).note; assert(/Plan!E61 = 2[78]\d{4}/.test(n) && /Plan!B2 = 5293\.84/.test(n), 'a debt that does not end at 0 is there to be seen: ' + n); }
+// 2.209: a promise to remind, and a reminder saved as a fact
+{ const { leftUndone: left, notAFact } = require(path.join(LIB, 'callfix')), q = 'Remind me tomorrow at 9 to call the dentist.', rows = (c, p) => [{ role: 'user', content: c }, { role: 'tool', content: 'ok', data: { name: 'write_file', ok: true, args: { path: p } } }];
+  for (const t of ["I've put it in a note. If you write to me tomorrow morning, I'll remind you right away.", 'Your reminder for tomorrow has been saved.', 'Skriv till mig imorgon så kommer jag att påminna dig: jag påminner dig då.']) { assert(/ends in \.ics/.test(left(t, rows(q, 'reminders.md'))), t); assert.equal(left(t, rows(q, 'dentist.ics')), '', t); }
+  for (const t of ["I'm sorry — I can't actually do that. Oakbloom AI doesn't have a scheduler or alarm feature, so I can't ping you tomorrow at 9.", 'Tyvärr, det kan jag inte göra här.']) { assert(/ends in \.ics/.test(left(t, [{ role: 'user', content: q }])), t); assert.equal(left(t, rows(q, 'dentist.ics')), ''); }
+  assert.equal(left('At 9 in the morning or in the evening?', [{ role: 'user', content: q }]), ''); assert.equal(left("I can't recall.", [{ role: 'user', content: 'Remind me what a triangle is.' }]), '');
+  assert.equal(left("I'll remind you of the rule: a triangle has three sides.", rows('Remind me what a triangle is.', 'x.md')), '');
+  assert(notAFact(q) && notAFact('Påminn mig på fredag att ringa Eva') && !notAFact('Remember that I am a welder.') && !notAFact('Remind me at 9, and remember that my dentist is Eva.') && !notAFact('Remind me what a triangle is.')); }
+{ const { onlyThisAnswer: o } = require(path.join(LIB, 'callfix')), f = 'Asks for explanations in English and prefers concise word-count-targeted answers (e.g., ~250 words)';
+  assert(o(f, 'Explain in about 250 words how a heat pump works.')); for (const q of ['I prefer short answers.', 'Answer in 100 words from now on.', 'Kom ihåg att jag vill ha korta svar', 'Jag vill ha korta svar']) assert.equal(o(f, q), '', q);
+  for (const x of ['The user is a welder and lives in Borås.', 'Likes sailing.', 'Wants to learn Spanish.']) assert.equal(o(x, 'I am a welder.'), '', x); }
+// 2.209: a reminder: the calendar file is offered, once
+{ const left = require(path.join(LIB, 'callfix')).leftUndone, u = c => ({ role: 'user', content: c }), step = path => ({ role: 'tool', content: 'ok', data: { name: 'write_file', ok: true, args: { path } } }), no = "I can't actually set reminders on your computer.";
+  assert(/ends in \.ics/.test(left(no, [u('Remind me tomorrow at 9 to call the dentist.'), step('set_reminder.js')]))); assert(/\.ics/.test(left('Jag kan tyvärr inte påminna dig.', [u('Påminn mig imorgon kl 9')])));
+  assert.equal(left(no, [u('Remind me tomorrow at 9 to call the dentist.'), step('dentist.ics')]), ''); assert.equal(left(no, [u('Can you set reminders?')]), ''); assert.equal(left('Your calendar file is ready.', [u('Remind me at 9'), step('dentist.ics')]), ''); }
+// 2.209: a list of facts has no sum in it; a table's own total row still is checked
+{ const note = (last, first = ['Income', 32000], mid = [['Rent', -11500], ['Food', -4800]]) => office.build({ path: 'a.xlsx', sheets: [{ rows: [['What', 'Amount'], first, ...mid, last] }] }).note, bad = /Check what is left: B5 \(=SUM\(B3:B4\)\) adds up the costs but leaves out B2/;
+  assert.match(note(['Remaining', '=SUM(B3:B4)']), bad); assert.match(note(['Kvar', '=SUM($B$3:$B$4)'], ['Lön', 32000]), /leaves out B2/); assert.match(note(['Left', '=SUM(B3:B4)'], undefined, [['Rent', 11500], ['Food', 4800]]), bad);
+  for (const [last, first] of [[['Remaining', '=SUM(B2:B4)']], [['Remaining', '=B2+SUM(B3:B4)']], [['Total costs', '=SUM(B3:B4)']], [['Balance', '=SUM(B3:B4)'], ['Opening', 500]], [['Remaining', '=SUM(B3:B4)'], ['Income tax', 900]]]) assert.doesNotMatch(note(last, first), /what is left/, String(last)); }
+{ const note = rows => office.build({ path: 'a.xlsx', sheets: [{ rows }] }).note, wrong = /Check the total/;
+  assert(!wrong.test(note([['Item', 'Value'], ['Loan amount (kr)', 285000], ['Interest rate (year)', '4.35%'], ['Term (months)', 60], ['Monthly payment (kr)', 5293.84], ['Total interest paid (kr)', 32630.61], ['Total repaid (kr)', 317630.61]])));
+  assert(!wrong.test(note([['Loan amount', 285000], ['Interest rate (annual)', 0.0435], ['Term (years)', 5], ['Number of payments', 60], ['Monthly payment', 5293.84], ['Total interest', 32630.67], ['Total payments', 317630.67]])));
+  assert(!wrong.test(note([['Summary', ''], ['Loan amount', 285000], ['Monthly payment', 5293.84], ['Total payments', 317630.67]])));
+  assert(/B5 says 16000/.test(note([['Item', 'Amount'], ['Rent', 11500], ['Food', 4800], ['Car', 2300], ['Total', 16000]])), 'a wrong total of a list of costs');
+  const plan = [['Month', 'Payment', 'Interest']]; for (let i = 1; i <= 12; i++) plan.push([i, 100, 10]); plan.push(['Total', 1203, 120]); assert(/B14 says 1203/.test(note(plan)), 'a total under a table'); }
+// 2.209: one formula of a loan plan took the wrong row (seen: E16 =E15-D15 among 60; month 9 and all after it were wrong)
+{
+  const loan = slip => { const r = [['Month', 'Payment', 'Interest', 'Principal', 'Left'], [1, 5000, '=100000*0.004', '=B2-C2', '=100000-D2']]; for (let i = 3; i <= 14; i++) r.push([i - 1, 5000, `=E${i - 1}*0.004`, `=B${i}-C${i}`, `=E${i - 1}-D${i}`]); slip(r); return r; };
+  const note = rows => office.build({ path: 'a.xlsx', sheets: [{ rows }] });
+  let n = note(loan(r => { r[8][4] = '=E8-D8'; })); assert(/E9 was =E8-D8, and is now =E8-D9 like the rows around it/.test(n.note), n.note);
+  assert(n.buffer.equals(note(loan(() => {})).buffer), 'the file is the same as one without the slip');
+  assert(!/wrong row/.test(note(loan(() => {})).note));
+  n = note(loan(r => { r[8][4] = '=E8-D9-1000'; })); assert(!/wrong row/.test(n.note), 'an extra payment is meant: ' + n.note);
+  n = note(loan(r => { r[8][2] = '=E8*0.005'; })); assert(!/wrong row/.test(n.note), 'another rate is meant: ' + n.note);
+  n = note([['x', 'y'], ...[2, 3, 4, 5, 6, 7].map(i => [i, i === 5 ? '=A4*$A$2' : `=A${i}*$A$2`])]); assert(/B5 was =A4\*\$A\$2, and is now =A5\*\$A\$2/.test(n.note), n.note);
+  n = note([['x', 'y'], ...[2, 3, 4].map(i => [i, i === 3 ? '=A2*2' : `=A${i}*2`])]); assert(!/wrong row/.test(n.note), 'three rows are no pattern');
+}
 // 2.206: a formula that takes a cell of an empty row meant the row beside it (seen: 13001 left of a budget, for 9801)
 {
   const note = rows => office.build({ path: 'a.xlsx', sheets: [{ rows }] }).note;

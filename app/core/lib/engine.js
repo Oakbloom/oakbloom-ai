@@ -294,7 +294,7 @@ async function start(onStatus = () => {}) {
     // One model at a time: a second model next to Qwen4 does not fit on a 12 GB card, so switching
     // models unloads the previous one first.
     const args = ['serve', '--host', '127.0.0.1', '--port', String(PORT), '--jinja',
-      '--sleep-idle-seconds', '300', '--models-max', '1', '--models-memory-margin', '1024', '--models-preset', state.presets];
+      '--sleep-idle-seconds', '300', '--models-max', '1', '--models-memory-margin', '1024', '--models-preset', state.presets, ...(ownThreads() ? [] : await args_(chatThreads))];
     const env = await freshEnv();
     if (!state.wanted) return { ok: false, error: 'The engine was stopped.' };   // 2.180.1: while it was getting ready
     if (!modelsAway()) { fs.mkdirSync(chatModels, { recursive: true }); tidyModels(); }
@@ -361,6 +361,17 @@ const voice = { child: null, starting: null, pidFile: null };
 async function voiceUp() {
   try { const r = await fetch(`${VOICE_URL}/health`, { signal: AbortSignal.timeout(1500) }); if (!r.ok) return false; const j = await r.json().catch(() => ({})); return !j.status || j.status === 'ok'; } catch { return false; }
 }
+// 2.209: how many threads work on the processor. On Linux the engine counts the fast cores itself; on Windows it takes every core, and as soon as a
+// slow one takes part the fast ones wait for it. Measured on 8 fast + 16 slow cores: the voice 24 s for 2.7 s of speech, 2.2 s with 8 threads;
+// Qwen 4 partly on the processor 11.4 tokens a second with 24 or 12 threads, 15.0 with 8. So: the fast cores and no more.
+// fast is Windows' own count (setup.js); without it only the fast cores do two things at once, where any do. 0: left to the engine.
+const fastCores = hw => { const c = (hw && hw.cores) || 0, l = (hw && hw.logical) || 0, f = (hw && hw.fast) || 0; return f > 0 && f <= c ? f : l > c && l < 2 * c ? l - c : c; };
+const voiceThreads = (hw, platform_ = process.platform) => (platform_ === 'win32' ? Math.min(8, fastCores(hw)) : 0);
+// The chat's model: only where there are slow cores too. On a processor with many equal ones the engine's own choice stays (not measured).
+const chatThreads = (hw, platform_ = process.platform) => { const f = fastCores(hw); return platform_ === 'win32' && f >= 4 && f < hw.cores ? f : 0; };
+const args_ = async count => { const n = count(await require('./setup').hardware().catch(() => null)); return n ? ['--threads', String(n)] : []; };
+const threadArgs = () => args_(voiceThreads);
+const ownThreads = () => { let t = ''; try { t = fs.readFileSync(state.presets, 'utf8'); } catch { /* none yet */ } return !!process.env.LLAMA_ARG_THREADS || /^\s*(?:threads|t|LLAMA_ARG_THREADS)\s*=/m.test(t); };      // the user has set it: what stands on the command line would win
 function startVoice() {
   if (voice.starting) return voice.starting;
   voice.starting = (async () => {
@@ -371,7 +382,7 @@ function startVoice() {
     voice.pidFile = path.join(path.dirname(state.pidFile), 'voice.pid');
     await platform.killKept(voice.pidFile, path.basename(state.exe));
     const args = ['serve', '-hf', VOICE_MODEL, '--offline', '--host', '127.0.0.1', '--port', String(VOICE_PORT),
-      '--n-gpu-layers', '0', '--device', 'none', '--ctx-size', '4096'];
+      '--n-gpu-layers', '0', '--device', 'none', '--ctx-size', '4096', ...await threadArgs()];
     const env = await freshEnv();
     env.HF_HUB_CACHE = chatModels;
     env.CUDA_VISIBLE_DEVICES = '-1';
@@ -486,4 +497,4 @@ async function status() {
     backend: backend(), cuda: cudaInstalled() };
 }
 
-module.exports = { tidyModels, PINNED, TESTED, supports, VOICE_MODEL, VOICE_URL, startVoice, stopVoice, voiceUp, alsoStop, EXTERNAL, backend, cudaInstalled, configure, start, stop, restart, install, status, verify, isUp, URL: URL_, PORT, setModels, get HF_CACHE() { return chatModels; }, state };
+module.exports = { tidyModels, PINNED, TESTED, supports, VOICE_MODEL, VOICE_URL, startVoice, voiceThreads, chatThreads, threadArgs, stopVoice, voiceUp, alsoStop, EXTERNAL, backend, cudaInstalled, configure, start, stop, restart, install, status, verify, isUp, URL: URL_, PORT, setModels, get HF_CACHE() { return chatModels; }, state };

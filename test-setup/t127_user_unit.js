@@ -17,6 +17,8 @@ a.equal(continuesText([stopped('  '), ask]), false, 'stopped while thinking: not
 a.equal(continuesText([stopped('x', { toolCalls: [{}] }), ask]), false);
 a.equal(continuesText([{ role: 'assistant', content: 'x', data: {} }, { role: 'user', data: null }]), false);
 
+{ const en = sentTag('2026-12-23 20:33:00', 'Remind me tomorrow at 9 to call the dentist.'); a.ok(/answer in English, the language/.test(en)); a.equal(('Sure.' + en).replace(SENT_COPY, ''), 'Sure.');
+  for (const t of ['Påminn mig i morgon klockan 9 att ringa tandläkaren.', 'Hallo', 'x '.repeat(300) + 'the and to of it']) a.ok(!/English/.test(sentTag('2026-12-23 20:33:00', t)), t.slice(0, 40)); }
 a.equal(('Sure.' + sentTag('2026-12-23 20:33:00')).replace(SENT_COPY, ''), 'Sure.', 'the copied time note goes');
 a.equal('Nature is great. [sent 20:18;]'.replace(SENT_COPY, ''), 'Nature is great.');
 a.equal('The mail was [sent 20:18] to Bo'.replace(SENT_COPY, ''), 'The mail was [sent 20:18] to Bo');

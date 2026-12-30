@@ -223,7 +223,7 @@ function makeSpeech({ root, dataDir, log = () => {}, freeChatModel = async () =>
     const box = fs.mkdtempSync(path.join(tmp, 's-')), ref = 'voice' + path.extname(sample);
     try {
       fs.copyFileSync(sample, path.join(box, ref)); fs.writeFileSync(path.join(box, 'text.txt'), text);
-      const r = await exec(['-m', fileOf('model'), '-mm', fileOf('sound'), '-c', '4096', ...(card ? ['-ngl', '99'] : ['--device', 'none', '-ngl', '0']), '--tts-lang', lang, '--tts-speaker-file', ref, '--seed', String(seed), '-f', 'text.txt', '-o', 'out.wav'], { signal, timeout: 15 * 60000, cwd: box });
+      const r = await exec(['-m', fileOf('model'), '-mm', fileOf('sound'), '-c', '4096', ...(card ? ['-ngl', '99'] : ['--device', 'none', '-ngl', '0', ...(run ? [] : await require('./engine').threadArgs())]), '--tts-lang', lang, '--tts-speaker-file', ref, '--seed', String(seed), '-f', 'text.txt', '-o', 'out.wav'], { signal, timeout: 15 * 60000, cwd: box });
       if (signal && signal.aborted) throw new Error('stopped');
       const out = path.join(box, 'out.wav'), w = r.code === 0 && fs.existsSync(out) ? readWav(fs.readFileSync(out)) : null;
       if (!w) throw new Error(r.timedOut ? 'the speech program took too long' : (r.code >>> 16) === 0xc0e9 ? blockedText : `the speech program stopped (${(r.out.split(/[\r\n]+/).filter(l => /error|failed|lost| E /i.test(l)).pop() || `code ${r.code}`).trim().slice(0, 160)})`);

@@ -2,7 +2,7 @@
 'use strict';
 const thinkOff = require('./thinking').off;
 const ctx = require('./ctx');
-const { plainLines } = require('./plainsteps');
+const { plainLines, details } = require('./plainsteps');
 const LINUX = process.platform === 'linux';   // 2.75: Linux names its own things in the help text (same length)
 const path = require('path');
 const BP = require('./bestpart');
@@ -75,10 +75,11 @@ function modelIdentity(id) {
 // The same tag repeats the language rule (2.32.7): far up in the system prompt it lost against a long pasted text, and
 // an English message with "41 300 SEK" and a long English text got a Swedish answer now and then.
 // 2.47: the tag for one message, from the time the chat stored it (UTC "YYYY-MM-DD HH:MM:SS").
-function sentTag(at) {
+// 2.209: a short message that is plainly English says so by name (seen: "Remind me tomorrow at 9" with a Swedish time zone, answered in Swedish).
+function sentTag(at, said = '') {
   const d = at instanceof Date ? at : new Date(String(at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(at)) ? '' : 'Z'));
   if (isNaN(d)) return '';
-  return `\n\n[sent ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}; answer in the language of my own words above, unless I asked for another]`;
+  return `\n\n[sent ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}; answer in ${said.length <= 400 && require('./offertext').english(said) ? 'English, the language of my own words above' : 'the language of my own words above'}, unless I asked for another]`;
 }
 // 2.198: it asked "Which OS are you on?". A chat that works on the computer itself has this in its own rules.
 const SYSTEM = require('./platform').systemName();
@@ -293,7 +294,7 @@ function withFiles(content, files) {
   // A model rebuilt the user's workbook with create_document: right numbers, but the user's own formats and other sheets were gone.
   const kinds = [...new Set(files.filter(f => f.at).map(f => ({ x: 'openpyxl', d: 'python-docx', p: 'python-pptx' }[(/\.([xdp])(?:ls|oc|pt)[xm]$/i.exec(f.name) || [])[1]?.toLowerCase()])).filter(Boolean))];
   if (kinds.length) blocks.push(`(To change ${files.length > 1 ? 'such a file' : 'this file'}, change the saved one with run_python and ${kinds.join(', ')} and save it under a new name: its look stays. create_document only makes new, plain files.)`);
-  for (const f of files) { const n = require('./mixednumbers').note(f.name, f.text); if (n) blocks.push(n); }
+  for (const f of files) { const n = require('./mixednumbers').note(f.name, f.text); if (n) blocks.push(n.replace(/^\(/, '(Found by Oakbloom, the user has not said it: ')); }   // 2.209: "included in March, as you asked"
   const only = 'The user sent only the attached file' + (files.length > 1 ? 's' : '') + ', with no message. Work out what they most likely want ' +
     '(for example a review or a summary). Answer in English, unless the file itself is written in another language.';
   return blocks.join('\n\n') + (content ? `\n\n${content}` : `\n\n${only}`);
@@ -306,12 +307,53 @@ const KEEP_IMAGE_TURNS = 3;    // only the newest few messages with images send 
 // They are the newest in the whole chat, not only in this answer, so a new message does not change earlier text.
 const MAX_SHOTS = 2;
 // look_at_page calls per answer: small models rarely improve after a few looks, bigger ones can use more.
+// 2.209: a change that is exact work on the photo itself, and nothing else asked for: grey, light, colour, sharpness, size, crop, turn (seen: 171 s
+// for black and white, 320 x 240 became 1184 x 880; "a bit brighter and warmer" gave other trees and another sky). One word more than these, such
+// as "a brighter sky" or "with a red umbrella", and the picture model gets it as before.
+const GREY = String.raw`black[- ]and[- ]white|b ?& ?w|gr[ae]y ?scale|monochrome|svart ?-?(?:och ?-?)?vit(?:t|a)?|gråskala`;
+const PLAIN = new RegExp(String.raw`(?<!\p{L})(?:${GREY}|bright(?:er|en|ness)?|lighter|lighten|dark(?:er|en)|contrast(?:s|en)?|exposure|warm(?:er|th)?|saturat(?:ed?|ion)|desaturate|vivid|sharp(?:er|en|ness)?|crop(?:ped)?|cut|rotate[d]?|flip(?:ped)?|mirror(?:ed)?|resize[d]?|scale|smaller|larger|bigger|compress|straight(?:er|en)?|upright|tilt(?:ed|s)?|crooked|` +
+  String.raw`ljusare|ljusa|ljusstyrkan?|mörkare|kontrast(?:en|er)?|varmare|mättad|mättnad(?:en)?|skarpare|skärpan?|beskär(?:a)?|rotera|vrid(?:a)?|vänd(?:a)?|spegelvänd(?:a|n)?|mindre|större|förminska|förstora|komprimera|rakare|raka|räta|lutar|lutning(?:en)?|sne(?:d|tt))(?!\p{L})`, 'giu');
+const FILLER = new RegExp(String.raw`^(?:make|turn|convert|change|get|give|send|save|adjust|increase|decrease|reduce|raise|lower|boost|edit|this|that|these|the|it|its|a|an|my|photos?|pictures?|image|into|to|in|and|but|or|by|at|on|from|for|me|i|want|need|would|like|file|as|please|can|could|you|version|of|is|be|bit|little|slightly|somewhat|more|less|much|not|too|very|check|sure|looks?|looking|still|natural|naturally|good|nice|then|also|just|only|same|keep|size|colou?rs?|tones?|cooler|light|level|degrees?|percent|px|x|pixels?|wide|high|width|height|kb|mb|square|left|right|clockwise|counterclockwise|upside|down|up|out|so|because|leans?|leaning|horizon|horizontally|vertically|under|than|jpe?g|png|` +
+  String.raw`gör|göra|åt|ändra|öka|minska|höj|sänk|om|den|det|dem|här|mitt|min|bilden?|foto(?:t|n)?|till|i|på|av|med|och|men|eller|ge|mig|jag|vill|ha|filen?|en|ett|kan|du|är|lite|litet|något|mer|mycket|inte|för|kolla|kontrollera|att|ser|ut|naturlig|naturligt|bra|fortfarande|sedan|också|bara|samma|behåll|storlek(?:en)?|färg(?:en|er|erna)?|ljus(?:et)?|grader|procent|bred|hög|vänster|höger|upp|så|eftersom|horisont(?:en)?|vågrät|kvadratisk|medurs|moturs|än|under|tack|snälla|som)$`, 'iu');
+function plainEdit(instruction, said) {
+  const has = t => { PLAIN.lastIndex = 0; return PLAIN.test(String(t || '')); };
+  return has(instruction) && has(said) && String(said).replace(PLAIN, ' ').replace(/['’]s\b/g, ' ').replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).every(w => !w || FILLER.test(w));
+}
+// 2.209: "Why is there no cone?" after a no to the cone: that is a question, not a yes (seen: the same card came up again at once).
+function asksWhyNot(rows) {
+  const mine = rows.map((r, i) => (r.role === 'user' && !(r.data && r.data.hidden) ? i : -1)).filter(i => i >= 0), at = mine.at(-1), before = mine.at(-2);
+  if (before === undefined || !/^\s*(?:(?:but|and|so|men|och)\s+)?(?:why|how come|what happened|where is|where's|varför|hur kommer det sig|vad hände|var är)\b[^?]*\?\s*$/iu.test(String(rows[at].content || ''))) return false;
+  return rows.slice(before, at).some(r => r.role === 'tool' && r.data && r.data.summary === 'not allowed by you');
+}
+// An earlier document of this answer with nearly the same text and the same kind, under another name.
+function sameDocument(tried, args) {
+  const ext = p => (/\.\w+$/.exec(String(p || '').toLowerCase()) || [''])[0], lines = t => new Set(String(t || '').split('\n').map(l => l.trim()).filter(l => l.length > 3)), now = lines(args.markdown);
+  if (now.size < 3) return null;
+  const t = tried.find(t => { if (t.name !== 'create_document' || !t.ok || t.notWritten || !t.args || !t.args.path || t.args.path === args.path || ext(t.args.path) !== ext(args.path)) return false;
+    const old = lines(t.args.markdown), both = [...now].filter(l => old.has(l)).length; return both / Math.max(now.size, old.size) >= 0.8; });
+  return t ? String(t.args.path).split(/[\\/]/).pop() : null;
+}
 // Has this chat already written, changed or read this file? Then replacing it is part of this chat's work.
+// The same change of the newest picture as one that was just made in this answer; not when the user wants several.
+function editedTwice(tried, args, said) {
+  if (/\b(?:two|three|four|five|several|different|versions?|variants?|variations?|times|twice|again|\d+|två|tre|fyra|flera|olika|varianter|versioner|gånger|igen)\b/i.test(said)) return false;
+  const words = t => new Set(String(t || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []), now = words(args.instruction);
+  return now.size > 0 && tried.some(t => {
+    if (t.name !== 'edit_picture' || t.ok === false || t.notWritten || (Number(args.picture) || 1) > 2) return false;
+    const old = words((t.args || {}).instruction), both = [...now].filter(w => old.has(w)).length; return both / (now.size + old.size - both) >= 0.6;
+  });
+}
 function touchedHere(rows, p) {
   const norm = x => String(x || '').trim().replace(/\\/g, '/').replace(/^~\/Workspace\/?/i, '').replace(/^\/?workspace\/?/i, '').replace(/^\.\//, '').toLowerCase();
   const want = norm(p);
   return rows.some(r => r.role === 'tool' && r.data && r.data.ok && !r.data.notWritten && ['write_file', 'edit_file', 'read_file', 'create_document'].includes(r.data.name) && norm(r.data.args && r.data.args.path) === want)
     || rows.some(r => r.role === 'tool' && r.data && !r.data.notWritten && [r.data.file, ...(Array.isArray(r.data.files) ? r.data.files : [])].some(f => f && norm(typeof f === 'string' ? f : f.path || f.name) === want));   // 2.203: made by a script of this chat
+}
+
+// Is this file in the workspace one that this chat has not made, read, got or been told of by name?
+function othersFile(rows) {
+  const users = rows.filter(r => r.role === 'user'), said = users.map(r => String(r.content || '')).join('\n').toLowerCase(), got = new Set(users.flatMap(r => (r.data && r.data.files) || []).map(f => String((f && f.name) || '').toLowerCase()));
+  return rel => { const name = String(rel).replace(/^.*[\\/]/, '').toLowerCase(); return !said.includes(name) && !got.has(name) && !touchedHere(rows, rel); };
 }
 
 function maxLooks(model) {
@@ -599,7 +641,7 @@ function jsonCall(text, defs) {
 
 // 2.188: why a step is needed, in one line for the card: the model's own reason, else the last thing it said before the step.
 function reasonOf(args, said) {
-  const own = String((args && args.why) || '').replace(/\s+/g, ' ').trim(); if (own) return own.slice(0, 220);
+  const own = String((args && args.why) || '').replace(/\s+/g, ' ').trim(); if (own && !/^\W*placeholder\b/i.test(own)) return own.slice(0, 220);     // 2.209: "Placeholder check" is no reason
   const l = String(said || '').replace(/```[^]*?(```|$)/g, ' ').replace(/[*_`#]/g, '').split(/\n|(?<=[.!?:])\s+/).map(x => x.trim()).filter(x => /\p{L}{2}/u.test(x)).pop() || '';
   return l.length <= 220 ? l.replace(/:$/, '.') : '';
 }
@@ -656,7 +698,7 @@ function toModelMessages(rows, dataUrl, { toolImages = true, budget = CONTEXT_CH
       const text = withFiles(r.content, d.files) + offertext.noCad(rows, rows.indexOf(r)) + (String(r.content || '').trim() ? saved : '');
       // 2.47: every message keeps the time it was sent (and the language rule) for good. Until 2.46 only the newest message
       // carried it, so each new message changed the one before it and the engine read that whole exchange again.
-      const tag = stamp && r.at && !(d.hidden) ? sentTag(r.at) : '';
+      const tag = stamp && r.at && !(d.hidden) ? sentTag(r.at, String(r.content || '')) : '';
       if (!imgs.length) { out.push({ role: 'user', content: text + tag }); continue; }
       const urls = keep.has(r) && dataUrl ? imgs.map(dataUrl).filter(Boolean) : [];
       if (!urls.length) {
@@ -1404,6 +1446,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     // The clock is read once per answer: a system prompt that changes between rounds (the minute ticking
     // over) makes the engine read the whole chat again every round.
     let sys = systemPrompt(bare ? [] : allDefs, answerStarted, null, memories, research, model, project, talk, summary, instructions, connectorNotes, tools.computer ? tools.computer.rules() : null, tools.computer ? store.messages(chatId).filter(r => r.role === 'user').map(r => String(r.content || '')).join('\n') : '', !!(tools.computer && tools.computer.terminal), tools.savedIn);
+    if (tools.notYet && !bare) sys += `\n\n${tools.notYet}`;
     // 2.45: a chat about a 3D part stays on that part. Seen on the test PC: after "carry on", Qwen found another part's
     // notes and files from an earlier chat and worked on that part instead.
     const parts = [...new Set(store.messages(chatId).filter(r => r.role === 'user' && r.data && Array.isArray(r.data.files))
@@ -1758,6 +1801,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     const tried = [];                                       // 2.194: this round's steps, for head
     let onlySetup = true, onlyLooked = !!tools.computer;   // 2.188, 2.190
     const done = [];   // 2.58: this round's results, for prog
+    if (tools.round) tools.round();
     for (let call of calls) {
       let args = {};
       try { args = call.arguments ? JSON.parse(call.arguments) : {}; } catch { args = null; }
@@ -1785,7 +1829,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       // model need not write it all again (and small models do not say it is done when it was not written).
       if (args && (call.name === 'create_document' || call.name === 'write_file') && typeof args.path === 'string' && tools.fileExists && !touchedHere(store.messages(chatId), args.path) && (await tools.fileExists(args.path)) === true) {
         const m = /^(.*?)(\.\w+)?$/s.exec(args.path.trim());
-        for (let n = 2; n < 100; n++) { const p = `${m[1]}-${n}${m[2] || ''}`; if ((await tools.fileExists(p)) !== true) { wanted = args.path; args = { ...args, path: p }; break; } }
+        for (let n = 2; n < 100; n++) { const p = `${m[1]}-${n}${m[2] || ''}`; if ((await tools.fileExists(p)) !== true || touchedHere(store.messages(chatId), p)) { wanted = args.path; args = { ...args, path: p }; break; } }
       }
       // 2.39.2: the same step with the same result a third time is not run again (models re-measure in loops).
       // 2.204: neither why it is done nor how long it took makes it another step (seen: the same "ls" eight times).
@@ -1858,7 +1902,14 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           refused = { ok: false, summary: 'arguments do not fit', text: `Error: ${call.name} was not run, because its arguments do not fit: ${c.bad.join('; ')}.\n\nThe arguments of ${call.name}:\n${(schemaText(fullByName.get(call.name).function.parameters) || '  (none)').slice(0, 3000)}` };
         }
       }
+      if (!refused && args && call.name === 'remember') { const t = callfix.notAFact(asked()) || callfix.onlyThisAnswer(args.fact, store.messages(chatId).filter(m => m.role === 'user').map(m => String(m.content || '')).join('\n')); if (t) refused = { ok: true, notWritten: true, summary: 'not a lasting fact', text: t }; }
       if (!refused && args && call.name === 'create_document') { const t = ics.instead(String((store.messages(chatId).filter(m => m.role === 'user').pop() || {}).content || ''), args.path); if (t) refused = { ok: false, notWritten: true, summary: 'a calendar file was asked for', text: t }; }
+      // 2.209: one asked-for change of a picture, made a second time on its own result (seen: twice the time, "I called it twice by mistake").
+      if (!refused && args && call.name === 'edit_picture') {
+        if (toolNames.some(n => n === 'run_python' || n === 'use_workspace') && plainEdit(args.instruction, asked())) refused = { ok: true, notWritten: true, summary: 'done on the photo itself', text: 'Not run: the picture model draws the whole photo anew, in another size. This change is made on the photo itself: with run_python and Pillow (convert("L"); ImageEnhance for light, contrast, colour and sharpness; warmer is a little more red and a little less blue; crop, resize; to straighten, rotate by a few degrees and crop the empty corners; if it is already straight, say so). Keep its size unless the user asked for another, save it under a clear name, and look at it with look_at_page before you say how it came out.' };
+        const twin = !refused && editedTwice(tried, args, asked());
+        if (twin) refused = { ok: true, notWritten: true, summary: 'already done', text: 'Not run again: you made this same change a moment ago, and the user sees the changed picture. Finish your answer. (If they want something else changed too, ask for only that.)' };
+      }
       const again = !refused && !!prev && prev.same && prev.at === changes && guarded(call.name, args); if (again) head.again();
       if (again) refused = { ok: true, notWritten: true, summary: 'already done',
         text: `Not run again: you have already done exactly this step twice in this answer, with the same result:\n${prev.text.slice(0, 600)}${prev.text.length > 600 ? "\n[…]" : ""}\nUse that result and go on to the next step of your plan (for a scan: start building the part).` };
@@ -1866,9 +1917,11 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         const mine = overScan(call.name, args, store.messages(chatId), connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir);
         if (mine) refused = { ok: false, notWritten: true, summary: `not saved over ${mine}`, text: `Not run: ${mine} is the user's scan, and this would replace it. Nothing was changed. Use another file name, for example ${mine.replace(/(\.\w+)$/, '-model$1')}.` };
       }
+      const whyNot = asksWhyNot(rowsNow()) ? { ok: true, notWritten: true, summary: 'the user said no to this', text: 'Not run, and the user was not asked again: they said no to this a moment ago, and now they only ask a question about it. Answer it in words: it is not there because they chose "Don\'t allow" when Oakbloom asked. They can say so if they want it after all.' } : null;
+      if (!refused && args !== null && connectors && connectors.has(call.name) && connectors.needsApproval(call.name) && whyNot) refused = whyNot;
       if (!refused && args !== null && connectors && connectors.has(call.name) && connectors.needsApproval(call.name)) {
         const who = connectors.connectorOf(call.name);
-        emit({ type: 'approve', id: call.id, connector: who.name, tool: who.tool, label: tools.label(call.name, args), plain: plainLines(who.tool, args), args });
+        emit({ type: 'approve', id: call.id, connector: who.name, tool: who.tool, label: tools.label(call.name, args), plain: plainLines(who.tool, args), details: details(args), args });
         const choice = await connectors.approve(call.name, call.id, signal);
         emit({ type: 'approved', id: call.id, choice });
         if (choice === 'once' || choice === 'chat') allowedHere.add(who.id);
@@ -1893,6 +1946,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         const q = (tools.computer.unread && (t => t && { refuse: t, unread: true })(tools.computer.unread(call.name, args, store.messages(chatId)))) || await tools.computer.question(call.name, args);
         const what = q && !q.refuse ? computerNo(q) : null;
         if (q && q.refuse) refused = { ok: false, summary: 'not run', text: q.refuse, setup: q.setup, ...(q.unread ? { notWritten: true } : {}) };
+        else if (what && whyNot) refused = whyNot;
         else if (what && nos.has(what)) refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: 'The user already said no to this, so they were not asked again and it was not done. Do not try it once more: say that it was not done and ask what they want instead.' };
         else if (q) {
           emit({ type: 'approve', id: call.id, connector: 'this computer', computer: true, once: true, tool: call.name, label: q.title, title: q.title, file: q.file, detail: q.detail, diff: q.diff, warn: q.warn, why: reasonOf(args, last.content) || undefined, note: q.note, all: q.all || undefined, each: q.each || undefined, args: {} });
@@ -1903,7 +1957,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           if (choice === 'once' || (choice === 'chat' && (q.all || q.each))) { tools.computer.allow(call.name, args, q, choice === 'chat'); onComputer = true; }
           else {
             nos.set(what, true);
-            refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: 'The user did not allow this, so it was not done. Do not try it in another way: ask the user what they want instead.' };
+            refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: `The user did not allow this on Oakbloom's card, so it was not done. Nothing else stood in the way (no rights were missing).${/recycle bin/i.test(q.warn || '') ? ' It would have gone to the Recycle Bin.' : ''} Do not try it in another way: ask the user what they want instead.` };   // 2.209: it offered "the Recycle Bin instead", and admin rights
           }
         }
       }
@@ -1922,7 +1976,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       }
       else {
         if (call.name === 'look_at_page') looks++; else onlyLooked = false;
-        const run = call.name === 'create_document' && speaksOfFormulas(rowsNow()) ? { ...args, typedTotals: true } : args;
+        const run = call.name === 'create_document' && speaksOfFormulas(rowsNow()) ? { ...args, typedTotals: true } : /^run_(python|javascript)$/.test(call.name) ? { ...args, others: othersFile(store.messages(chatId)) } : args;
         result = await tools.execute(call.name, run, signal, progress => emit({ type: 'step', id: call.id, name: call.name, status: 'running', progress }));
       }
       // 2.182: a program the user named is not there: the card offers to install it, and this answer ends with that offer.
@@ -1983,6 +2037,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         if (n >= 3) result = { ...result, text: `${result.text}\n[Oakbloom: the same answer for the ${n}${n === 3 ? 'rd' : 'th'} time. Another try like it will end the same way. Do it in a really different way, or stop and tell the user plainly what cannot be done.]` };
       }
       if (!refused) done.push({ name: call.name, ok: connectors && connectors.has(call.name) ? !BP.failed(result) : result.ok !== false, text: result.text, notWritten: result.notWritten });
+      // 2.209: the same document under a second name: the user finds two files, and the answer names one (seen with a translated contract).
+      if (call.name === 'create_document' && args && result.ok && !refused) { const twin = sameDocument(tried, args); if (twin) result.text += `\nNote: ${twin}, made a moment ago in this answer, holds nearly the same text and is still there. Say in your answer that there are two files and which one to use.`; }
       tried.push({ name: call.name, args, ok: result.ok, text: result.text, setup: result.setup, notWritten: !!refused || result.notWritten, made: !!(result.file || (result.files && result.files.length)), bad: !!(result.faults && result.faults.length) || /^\d+ error/.test(String(result.summary || '')), onComputer });
       let sketchEnd;                                         // 2.130: where the sketches end in the result of a finished build
       if ((call.name === 'part_sketches' || traced) && result.scan) {
@@ -2075,4 +2131,4 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   emit({ type: 'done', stats: totals() });
 }
 
-module.exports = { run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
+module.exports = { plainEdit, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, othersFile, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };

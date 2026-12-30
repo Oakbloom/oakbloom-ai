@@ -583,7 +583,8 @@ header .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; 
   aside, #ask, .hint, #gone, .talk-bar, .actions, .act, .menu-btn, header button, .setup, .welcome, .msg .bar, .msg .speed, .code-bar .copy, .code-bar .fold { display: none !important; }
   html, body, #main, #log { height: auto !important; overflow: visible !important; background: #fff !important; color: #111; }
   body { display: block !important; }
-  #main { display: block !important; margin: 0 !important; }
+  #main { display: block !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+  #main > header { border: 0 !important; box-shadow: none !important; }
   /* 2.206: WebKit (the window on Linux) can't split a flex box over pages: lines were cut at the page's foot and an empty page came last. */
   #log { display: block !important; padding-bottom: 0; }
   #log > .msg { margin-bottom: 18px; }
@@ -690,6 +691,16 @@ body.setup-busy #pic-models button, body.setup-busy #pic-actions button { opacit
 /* 2.120: speech: a low strip, then the player */
 .sound .pic-wait { aspect-ratio: auto; min-height: 84px; gap: 10px; }
 .picture audio { display: block; width: 100%; }
+.player { display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.player audio { display: none; }
+.player-play { flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: var(--panel); color: var(--ink); cursor: pointer; }
+.player-play:hover { color: var(--accent); }
+.player-play:focus-visible, .player-at:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.player-at { flex: 1; min-width: 0; height: 4px; margin: 8px 0; border-radius: 2px; appearance: none; -webkit-appearance: none; cursor: pointer; background: linear-gradient(to right, var(--accent) var(--done, 0%), var(--line) var(--done, 0%)); }
+.player-at::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; border: 0; background: var(--accent); }
+.player-at:disabled { cursor: default; }
+.player-time { flex: none; font-size: 13px; color: var(--quiet); font-variant-numeric: tabular-nums; }
+@media print { .player { display: none; } }
 @media print { .pic-actions { display: none !important; } }
 
 /* 2.37: asking before a connector's action */
@@ -699,7 +710,7 @@ body.setup-busy #pic-models button, body.setup-busy #pic-actions button { opacit
 ul.approve-list { padding: 0 0 0 16px; color: var(--ink); line-height: 1.5; }
 .approve-args { margin: 6px 0 0 24px; font-size: 12.5px; color: var(--quiet); }
 .approve-args summary { cursor: pointer; }
-.approve-args pre { max-height: 220px; overflow: auto; }
+.approve-args pre { max-height: 320px; overflow: auto; margin: 6px 0; padding: 8px 10px; background: var(--code); border-radius: 8px; font: 12.5px/1.45 "Cascadia Mono", Consolas, monospace; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .pc-what { margin: 8px 0 0 24px; padding: 8px 10px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code); border-radius: 8px; font: 12.5px/1.45 "Cascadia Mono", monospace; }
 .pc-file { font-family: monospace; }
 .pc-what .gone-line { color: var(--bad); } .pc-what .new-line { color: var(--accent); }

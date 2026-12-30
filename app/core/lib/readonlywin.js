@@ -14,8 +14,10 @@ function folderOf(name, e) {
 }
 const VAR = /^\$(?:\{(home|env:\w+)\}|(env:\w+|home)(?![\w:?]))/i;
 const LIT = "(?:'[^'\u2018-\u201b\\r\\n]*'|\"[^\"$`\u201c-\u201e\\r\\n]*\"|\\d+(?:\\.\\d+)?(?:[KMGT]B)?|\\$true|\\$false|\\$null|\\(Get-Date\\)(?:\\.Add(?:Days|Hours|Minutes)\\(-?\\d+\\))?)";
-const PROP = '\\$_(?:\\.\\w+)+(?![\\w(\\[])', TEST = `(?:-not\\s+)?(?:${PROP}(?:\\s+-[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch)\\s+${LIT})?)`;
-const FILTER = new RegExp(`^\\{\\s*${TEST}(?:\\s+-(?:and|or)\\s+${TEST})*\\s*\\}`, 'i');           // { $_.Status -eq 'Error' -and ... }
+const PROP = '\\$_(?:\\.\\w+)+(?![\\w(\\[])', TEST = `(?:-not\\s+)?(?:${PROP}(?:\\s+-[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch)\\s+${LIT}|\\s+-[ci]?(?:not)?in\\s+(?:@\\(\\s*${LIT}(?:\\s*,\\s*${LIT})*\\s*\\)|${LIT}(?:\\s*,\\s*${LIT})*))?)`;
+// 2.209: ( ) around such comparisons and nothing else: whatever else a bracket holds in PowerShell can be a command that runs.
+const TESTS = `${TEST}(?:\\s+-(?:and|or)\\s+${TEST})*`, PART = `(?:${TEST}|(?:-not\\s+)?\\(\\s*${TESTS}\\s*\\))`;
+const FILTER = new RegExp(`^\\{\\s*${PART}(?:\\s+-(?:and|or)\\s+${PART})*\\s*\\}`, 'i');           // { $_.Status -eq 'Error' -and ... }
 const TABLE = new RegExp(`^@\\{\\s*\\w+\\s*=\\s*${LIT}(?:\\s*,\\s*${LIT})*(?:\\s*[;\\n]\\s*\\w+\\s*=\\s*${LIT}(?:\\s*,\\s*${LIT})*)*\\s*;?\\s*\\}`, 'i');   // @{LogName='System'; Level=2}
 
 // Splits a command line into commands of plain words. null: something in it that this file does not follow.
@@ -33,9 +35,11 @@ function split(text, e = env()) {
       if (whole && !/[\s|;)]/.test(c)) return null;
       if (c === "'") {
         const m = /^'((?:[^'\u2018-\u201b]|'')*)'/.exec(rest); if (!m) return null;
+        if (!w) w = { t: '', quoted: true, text: true };
         add(m[1].replace(/''/g, "'"), true); i += m[0].length; continue;
       }
       if (c === '"') {
+        if (!w) w = { t: '', quoted: true, text: true };
         add('', true); i++;
         for (;;) {
           if (i >= s.length || s[i] === '`' || /[\u201c-\u201e]/.test(s[i])) return null;
@@ -151,6 +155,8 @@ delete PROG.where; delete PROG.findstr;
 
 // One simple command that only looks: the folder the next one runs in. null: it does more, or it is not known.
 function looksOnce([name, ...a], at) {
+  // 2.209: a line of text to show ("---", "not there"), quoted from its first letter: PowerShell writes it out. One that could be a command's name is asked about.
+  if (name.text && !a.length && /^[-=*_#]+$|\s|:$/.test(name.t)) return at;
   if (name.quoted || name.block || name.table) return null;
   let n = name.t.toLowerCase();
   if (/^(cd|chdir|sl|set-location)$/.test(n)) return a.length !== 1 || flag(a[0]) || !plain(a[0].t) || /^[A-Za-z]:$/.test(a[0].t) ? null : path.resolve(at, a[0].t);
@@ -205,27 +211,42 @@ function showsEach(command, cwd) {
   return names.length <= 2000 && names.filter(n => like.test(n)).every(n => mayRead(path.join(dir, n), cwd));
 }
 // 2.203: "$folders = @('…', '…'); Get-ChildItem $folders": the texts are put where the name stands, and that is judged. The name must be
-// the model's own and set once; inside quotes nothing is put in, so a name there is asked about as before.
+// the model's own and set once; 2.209: also inside "…" when it is one text ("$d\a.txt").
 const TEXT = String.raw`(?:'[^'\u2018-\u201b\r\n]*'|"[^"\x60\u201c-\u201e\r\n]*")`, SET = new RegExp(String.raw`^\s*\$([A-Za-z]\w*)\s*=\s*(?:@\(\s*(${TEXT}(?:\s*,\s*${TEXT})*)\s*\)|(${TEXT}(?:\s*,\s*${TEXT})*))\s*(?:;|\r?\n)`);
 function filledIn(command) {
   let s = String(command || '');
   for (let n = 0; n < 5; n++) {
     const m = SET.exec(s); if (!m) return s;
     const k = m[1].toLowerCase(); if (/^(?:home|env|true|false|null|input|args|this|pwd|host|error|profile|\w*preference|ps\w+)$/.test(k)) return s;
-    let out = '';
-    for (const p of s.slice(m[0].length).match(new RegExp(`${TEXT}|\\$\\w+|[\\s\\S]`, 'g')) || []) out += p.toLowerCase() === '$' + k ? `\0` : p;
+    let out = ''; const one = m[3] && m[3].match(new RegExp(TEXT, 'g')).length === 1 ? m[3].slice(1, -1) : null, inText = new RegExp(`\\$${k}(?!\\w)`, 'ig');
+    for (const p of s.slice(m[0].length).match(new RegExp(`${TEXT}|"[^"\\x60\\u201c-\\u201e\\r\\n]*"|\\$\\w+|[\\s\\S]`, 'g')) || []) {
+      if (p.length > 2 && p[0] === '"' && p.search(inText) >= 0) {
+        if (one === null || /["$`\u201c-\u201e]/.test(one) || new RegExp(`\\$${k}[:?]`, 'i').test(p)) return s;
+        out += p.replace(inText, () => one);
+      } else out += p.toLowerCase() === '$' + k ? `\0` : p;
+    }
     if (/\0\s*(?:[-+*/%]?=|\+\+|--)|\0[\w:.[({'"$]|[\w:.\])}'"$@&]\0/.test(out)) return s;                         // set again, a part of it, or joined to something
     s = out.replace(/\0/g, () => m[2] || m[3]);
   }
   return s;
 }
+// 2.209: "if (Test-Path X) { look } else { 'not there' }": the question and each branch are judged by themselves. No branch in a branch.
+// (Seen: a file to be deleted was looked at this way first, so the user got two questions for one deletion.)
+const QT = String.raw`(?:'[^'\r\n]*'|"[^"\x60\r\n]*")`, INNER = String.raw`((?:${QT}|[^'"\x60#{}])*)`;
+const IF = new RegExp(String.raw`^((?:${QT}|[^'"\x60#{}])*?[;\n]|)\s*if\s*\(\s*((?:-not|!)\s*\(\s*)?(Test-Path\s(?:${QT}|[^'"\x60#{}();|])*)\)\s*(\)?)\s*\{${INNER}\}(?:\s*else\s*\{${INNER}\})?`, 'i');
+const WORD = /^\s*(?:'[\p{L}\d ]+'|"[\p{L}\d ]+")\s*;?\s*$/u;                         // { "yes" }: a branch that is one quoted word only writes it out
+function walk(text, at) {                                    // the folder it ends in, or null: something in it does more than look
+  const m = /[\u2018-\u201e]/.test(text) ? null : IF.exec(text);
+  if (!m) { const cmds = split(text); return cmds && cmds.length && cmds.every(c => (at = looksOnce(c, at)) !== null) ? at : null; }
+  if (!!m[2] !== !!m[4]) return null;
+  if (m[1].trim() && (at = walk(m[1], at)) === null) return null;
+  if (walk(m[3], at) !== at || ![m[5], m[6] || ''].every(x => !x.trim() || WORD.test(x) || walk(x, at) === at)) return null;
+  const rest = text.slice(m[0].length); return rest.trim() ? walk(rest, at) : at;
+}
 // Does this command only look? cwd: the folder it runs in.
 function onlyLooks(command, cwd = os.homedir()) {
   if (onlySums(command) || (!/^[\\/]{2}/.test(cwd) && showsEach(command, cwd))) return true;
-  const cmds = split(filledIn(command));
-  if (!cmds || !cmds.length || /^[\\/]{2}/.test(cwd)) return false;
-  let at = cwd;
-  return cmds.every(c => (at = looksOnce(c, at)) !== null);
+  return !/^[\\/]{2}/.test(cwd) && walk(filledIn(command), cwd) !== null;
 }
 
 module.exports = { onlyLooks, looksOnce, mayRead, split };

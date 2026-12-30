@@ -127,12 +127,46 @@ const grep = (a, cwd) => {
   const rest = a.filter((w, i) => !flag(w) && !(i > 0 && /^(-[ABCm]|--(context|max-count|after-context|before-context))$/.test(a[i - 1].t)) && !(e >= 0 && i === e + 1));
   const files = e >= 0 ? rest : rest.slice(1);
   if (rest[0] && rest[0].glob) return false;                    // files in the pattern's place (grep -eroot ~/.ssh/*)
-  if (deep) return files.length > 0 && files.every(w => !w.glob && !SECRET.test(w.t) && ['/etc', '/usr', '/var/log', '/sys', '/boot'].some(d => under(path.resolve(cwd, w.t), d)) && mayRead(w.t, cwd));
+  if (deep) return files.length > 0 && files.every(w => (!w.glob || (/\/\*\.\w+$/.test(w.t) && reads()([w], cwd))) && !SECRET.test(w.t) && ['/etc', '/usr', '/var/log', '/sys', '/boot'].some(d => under(path.resolve(cwd, w.t), d)) && mayRead(w.t, cwd));
   return reads()(files, cwd);
 };
 const head = (a, cwd) => { if (!only(/^(-\d+|-[qvz]*([nc][+-]?\d*[bkKMG]?)?|--(lines|bytes)(=[+-]?\d+[bkKMG]?)?|--(quiet|silent|verbose|zero-terminated))$/)(a)) return false; return reads()(a.filter((w, i) => !(i > 0 && /^-[nc]$/.test(a[i - 1].t))), cwd); };
 
+// 2.209: "optimize my PC" with Qwen 4: half of the questions were about commands that only show how the computer is doing.
+const only1 = (re, wd = null) => a => a.every(w => !w.glob && (flag(w) ? re.test(w.t) : !!wd && wd.test(w.t)));      // every option and every word is one of these
+const times = a => { const n = words(a).length; return n === 0 || n === 2; };                                       // "vmstat 1" alone never ends
+// awk's program is code: it may print what it reads, and nothing else. What is not followed here is asked about.
+function awkShows(p) {
+  if (/[#@\\]|\b(system|getline|close|fflush|ENVIRON|PROCINFO|SYMTAB|FUNCTAB|ARGV|ARGC|ARGIND)\b/.test(p.replace(/\\[nt."$]/g, ''))) return false;
+  let round = 0, curly = 0;
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === '"') { i++; while (i < p.length && p[i] !== '"') i += p[i] === '\\' ? 2 : 1; if (i >= p.length) return false; }
+    else if (c === '/') {                                          // a pattern, or a division
+      const m = /^\/([^\/"\n]*)\//.exec(p.slice(i));
+      if (m) { if (/[(){}<>|]|\[[^\]]*$/.test(m[1])) return false; i += m[0].length - 1; } else if (p.indexOf('/', i + 1) >= 0) return false;
+    } else if (c === '(') round++; else if (c === ')') round--;
+    else if (c === '{') curly++; else if (c === '}') curly--;
+    else if (c === '|') { if (p[i + 1] !== '|') return false; i++; }
+    else if (round > 0 && /^print/.test(p.slice(i))) return false;   // for (…; …; print > "file")
+    else if (c === '>' && curly > 0 && round <= 0) return false;   // print > "file"
+    if (round < 0 || curly < 0) return false;
+  }
+  return round === 0 && curly === 0;
+}
+const awk = (a, cwd) => {
+  let i = 0; for (; i < a.length && flag(a[i]); i++) { if (a[i].glob && !a[i].quoted) return false; if (/^-[Fv]$/.test(a[i].t)) { if (!a[++i]) return false; } else if (!/^-(F.+|v\w+=.*)$/.test(a[i].t)) return false; }
+  return !!a[i] && a[i].quoted && awkShows(a[i].t) && !a.slice(i + 1).some(flag) && reads()(a.slice(i + 1), cwd);
+};
+
 const OK = {
+  awk, gawk: awk, zramctl: only1(/^(-[nb]|--(noheadings|bytes|raw|output-all|output=[\w,%-]+))$/, /^\/dev\/zram\d+$/),
+  swapon: a => a.some(w => /^(-s|--summary|--show(=.*)?)$/.test(w.t)) && only1(/^(-s|--(summary|show(=[\w,]+)?|noheadings|raw|bytes))$/)(a),
+  sysctl: a => a.length > 0 && only1(/^(-[aAnNe]+|--(all|names|values|ignore))$/, /^[\w./-]+$/)(a),                          // "name=value" writes
+  'tuned-adm': a => a.length > 0 && a.length < 3 && /^(active|list|recommend|verify)$/.test(a[0].t) && only1(/^$/, /^\w+$/)(a), powerprofilesctl: a => a.length === 0 || (a.length === 1 && /^(get|list|list-holds)$/.test(a[0].t)),
+  cpupower: a => a.length > 0 && /^(frequency-info|idle-info|info)$/.test(a[0].t) && only1(/^-[a-z]$|^--[a-z-]+$/, /^(frequency-info|idle-info|info)$/)(a), vmstat: both(only1(/^-[afmnsdDtwy]+$/, /^\d+$/), times), iostat: both(only1(/^-[cdhkmNstxyz]+$/, /^\d+$/), times),
+  top: a => a.some(w => /^-b/.test(w.t)) && a.some(w => /^-b?n\d*$/.test(w.t)) && only1(/^-(b|b?n\d*|[Hci1]|o|w\d*)$/, /^(\d+|[+-]?%?[A-Z]+)$/)(a),
+  btrfs: a => words(a).length >= 2 && /^(filesystem|fi) (usage|df|show)$|^subvolume list$|^scrub status$/.test(words(a).slice(0, 2).join(' ')) && only1(/^(-[hTt]|--(human-readable|si|raw))$/, /^[\w./-]+$/)(a), 'gnome-extensions': first('list', 'info', 'show'),
   command: a => a.length > 1 && /^-[vV]$/.test(a[0].t), type: only(/^-[atpP]+$/),               // 2.201: is there such a program?
   pwd: () => true, true: () => true, false: () => true, echo: () => true, printf: without(/^-v/), uname: () => true, uptime: () => true, free: () => true, nproc: () => true, arch: () => true,
   whoami: () => true, id: () => true, groups: () => true, basename: () => true, dirname: () => true, which: () => true, whereis: () => true, realpath: () => true, readlink: () => true,
@@ -154,9 +188,9 @@ const OK = {
   hostnamectl: a => none(a) || (a.length === 1 && a[0].t === 'status'), timedatectl: both(without(REMOTE), first('', 'status', 'show', 'list-timezones', 'timesync-status')), localectl: both(without(REMOTE), first('', 'status', 'list-locales', 'list-keymaps')),
   loginctl: both(without(REMOTE), first('', 'list-sessions', 'list-users', 'session-status', 'show-session', 'user-status')),
   systemctl: both(without(REMOTE), first('', 'status', 'show', 'cat', 'is-active', 'is-enabled', 'is-failed', 'is-system-running', 'get-default', 'list-units', 'list-unit-files', 'list-timers', 'list-sockets', 'list-dependencies', 'list-jobs')),
-  'systemd-analyze': a => none(a) || (a.length === 1 && ['time', 'blame', 'critical-chain'].includes(a[0].t)), coredumpctl: a => none(a) || (words(a)[0] === 'list' || words(a)[0] === 'info') && only(/^--(no-pager|since|until|reverse)(=.*)?$/)(a), resolvectl: first('', 'status', 'query', 'dns', 'statistics'),
+  'systemd-analyze': a => only1(/^--(no-pager|user|system|fuzz=\w+)$/, /^[\w@.-]+$/)(a) && (words(a).length === 0 || (words(a).length === 1 && /^(time|blame)$/.test(words(a)[0])) || words(a)[0] === 'critical-chain'), coredumpctl: a => none(a) || (words(a)[0] === 'list' || words(a)[0] === 'info') && only(/^--(no-pager|since|until|reverse)(=.*)?$/)(a), resolvectl: first('', 'status', 'query', 'dns', 'statistics'),
   rpm: a => a.length > 0 && /^(-q[a-zA-Z]*|--query)$/.test(a[0].t) && a.slice(1).every(w => !flag(w) || /^(-q?[ailcdsRfpv]+|--(all|info|list|query|last|changelog|requires|provides|scripts|file|whatprovides|whatrequires|qf|queryformat|configfiles)(=.*)?)$/.test(w.t)) && !a.some(w => /%\(|%\{lua/i.test(w.t)),
-  flatpak: first('list', 'info', 'remotes', 'search', 'history', 'remote-ls', 'remote-info'), fwupdmgr: first('get-devices', 'get-history', 'get-remotes'),
+  flatpak: first('list', 'info', 'remotes', 'search', 'history', 'remote-ls', 'remote-info'), strings: both(only(/^-(a|n\d*|\d+)$/), (a, cwd) => reads()(a.filter(w => !/^\d+$/.test(w.t)), cwd)), fwupdmgr: first('get-devices', 'get-updates', 'get-upgrades', 'security', 'get-history', 'get-remotes'),
   mokutil: a => a.length === 1 && /^(--sb-state|--list-enrolled|-l|--list-new|-N)$/.test(a[0].t), rfkill: first('', 'list'), boltctl: first('', 'list', 'info'), lsinitrd: none,
   efibootmgr: a => a.every(w => /^(-v|-u|--verbose|--unicode)$/.test(w.t)), grubby: a => a.length === 1 && /^--(info=.*|default-kernel|default-index|default-title)$/.test(a[0].t),
   bluetoothctl: a => a.length > 0 && ['show', 'devices', 'info', 'list'].includes(a[0].t), pactl: both(without(/^(-s|--s)/), first('info', 'list', 'get-default-sink', 'get-default-source', 'get-sink-volume', 'get-source-volume', 'get-sink-mute', 'get-source-mute')), wpctl: first('status', 'inspect', 'get-volume'),
@@ -173,7 +207,9 @@ const OK = {
   },
 };
 OK.dnf = OK.dnf5 = a => {
-  if (!a.every(w => !flag(w) || /^(-q|-C|--quiet|--cacheonly|--installed|--available|--upgrades|--all|--enabled|--disabled|--showduplicates|--refresh|--userinstalled|--latest-limit=\d+|--enablerepo=[\w*-]+|--disablerepo=[\w*-]+|--repo=[\w*-]+)$/.test(w.t))) return false;
+  if (a.length === 1 && /^--(help|version)$/.test(a[0].t)) return true;
+  if (a.some(w => w.t === '--assumeno')) { const w = words(a); return only1(/^(--assumeno|-q|-C|--quiet|--cacheonly|--refresh)$/, /^[\w+@:][\w.+@:-]*$/)(a) && /^(install|remove|autoremove|upgrade|update)$/.test(w[0] || '') && !w.some(t => /\.rpm$/.test(t)); }   // what would happen
+  if (!a.every(w => !flag(w) || /^(-q|-C|--quiet|--cacheonly|--installed|--available|--upgrades|--all|--enabled|--disabled|--showduplicates|--refresh|--userinstalled|--unneeded|--extras|--autoremove|--duplicates|--installonly|--latest-limit=-?\d+|--enablerepo=[\w*-]+|--disablerepo=[\w*-]+|--repo=[\w*-]+)$/.test(w.t))) return false;
   const w = words(a);
   return /^(info|list|search|repoquery|provides|repolist|repoinfo|check-upgrade|check-update|updateinfo|advisory)$/.test(w[0] || '') || (/^(history|group|module|copr)$/.test(w[0] || '') && /^(list|info)$/.test(w[1] || ''));
 };
@@ -213,7 +249,7 @@ function gitLooks(a, cwd) {
 }
 OK.git = gitLooks;
 
-const NAMES = new Set(['ls', 'stat', 'find', 'du', 'df', 'tree', 'readlink', 'realpath', 'basename', 'dirname', 'which', 'whereis', 'echo', 'printf', 'findmnt', 'rpm', 'dnf', 'dnf5', 'command', 'type', 'git']);
+const NAMES = new Set(['ls', 'stat', 'find', 'du', 'df', 'tree', 'readlink', 'realpath', 'basename', 'dirname', 'which', 'whereis', 'echo', 'printf', 'findmnt', 'rpm', 'dnf', 'dnf5', 'command', 'type', 'git', 'btrfs', 'zramctl']);
 
 // "blender --version": a program of the system itself, asked only for its version.
 const NOT_ASKED = /^(reboot|poweroff|halt|shutdown|init|telinit|runlevel)$/;
@@ -236,10 +272,30 @@ function looksOnce([name, ...args], at) {
   if (!NAMES.has(name.t) && args.some(w => !flag(w) && w.t && fs.existsSync(path.resolve(at, w.t)) && !mayRead(w.t, at))) return null;
   return at;
 }
+// 2.209: "for s in cups bluetooth; do printf "%s %s\n" "$s" "$(systemctl is-active $s)"; done": the loop is written out, once for each plain
+// word, and that is judged. The name is a small one of the model's own (never PATH), and pieces in quotes stay whole.
+const PIECE = String.raw`(?:'[^']*'|"(?:[^"\x60\\]|\\[ntr])*"|[^'"\x60\\#])`, LOOP = new RegExp(String.raw`^(${PIECE}*?(?:[;\n]|&&)|)\s*for\s+([a-z][a-z_]{0,19})\s+in\s+([\w@.:+\/-]+(?:[ \t]+[\w@.:+\/-]+){0,60})\s*[;\n]\s*do\s(${PIECE}*?)[;\n]\s*done(?=\s*(?:$|[;\n|]))`);
+function writtenOut(text) {
+  let s = text;
+  for (let n = 0; n < 4; n++) {
+    const m = LOOP.exec(s); if (!m) return s;
+    const name = new RegExp(`\\$(?:${m[2]}(?!\\w)|\\{${m[2]}\\})`, 'g'), parts = m[4].match(/'[^']*'|[^']+/g) || [];
+    if (/\b(?:for|while|until|do|done|read|unset|export)\b/.test(m[4].replace(/'[^']*'|"[^"]*"/g, '')) || parts.some(p => p[0] === "'" && p.search(name) >= 0) || new RegExp(`\\b${m[2]}=`).test(m[4])) return s;
+    s = `${m[1]} ${m[3].trim().split(/\s+/).map(v => m[4].replace(name, () => v)).join('\n')}\n${s.slice(m[0].length).replace(/^\s*\|/, ' : |')}`.replace(/\n : \|/, ' |');
+  }
+  return s;
+}
+// "$(systemctl is-active cups)" between double quotes, for echo and printf alone: what it gives is only shown. The mark stands for it.
+const GIVEN = '\ue000';
+function withGiven(text, cwd) {
+  if (text.includes(GIVEN) || text.includes('$((') || /\bcd\b/.test(text)) return text;
+  return text.replace(/'[^']*'|"[^"`]*"/g, q => (q[0] === "'" ? q : q.replace(/\$\(([^()'"`$\\]*)\)/g, (all, c) => (onlyLooks(c, cwd) ? GIVEN : all))));
+}
 // Does this command only look? cwd: the folder it runs in.
 function onlyLooks(command, cwd = os.homedir()) {
-  const cmds = split(String(command).replace(/\$\?/g, '0'));      // "$?" is a number, the exit code
+  const cmds = split(withGiven(writtenOut(String(command).replace(/\$\?/g, '0')), cwd));      // "$?" is a number, the exit code
   if (!cmds || !cmds.length) return false;
+  if (cmds.some(c => c.some(w => w.t.includes(GIVEN)) && !(/^(?:echo|printf)$/.test(c[0].t) && !c[0].quoted))) return false;
   let at = cwd;
   return cmds.every(c => (at = looksOnce(c, at)) !== null);
 }

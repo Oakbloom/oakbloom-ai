@@ -3,7 +3,7 @@ name: Windows computer
 
 on:
   pull_request:
-    paths: ['app/core/update.ps1', 'app/core/fullspeed.ps1', 'test-setup/fullspeed_windows_test.js', 'app/core/lib/update.js', 'test-setup/update_*windows_test.ps1', 'app/core/lib/computer.js', 'app/core/lib/computerwin.js', 'app/core/lib/readonlywin.js', 'app/core/lib/samejob.js', 'app/core/lib/searchfiles.js', 'app/core/lib/pdf.js', 'app/core/lib/programs.js', 'app/core/lib/installs.js', 'app/core/lib/ownpages.js', 'app/core/lib/preview.js', 'test-setup/t188_*', 'test-setup/t182_programs_unit.js', 'app/core/terminal.js', 'app/core/lib/platform.js', 'app/core/lib/chatfiles.js', 'test-setup/t184_*', 'app/core/picture.ps1', 'app/start.ps1', 'app/stop.ps1', 'app/uninstall.ps1', 'test-setup/t176_*', 'test-setup/t178_documents_unit.js', 'app/core/lib/mcp.js', 'app/core/cad/oak_speed.py', 'app/core/cad/oak_cq.py', 'test-setup/t204_*', 'app/core/lib/attached.js', 'app/core/lib/notasked.js', 'test-setup/t212_*', 'test-setup/t213_*', '.github/workflows/windows-computer.yml']
+    paths: ['app/core/update.ps1', 'app/core/fullspeed.ps1', 'test-setup/fullspeed_windows_test.js', 'app/core/lib/update.js', 'test-setup/update_*windows_test.ps1', 'app/core/lib/computer.js', 'app/core/lib/computerwin.js', 'app/core/lib/readonlywin.js', 'app/core/lib/samejob.js', 'app/core/lib/searchfiles.js', 'app/core/lib/pdf.js', 'app/core/lib/programs.js', 'app/core/lib/installs.js', 'app/core/lib/ownpages.js', 'app/core/lib/preview.js', 'test-setup/t188_*', 'test-setup/t182_programs_unit.js', 'app/core/terminal.js', 'app/core/lib/platform.js', 'app/core/lib/chatfiles.js', 'test-setup/t184_*', 'app/core/picture.ps1', 'app/start.ps1', 'app/stop.ps1', 'app/uninstall.ps1', 'test-setup/t176_*', 'test-setup/t178_documents_unit.js', 'app/core/lib/mcp.js', 'app/core/cad/oak_speed.py', 'app/core/cad/oak_cq.py', 'test-setup/t204_*', 'app/core/lib/attached.js', 'app/core/lib/notasked.js', 'test-setup/t212_*', 'test-setup/t213_*', 'app/core/lib/engine.js', 'app/core/lib/setup.js', 'test-setup/t221_*', '.github/workflows/windows-computer.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,7 @@ jobs:
       - name: Files made in deleted chats go to the Recycle Bin
         run: node test-setup/t184_chat_files_unit.js
       - run: node test-setup/t195_projects_unit.js
+      - run: node test-setup/t221_voice_threads_unit.js
       - run: node test-setup/t203_attached_unit.js
       - run: node test-setup/t212_saved_picture_unit.js
       - run: node test-setup/t213_not_asked_unit.js

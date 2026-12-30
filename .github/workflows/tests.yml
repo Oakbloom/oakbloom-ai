@@ -207,6 +207,14 @@ jobs:
           node test-setup/t212_saved_picture_unit.js
           node test-setup/t213_not_asked_unit.js
           node test-setup/t214_chat_end_unit.js
+          node test-setup/t216_edit_twice_unit.js
+          node test-setup/t218_kept_files_unit.js
+          node test-setup/t219_not_yet_unit.js
+          node test-setup/t220_hidden_browser_unit.js
+          node test-setup/t221_voice_threads_unit.js
+          node test-setup/t217_tune_looks_unit.js
+          node test-setup/t217_part_failed_unit.js
+          node test-setup/t217_services_unit.js
           node test-setup/t203_first_unit.js
           node test-setup/t204_wayback_unit.js
           node test-setup/t206_offline_unit.js
@@ -216,6 +224,8 @@ jobs:
           node test-setup/t206_hole_steps_unit.js
           node test-setup/t206_lip_room_unit.js
           node test-setup/t207_added_steps_unit.js
+          node test-setup/t208_room_corners_unit.js
+          node test-setup/t208_added_follow_unit.js
           node test-setup/t206_ball_boss_unit.js
           node test-setup/t206_scan_say_unit.js
           node test-setup/t206_outline_sizes_unit.js

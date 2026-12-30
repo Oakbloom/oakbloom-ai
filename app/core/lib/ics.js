@@ -2,6 +2,33 @@
 // TRIGGER:-PT1D, no UID and no DTSTAMP). What has only one meaning is put right; nothing else is touched.
 'use strict';
 const crypto = require('node:crypto');
+// 2.209: the model wrote the time zone out from memory (seen: Europe/Stockholm at +0200, one hour off for a calendar that trusts it). When its
+// numbers are not that zone's, the times are written in UTC, which every calendar shows in the user's own time, and the block goes.
+function away(zone, ms) {                                    // minutes from UTC in that zone at that moment; null: no such zone
+  try { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(ms).map(x => [x.type, x.value]));
+    return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ms) / 60000); } catch { return null; }
+}
+function zones(t, said) {
+  const BLOCK = /^BEGIN:VTIMEZONE\r?\n[\s\S]*?^END:VTIMEZONE[ \t]*\r?\n?/gm, wrong = new Set(), year = +((/^DTSTART[^:\r\n]*:(\d{4})/m.exec(t.replace(BLOCK, '')) || [])[1] || 2027);
+  for (const b of t.match(BLOCK) || []) {
+    const zone = (/^TZID:([^\r\n]+?)\s*$/m.exec(b) || [])[1], real = [0, 6].map(m => zone && away(zone, Date.UTC(year, m, 10))); if (real.includes(null) || !zone) continue;
+    const told = [...b.matchAll(/^TZOFFSETTO:([-+])(\d\d)(\d\d)/gm)].map(m => (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]));
+    if (told.some(x => !real.includes(x))) wrong.add(zone);
+  }
+  // Named in an event, but not in the file: every zone must be (RFC 5545), and some calendars guess or refuse.
+  const there = new Set((t.match(BLOCK) || []).map(b => (/^TZID:([^\r\n]+?)\s*$/m.exec(b) || [])[1])), missing = new Set([...t.matchAll(/^(?:DTSTART|DTEND);TZID="?([^":;\r\n]+)"?:/gm)].map(m => m[1]).filter(z => !there.has(z) && away(z, Date.UTC(year, 0, 10)) !== null));
+  const bad = [...wrong]; for (const z of missing) wrong.add(z);
+  if (!wrong.size) return t;
+  const before = t;
+  t = t.replace(BLOCK, b => (wrong.has((/^TZID:([^\r\n]+?)\s*$/m.exec(b) || [])[1]) ? '' : b));
+  t = t.replace(/^BEGIN:VEVENT\r?\n[\s\S]*?^END:VEVENT[ \t]*$/gm, ev => (/^RRULE/m.test(ev) ? ev : ev.replace(/^(DTSTART|DTEND);TZID="?([^":;\r\n]+)"?:(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)[ \t]*$/gm, (m, k, z, ...d) => {
+    if (!wrong.has(z)) return m; const at = Date.UTC(+d[0], d[1] - 1, +d[2], +d[3], +d[4], +d[5]); let ms = at - away(z, at) * 60000; ms = at - away(z, ms) * 60000;
+    return `${k}:${new Date(ms).toISOString().replace(/[-:]|\.\d+/g, '')}`; })));
+  if (t === before) return t;
+  if (bad.length) said.push(`the hours of the time zone ${bad.join(', ')} were wrong and are taken out; the times are in UTC now and show right in the user's calendar`);
+  if (missing.size) said.push(`the time zone ${[...missing].join(', ')} was named but not in the file; the times are in UTC now and show right in the user's calendar`);
+  return t;
+}
 function mend(text, now = new Date()) {
   const said = []; if (typeof text !== 'string' || !/^BEGIN:VCALENDAR\s*$/m.test(text)) return { text, said };
   let t = text.replace(/^(TRIGGER[^:\r\n]*:[-+]?P)T(\d+)([DW])[ \t]*$/gm, (m, a, n, u) => { said.push(`${m.trim()} is no valid time, it is now ${a.replace(/^.*:/, 'TRIGGER:')}${n}${u}`); return a + n + u; });
@@ -12,6 +39,7 @@ function mend(text, now = new Date()) {
     if (!add.length) return ev; said.push(`${add.map(x => x.split(':')[0]).join(' and ')} added, which every event must have`);
     const nl = /\r\n/.test(ev) ? '\r\n' : '\n'; return ev.replace(/^BEGIN:VEVENT\r?\n/, m => m + add.join(nl) + nl);
   });
+  t = zones(t, said);
   return { text: t, said: [...new Set(said)] };
 }
 // A calendar file was asked for, and a document is about to be made: what to do instead, else ''.

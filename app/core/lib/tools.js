@@ -329,6 +329,7 @@ function makeTools({ web = true, wsAsleep = false, workspace = null, memory = nu
   const wake = () => { if (asleep) { asleep = false; version++; } };
   const keep = defs => (lean ? defs.filter(d => !LEAN_DROP.has(d.function.name)) : defs);
   return {
+    round: () => { if (pictures && pictures.round) pictures.round(); },     // a new round of the model's steps begins
     definitions: () => keep([...(web ? DEFS : []), ...(withDocs ? docs.DEFS : []), ...(withPics ? docs.PIC_DEFS : []), ...(workspace && !asleep ? workspace.definitions() : []), ...(asleep ? [USE_WORKSPACE] : []), ...(folder && folder.writeBytes && folder.documents !== false ? [office.DEF] : []), ...(memory ? memory.DEFS : []), ...(past ? past.DEFS : []), ...(folders ? folders.DEFS : []), ...(pictures ? pictures.definitions() : []), ...(connectors ? connectors.DEFS : []), ...(parts ? parts.DEFS : []), ...(suggest ? suggest.DEFS : []), ...(browser ? browser.DEFS : [])]),
     // Saved facts about the user, read once per answer for the system prompt (null when memory is off).
     memories: () => (memory ? memory.promptLines() : null),
@@ -381,6 +382,15 @@ function makeTools({ web = true, wsAsleep = false, workspace = null, memory = nu
       if (memory && (name === 'remember' || name === 'forget')) return memory.execute(name, args, chatId);
       if (past && (name === 'search_chats' || name === 'read_chat')) return past.execute(name, args);
       if (folders && ['list_folder', 'search_folders', 'read_local_file'].includes(name)) return folders.execute(name, args, signal);
+      // 2.209: a drawing or a page with a heading, a ``` fence and words around it is a file nothing can show (seen: a floor plan as a broken picture).
+      if (/^(create_document|write_file)$/.test(name) && args && /\.(svg|html?)$/i.test(String(args.path || '').trim())) {
+        const key = typeof args.content === 'string' ? 'content' : 'markdown', t = args[key];
+        if (typeof t === 'string') {
+          const svg = /\.svg$/i.test(String(args.path).trim()), whole = svg ? (/<svg[\s>][\s\S]*<\/svg>/i.exec(t) || /<svg\s[^>]*\/>/i.exec(t)) : /^[ \t]*```/m.test(t) && !/^\s*</.test(t) ? /(?:<!doctype html|<html)[\s\S]*<\/html>/i.exec(t) : null;
+          if (svg && !whole) return { ok: false, text: 'Error: not written. An .svg file is one whole <svg …>…</svg> and nothing else; this has none, or it is not finished.', summary: 'not a whole drawing', sources: [] };
+          if (whole && (svg ? !/^\s*(?:<\?xml|<!--|<!doctype|<svg)/i.test(t) || !/(?:<\/svg>|\/>)\s*$/i.test(t) : true)) args = { ...args, [key]: whole[0] };
+        }
+      }
       // 2.49: a page, drawing or script asked for through create_document (seen three times with the workspace asleep) is
       // written as the text file it is, and the workspace is switched on, instead of an error the model answers by pasting code.
       if (name === 'create_document' && workspace && args && /\.(html?|svg|css|js|mjs|py|txt|md|json|csv)$/i.test(String(args.path || '')) && typeof (args.markdown ?? args.content) === 'string') {

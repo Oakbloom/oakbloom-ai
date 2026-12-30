@@ -744,16 +744,117 @@ def _solid(shape):
 ADDED_SOLID = ('extrude', 'hole', 'pattern', 'fillet', 'chamfer', 'loft')
 
 
+# 2.206: a step added on a wall follows that wall when a size moves it. With the step is kept which wall it sits on:
+# {'on': [k, m, t]}: of the m flat faces square to its direction that the line through it passes, number k, t mm from
+# it. When the part is built again and that line still passes m such faces, the step moves by as much as face k did.
+def added_walls(bodies, p, n):
+    """Where the line through p along n passes flat faces square to n: their places along n, from p, in order."""
+    out = []
+    for b in bodies:
+        for f in b.Faces():
+            fn = f.normalAt()
+            if f.geomType() != 'PLANE' or abs(abs(fn.dot(n)) - 1.0) > 1e-6:
+                continue
+            t = (f.Center() - p).dot(fn) / fn.dot(n)         # (where the line meets the face's plane: a build can stand a hundredth of a degree turned)
+            q = p + n * t
+            if f.distance(cq.Vertex.makeVertex(q.x, q.y, q.z)) < 1e-4:
+                out.append(t)
+    return sorted(out)
+
+
+def added_at(d, name, args, kw):
+    """(point, direction) a solid step's wall is looked for along: a hole's place and the way it is drilled, the middle
+    of an extrude's sketch and its plane's direction. None for a step that has neither."""
+    try:
+        if name == 'hole':
+            al = kw.get('along') if kw.get('along') is not None else args[3] if len(args) > 3 else None
+            return None if al is None else (cq.Vector(*(args[0] if args else kw['position'])), cq.Vector(*al).normalized())
+        if name == 'extrude':
+            sk = d.sketches[args[0] if args else kw['sketch']]
+            pts = [q for _, it in sk['items'] for q in (it.get('points') or ([it['center']] if it.get('center') is not None else []))]
+            if pts:
+                pl = d.plane_of(sk)
+                return pl.toWorldCoords((sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts))), pl.zDir
+    except Exception:
+        pass
+    return None
+
+
+def added_on(d, name, args, kw):
+    """What is kept with a new step so that it follows its wall, or None (a step that sits on no flat wall)."""
+    at = added_at(d, name, args, kw)
+    ts = added_walls(d.bodies, *at) if at else []
+    near = [i for i, t in enumerate(ts) if abs(t) < 0.06]
+    if not near:
+        return None
+    k = min(near, key=lambda i: abs(ts[i]))
+    return {'on': [k, len(ts), round(ts[k], 6)]}
+
+
+def added_moved(steps, moved):
+    """The steps with what added_run moved (d.moved: [solid step, mm]) written into them: a hole's place, a sketch's offset."""
+    out, n, by = [list(x) for x in steps], 0, dict((int(i), float(sh)) for i, sh in moved or [])
+    for x in out:
+        if x[0] not in ADDED_SOLID:
+            continue
+        n += 1
+        sh = by.get(n)
+        if not sh:
+            continue
+        name, args, kw = x[0], list(x[1]), dict(x[2])
+        if name == 'hole':
+            al = kw.get('along') if kw.get('along') is not None else args[3]
+            m = math.sqrt(sum(float(q) ** 2 for q in al)) or 1.0
+            pos = [round(float(a) + sh * float(b) / m, 6) for a, b in zip(args[0] if args else kw['position'], al)]
+            if args:
+                args[0] = pos
+            else:
+                kw['position'] = pos
+        elif name == 'extrude':
+            sk = args[0] if args else kw['sketch']
+            for y in out:
+                if y[0] == 'sketch' and (y[1][0] if y[1] else y[2].get('name')) == sk:
+                    a2, k2 = list(y[1]), dict(y[2])
+                    if len(a2) > 2:
+                        a2[2] = round(float(a2[2]) + sh, 6)
+                    else:
+                        k2['offset'] = round(float(k2.get('offset', 0.0)) + sh, 6)
+                    y[1], y[2] = a2, k2
+        x[1], x[2] = args, kw
+    return out
+
+
 def added_run(d, steps):
-    """The steps on the design d, in order. Returns the numbers (from 1) of the solid steps that changed nothing."""
-    missed, n = [], 0
-    for name, args, kw in steps:
+    """The steps on the design d, in order. Returns the numbers (from 1) of the solid steps that changed nothing.
+    d.moved: [solid step, mm] for each step that moved with its wall."""
+    missed, n, d.moved = [], 0, []
+    follow = 'addfollow' not in os.environ.get('OAK_OFF', '')
+    for st in steps:
+        name, args, kw = st[0], st[1], st[2]
+        on = st[3].get('on') if len(st) > 3 and isinstance(st[3], dict) else None
         if name not in ('sketch', 'line', 'circle', 'rectangle', 'spline') + ADDED_SOLID:
             raise CadError(f'{name!r} is no step')
         solid = name in ADDED_SOLID
         n += solid
+        back = None
+        if solid and on and follow:
+            at = added_at(d, name, args, kw)
+            ts = added_walls(d.bodies, *at) if at else []
+            sh = ts[on[0]] - on[2] if len(ts) == on[1] else 0.0
+            if abs(sh) > 0.005:                              # (less is the build's own hair: the step is rooted against that)
+                if name == 'hole':
+                    p_ = at[0] + at[1] * sh
+                    args, kw = ([[p_.x, p_.y, p_.z]] + list(args[1:]), kw) if args else (args, dict(kw, position=[p_.x, p_.y, p_.z]))
+                else:
+                    back = d.sketches[args[0] if args else kw['sketch']]
+                    back['offset'] += sh
+                d.moved.append([n, round(sh, 6)])
         v0, d.missed = (sum(b.Volume() for b in d.bodies), False)
-        getattr(d, name)(*args, **kw)
+        try:
+            getattr(d, name)(*args, **kw)
+        finally:
+            if back is not None:
+                back['offset'] -= d.moved[-1][1]
         if solid and (d.missed or abs(sum(b.Volume() for b in d.bodies) - v0) < 1e-3 and name in ('extrude', 'hole', 'pattern', 'loft')):
             missed.append(n)
     return missed
@@ -799,6 +900,8 @@ def added_onto(stem, steps):
     missed = added_run(d, steps)
     w = added_whole(d)
     added_write(w, stem)
+    if d.moved:                                              # (2.206: Oakbloom reads this line and writes the new places into ADDED)
+        print('added steps moved with their walls: ' + repr(d.moved))
     return w, missed
 
 

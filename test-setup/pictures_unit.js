@@ -88,6 +88,14 @@ const sha = b => crypto.createHash('sha256').update(b).digest('hex');
   const attn = () => calls().map(a => a[a.indexOf('--attn-type') + 1]).join();
   set({ auto: 'fast', slow: 2, delay: 80 }); t = await p.tune(); assert.strictEqual(t.attn, 'auto'); assert.strictEqual(t.noFlash, false);
   set({}); r = await t2.execute('make_picture', { prompt: 'x' }); assert(r.ok); assert.strictEqual(attn(), 'auto'); assert.doesNotMatch(r.text, /earlier one/);
+  // 2.209: three versions in one round of steps are all made from the picture that was number 1 when they were asked for
+  { const first = list[0], from = [], real = fs.writeFileSync; set({}); t2.round();
+    fs.writeFileSync = (f, b, ...x) => { if (Buffer.isBuffer(b) && /\.(png|jpg|webp)$/.test(String(f))) from.push(b); return real(f, b, ...x); };
+    try {
+      for (const w of ['winter', 'night', 'autumn']) { const x = await t2.execute('edit_picture', { instruction: w, picture: 1 }); assert(x.ok, x.text); list = [{ type: 'image/png', buf: x.picture }, ...list]; }
+      const at = from.filter(b => b.equals(first.buf)).length; assert.strictEqual(at, 3, 'each from the original');
+      from.length = 0; t2.round(); await t2.execute('edit_picture', { instruction: 'snow', picture: 1 }); assert(from.some(b => b.equals(list[0].buf)), 'the next round counts anew');
+    } finally { fs.writeFileSync = real; list = [first]; t2.round(); } }
   set({}); assert((await t2.execute('edit_picture', { instruction: 'winter' })).ok); assert.strictEqual(attn(), 'flash');
   set({ fail: 1 }); assert((await t2.execute('edit_picture', { instruction: 'winter' })).ok); assert.strictEqual(attn(), 'flash,auto');
   set({ auto: 'fast', slow: 5, delay: 60 }); assert.strictEqual((await p.tune()).noFlash, true); set({}); await t2.execute('edit_picture', { instruction: 'winter' }); assert.strictEqual(attn(), 'auto');

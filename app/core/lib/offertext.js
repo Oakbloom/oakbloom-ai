@@ -6,6 +6,7 @@ const SV = W('och|att|det|som|för|på|med|inte|ett|jag|mig|dig|mitt|kan|vill|sk
   EN = W('the|and|a|an|is|to|of|that|for|with|not|it|you|me|my|can|could|would|how|what|make|help|please|want|need|use|install|from|this|draw|thanks');
 const NEAR = /[æø]|(?<!\p{L})(?:jeg|ikke|hvordan|af|og|ich|und|der|que|para|avec|vous)(?!\p{L})/iu;      // Danish, Norwegian and others share small words with it
 const swedish = t => { const s = String(t || '').slice(0, 2000), n = re => (s.match(re) || []).length; return n(SV) > n(EN) && !NEAR.test(s); };
+const english = t => { const s = String(t || '').slice(0, 2000), n = re => (s.match(re) || []).length; return n(EN) >= 2 && n(EN) > 2 * n(SV) && !NEAR.test(s); };   // 2.209
 
 const NO = ['Go on without it.', 'Fortsätt utan det.'], goesWithout = t => NO.includes(String(t || '').trim());      // the button's message, see buttons()
 // The answer beside the card. without: they said no to working in that program on this computer. p: the card (programs.js, toolbox.js); cad: the CAD program that was asked for, if the card is CadQuery's.
@@ -47,4 +48,4 @@ function buttons(p, sv) {
 const NO_CAD = ' [Oakbloom: no CAD program is available in this chat, so no STEP file can be made. Say that first. Then give the exact steps and sizes to draw the part in a CAD program of the user\'s own, ' +
   'and offer to make it as an STL mesh with a script, which takes longer. Start on the mesh only if the user asked for an STL.]';
 const noCad = (rows, i) => { if (!goesWithout(rows[i].content)) return ''; while (--i >= 0 && rows[i].role !== 'user') { const s = rows[i].data && rows[i].data.suggest; if (s) return s.id === 'cadquery' ? NO_CAD : ''; } return ''; };
-module.exports = { noCad, goesWithout, swedish, beside, buttons };
+module.exports = { noCad, goesWithout, swedish, english, beside, buttons };

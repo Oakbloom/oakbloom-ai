@@ -7,6 +7,10 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'core', 'ui', 
 const html = s => ctx.render(s), has = (s, ...parts) => { const h = html(s); for (const p of parts) assert.ok(h.includes(p), `${JSON.stringify(s)} has no ${p}:\n${h}`); return h; };
 const F = '```';
 
+// 2.209: file patterns keep their stars, words between two stars lean
+for (const s of ['all *.png and *.jpg files', '(*.csv) and (*.txt)']) assert.ok(html(s).includes(s) && !/<em>/.test(html(s)), html(s));
+has('this is *very* good', '<em>very</em>'); has('*so is this*.', '<em>so is this</em>.'); has('*a*', '<em>a</em>');
+
 // links
 has('[a](https://en.wikipedia.org/wiki/Bearing_(mechanical)) end', 'href="https://en.wikipedia.org/wiki/Bearing_(mechanical)"', '</a> end');
 has('see https://en.wikipedia.org/wiki/Bearing_(mechanical).', '>https://en.wikipedia.org/wiki/Bearing_(mechanical)</a>.');

@@ -13,7 +13,9 @@ lw.configure({ root: process.env.OAK_LIGHT_ROOT || '/tmp/t72/root/light', folder
   r = await run('run_python', { code: 'git clone https://github.com/x/y' });
   assert(r.needsFull && /shell command/.test(r.text), 'a shell line sent as Python is not run');
   r = await run('run_python', { code: '!pip install numpy' });
-  assert(r.needsFull, 'a notebook-style !pip');
+  assert(!r.ok && !r.needsFull && /await micropip\.install\("numpy"\)/.test(r.text), 'a notebook-style !pip hears how a package is had here (2.209)');
+  r = await run('run_python', { code: 'import subprocess, sys\nsubprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "qrcode"])' });
+  assert(!r.ok && !r.needsFull && /await micropip\.install\("qrcode"\)/.test(r.text), 'and a program that starts pip: ' + r.text.slice(-300));
   r = await run('run_python', { code: 'import subprocess\nsubprocess.run(["git", "status"])' });
   assert(r.needsFull && /needs the Full workspace/.test(r.text), 'subprocess');
   fs.writeFileSync(path.join(ws, 'cp.mjs'), 'import { execSync } from "node:child_process"; execSync("npm install");');
@@ -26,5 +28,9 @@ lw.configure({ root: process.env.OAK_LIGHT_ROOT || '/tmp/t72/root/light', folder
   assert(r.ok && !r.needsFull && /42/.test(r.text), 'a normal run');
   r = await run('run_python', { code: 'import nosuchmodule' });
   assert(!r.needsFull && /micropip/.test(r.text), 'a missing module still gets the micropip hint');
+  // 2.209: a package a program fetched is there again in the next one, which is a Python of its own
+  r = await run('run_python', { code: 'import micropip\nawait micropip.install("qrcode")\nimport qrcode\nprint("fetched")' });
+  if (!r.ok) console.log('(skipped the fetched package: PyPI could not be reached here)');
+  else { r = await run('run_python', { code: 'import qrcode\nqrcode.make("https://example.com").save("qr.png")\nprint("again")' }); assert(r.ok && /again/.test(r.text) && fs.statSync(path.join(ws, 'qr.png')).size > 100, 'fetched again by itself: ' + r.text.slice(-400)); }
   console.log('T72 FULL UNIT PASSED');
 })().catch(e => { console.error(e); process.exit(1); });

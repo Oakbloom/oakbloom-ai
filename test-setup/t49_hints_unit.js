@@ -17,6 +17,14 @@ const ws = L('lightws.js'), agent = L('agent.js'), toolsLib = L('tools.js'), off
   for (const [f, hint] of [['Oakbloom/Workspace/x.csv', true], ['/attached/sales.csv', 'attached/sales\\.csv'], ['x.csv', false]]) { await ws.execute('write_file', { path: 'r.cjs', content: `const fs = require('fs'); fs.readFileSync('${f}', 'utf8');` }); const r = await ws.execute('run_javascript', { file: 'r.cjs' }); assert.strictEqual(/The file's name there: x\.csv\]/.test(r.text) || (typeof hint === 'string' && new RegExp(`there: ${hint}\\]`).test(r.text) && hint), hint, r.text); }
   ws.state.folder = dir;
 
+  // 2.209: a drawing with a heading, a fence and words around it is written as the drawing alone
+  { const t = toolsLib.makeTools({ web: false, workspace: ws }), svg = '<svg viewBox="0 0 9 9"><rect width="9" height="9"/></svg>', put = async (name, key, path_, body) => { const r = await t.execute(name, { path: path_, [key]: body }); return r.ok ? fs.readFileSync(path.join(dir, path_), 'utf8') : r.text; };
+    assert.strictEqual(await put('create_document', 'markdown', 'plan.svg', '# Plan\n\n```svg\n' + svg + '\n```\n\nThe rooms.'), svg); assert.strictEqual(await put('write_file', 'content', 'b.svg', '<?xml version="1.0"?>\n' + svg + '\n'), '<?xml version="1.0"?>\n' + svg + '\n', 'a whole file stays as it is');
+    assert(/not a whole|not written/i.test(await put('write_file', 'content', 'c.svg', '<svg viewBox="0 0 9 9"><rect')) && !fs.existsSync(path.join(dir, 'c.svg')));
+    assert.strictEqual(await put('write_file', 'content', 'd.html', 'Here:\n```html\n<!DOCTYPE html><html><body>x</body></html>\n```'), '<!DOCTYPE html><html><body>x</body></html>'); assert.strictEqual(await put('write_file', 'content', 'e.html', '<p>a</p>'), '<p>a</p>'); }
+  // 2.209: a picture it made can be looked at
+  { const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'); fs.writeFileSync(path.join(dir, 'qr.png'), png); fs.writeFileSync(path.join(dir, 'bad.png'), 'hello');
+    const r = await ws.execute('look_at_page', { file: 'qr.png' }); assert(r.ok && r.image.equals(png) && /1×1/.test(r.text), r.text); assert(!(await ws.execute('look_at_page', { file: 'bad.png' })).ok); assert(!(await ws.execute('look_at_page', { file: 'none.png' })).ok); }
   // The instructions no longer hold the long workspace and document rules, but still name every ability.
   const defs = [...toolsLib.makeTools({ web: true, memory: L('memory.js'), workspace: ws }).definitions(), agent.READ_RESULT, agent.APP_HELP];
   const names = defs.map(d => d.function.name);

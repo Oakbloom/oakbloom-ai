@@ -231,8 +231,9 @@ function makeTurn() {
       if (ev.status === 'failed') s.open = true;
     }
     // 2.162: also for what a program made that has no card of its own (a PDF, a table, sound, an archive…).
+    const isDoc = ev.name === 'create_document' && !/\.(html?|svg|css|js|mjs|py|txt|md|json|csv)$/i.test(ev.file || '');   // 2.209: a drawing asked for that way is a drawing, not a Word card
     const made = ev.file || (ev.status === 'done' && (ev.files || []).find(f => !/\.(html?|svg|png|jpe?g|gif|webp)$/i.test(f)));
-    if (made && !s.querySelector('.open-ws') && ev.name !== 'create_document') {   // documents get their own card
+    if (made && !s.querySelector('.open-ws') && !isDoc) {   // documents get their own card
       // Right on the step line, so it is visible without unfolding the step.
       const b = el('button', 'open-ws', 'Show in folder'); b.type = 'button'; b.title = `Show ${nameOf(made)} in ${whereOf(made)}`;
       b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); b.blur(); openWorkspace(b, null, made); });
@@ -265,7 +266,7 @@ function makeTurn() {
       if (Part3D.VIEW.test(f)) buttons().append(Part3D.button(f, { scan: model ? String(scan || '') : '', cls: 'open-ws open-part', isBuilt: !!model }));
     }
     // 2.22: Word and Excel files the model made: a card with Open (in Word/Excel) and Show in folder.
-    if (ev.file && ev.status === 'done' && ev.name === 'create_document') {
+    if (ev.file && ev.status === 'done' && isDoc) {
       turn.docs = turn.docs || new Map();
       const old = turn.docs.get(ev.file);
       const card = docCard(ev.file, ev.summary);
@@ -277,7 +278,7 @@ function makeTurn() {
     // Pages and pictures the model wrote or made: shown in the chat, one card per file (a later change
     // reloads that card and moves it down, so the newest version is where you are reading).
     const shown = [];
-    if (ev.file && ev.status === 'done' && /^(write_file|edit_file)$/.test(ev.name)) shown.push(ev.file);
+    if (ev.file && ev.status === 'done' && /^(write_file|edit_file|create_document)$/.test(ev.name)) shown.push(ev.file);
     for (const f of ev.files || []) shown.push(f);
     for (const f of shown) {
       if (onPc(f) || !/\.(html?|svg|png|jpe?g|gif|webp)$/i.test(f)) continue;
@@ -339,7 +340,7 @@ function makeTurn() {
     else q.append(lineIcon(ev.web ? 'globe' : 'puzzle'), el('span', null, ev.web ? (ev.once ? 'Allow this click? It may pay, order, sign in or delete.' : `Let the model click and write on ${ev.connector}?`) : `Allow ${ev.connector} to do this?`));
     const plain = ev.plain || [], what = plain.length > 1 ? el('ul', 'approve-what approve-list') : el('div', 'approve-what', plain[0] || ev.label || ev.tool);   // 2.202: what it does, in plain words
     if (plain.length > 1) what.append(...plain.map(t => el('li', null, t)));
-    const args = Object.keys(ev.args || {}).length ? JSON.stringify(ev.args, null, 1) : '';
+    const args = ev.details || (Object.keys(ev.args || {}).length ? JSON.stringify(ev.args, null, 1) : '');
     if (ev.computer) {   // 2.174: the whole command, or the lines that change, and what it can break
       card.classList.add('pc-ask'); card.append(q);
       if (ev.why) card.append(el('div', 'approve-what pc-why', `Why: ${ev.why}`));
@@ -350,7 +351,7 @@ function makeTurn() {
       if (ev.note) card.append(el('div', 'approve-what pc-note', ev.note));
       for (const w of ev.warn || []) card.append(el('div', 'pc-warn', w));
     } else card.append(q, what);
-    if (args) { const d = el('details', 'approve-args'); d.append(el('summary', null, 'Details'), el('pre', 'out', args.length > 4000 ? args.slice(0, 4000) + '\n…' : args)); card.append(d); }
+    if (args) { const d = el('details', 'approve-args'); d.append(el('summary', null, 'Details'), el('pre', 'out', args)); card.append(d); }
     const row = el('div', 'actions-row approve-actions');
     const pick = (choice, b, busy) => async () => {
       for (const x of row.querySelectorAll('button')) x.disabled = true;
@@ -488,7 +489,7 @@ function pictureCard(kind = 'picture') {
     if (!u) { text.textContent = 'This sound file is no longer available.'; bar.hidden = true; return; }
     const a = el('audio'); a.controls = true; a.preload = 'metadata'; a.setAttribute('aria-label', card._title || `${what} made by the model`); a.src = u;
     const acts = el('div', 'pic-actions'); acts.append(...fileButtons(id, u, id.split('.').pop()));
-    card.replaceChildren(a, acts); keepScrolled();
+    card.replaceChildren(GNOMEWIN ? ownPlayer(a) : a, acts); keepScrolled();
   });
   card.show = id => {
     if (card._done) return; card._done = true;
@@ -508,6 +509,31 @@ function pictureCard(kind = 'picture') {
     });
   };
   return card;
+}
+// 2.209: WebKitGTK's own player keeps a loading ring and "--:--" for a sound that plays: in Oakbloom's window on Linux the
+// buttons are ours. Play or pause, where it is, and the time; the sound element itself does the playing.
+const playTime = s => { const t = Number.isFinite(s) ? Math.max(0, Math.floor(s + 0.05)) : 0; return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+function ownPlayer(a) {
+  const box = el('div', 'player'), play = el('button', 'player-play'), at = el('input', 'player-at'), time = el('span', 'player-time'), path = d => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`;
+  a.controls = false; play.type = 'button'; at.type = 'range'; at.min = 0; at.max = 1000; at.step = 1; at.value = 0; at.setAttribute('aria-label', 'Where in the sound');
+  let held = false;
+  const show = () => {
+    const on = !a.paused && !a.ended, long = Number.isFinite(a.duration) ? a.duration : 0, now = held ? at.value / 1000 * long : a.currentTime;
+    if (play.dataset.on !== String(on)) { play.dataset.on = on; play.innerHTML = path(on ? 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z' : 'M8 5v14l11-7z'); play.title = on ? 'Pause' : 'Play'; play.setAttribute('aria-label', play.title); }
+    at.disabled = !long; if (!held) at.value = long ? Math.round(now / long * 1000) : 0;
+    at.style.setProperty('--done', `${at.value / 10}%`); time.textContent = `${playTime(now)} / ${long ? playTime(long) : '–:––'}`; at.setAttribute('aria-valuetext', time.textContent);
+  };
+  play.addEventListener('click', () => {
+    if (!a.paused && !a.ended) { a.pause(); return; }
+    for (const o of document.querySelectorAll('.player audio')) if (o !== a) o.pause();
+    a.play().catch(() => flashHint('This sound could not be played here. Use Open to play it in another program.'));
+  });
+  at.addEventListener('input', () => { held = true; show(); });
+  at.addEventListener('change', () => { if (Number.isFinite(a.duration)) a.currentTime = at.value / 1000 * a.duration; held = false; show(); });
+  for (const e of ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended', 'seeked']) a.addEventListener(e, show);
+  // The length of an MP3 is known a little later, and WebKitGTK does not always say so.
+  let looks = 0; const ask = setInterval(() => { if (Number.isFinite(a.duration) || ++looks > 40) { clearInterval(ask); show(); } }, 250);
+  show(); box.append(play, at, time, a); return box;
 }
 function previewCard(spec, title, opts = {}) {
   const card = el('div', 'preview');
@@ -2872,7 +2898,7 @@ addEventListener('beforeprint', () => { applyTheme('light'); paperName(true); })
 addEventListener('afterprint', () => { applyTheme(theme); paperName(false); });
 // 2.208: the PDF is named after the page's title, and every chat became "Oakbloom AI.pdf".
 const APP_TITLE = document.title;
-function paperName(on) { document.title = (on && state.current && state.current.title) || APP_TITLE; }
+function paperName(on) { document.title = (on && state.current && String(state.current.title || '').replace(/\s*…$/, '')) || APP_TITLE; }   // "….pdf" became "..pdf"
 
 // The theme button cycles System → Light → Dark.
 function showThemeButton() {
