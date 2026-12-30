@@ -967,36 +967,39 @@ async function speakNatural(md, button, voice = '') {
 async function speakLive(source, button, asked, begun) {
   stopSpeaking();
   const abort = new AbortController(), heard = {};
-  let audio = null, playing = false, said = '', count = 0, whole = '';
-  const me = { button, stop: () => { abort.abort(); if (audio) { audio.pause(); audio.src = ''; } if (heard.end) heard.end(); } };
+  let audio = null, said = '', count = 0, pace = 0.06, over = false, failed = null, wake = () => {};
+  const ready = [];                                                   // made and not said yet: { url, seconds }
+  const me = { button, stop: () => { abort.abort(); wake(); if (audio) { audio.pause(); audio.src = ''; } if (heard.end) heard.end(); } };
   speaking = me; button.classList.add('on'); button.title = 'Stop reading';
+  // 2.211: up to three pieces ahead, each no longer than there is time to make it in (nextAloud).
+  const inHand = () => ready.reduce((n, r) => n + r.seconds, 0) + (audio ? Math.max(0, (audio.seconds || 0) - audio.currentTime) : 0);
   const make = async () => {
     while (speaking === me) {
-      const s = source(); whole = s.md;
-      const n = nextAloud(s.md, s.done, said, count, !playing);
+      const s = source(), left = inHand(), n = ready.length < 3 ? nextAloud(s.md, s.done, said, count, left < 3, count ? left / pace : 0) : null;
       if (n) {
         said = n.said; count++;
-        const lang = looksSwedish(said.length < 80 ? `${said} ${asked}` : said) ? 'sv' : 'en';
+        const lang = looksSwedish(said.length < 80 ? `${said} ${asked}` : said) ? 'sv' : 'en', t0 = performance.now();
         const r = await api('/api/speak', { method: 'POST', body: JSON.stringify({ text: n.piece, lang }), signal: abort.signal });
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
-        return URL.createObjectURL(await r.blob());
-      }
-      if (s.done) return null;
-      await new Promise(r => setTimeout(r, 100));
+        const blob = await r.blob(), rate = blob.size > 44 ? new DataView(await blob.slice(28, 32).arrayBuffer()).getUint32(0, true) : 0;   // a WAV's bytes a second
+        pace = Math.max(0.005, (performance.now() - t0) / 1000 / n.piece.length);
+        ready.push({ url: URL.createObjectURL(blob), seconds: rate ? blob.size / rate : 0 }); wake();
+      } else if (s.done && ready.length < 3) return;
+      else await new Promise(r => setTimeout(r, 100));
     }
-    return null;
   };
   try {
-    let next = make();
+    make().catch(e => { failed = e; }).finally(() => { over = true; wake(); });
     for (;;) {
-      const url = await next;
-      if (!url || speaking !== me) { if (url) URL.revokeObjectURL(url); break; }
-      voiceState.running = playing = true;
+      while (speaking === me && !ready.length && !over) await new Promise(r => { wake = r; });
+      if (speaking !== me) return;
+      if (!ready.length) { if (failed) throw failed; break; }
+      const { url, seconds } = ready.shift();
+      voiceState.running = true;
       if (begun) { begun(); begun = null; }
-      next = make(); next.catch(() => {});                              // made while this piece plays
-      audio = new Audio(url);
+      audio = new Audio(url); audio.seconds = seconds;
       await new Promise((resolve, reject) => { heard.end = audio.onended = resolve; audio.onerror = () => (speaking === me ? reject(new Error('The speech could not be played.')) : resolve()); audio.play().catch(e => (speaking === me ? reject(e) : resolve())); });
-      playing = false; URL.revokeObjectURL(url);
+      audio = null; URL.revokeObjectURL(url);
       if (speaking !== me) return;
     }
   } catch (e) {
@@ -1007,6 +1010,7 @@ async function speakLive(source, button, asked, begun) {
     const left = speakableText(source().md); stopSpeaking(); if (begun) begun();
     speakWindows(left.startsWith(said) ? left.slice(said.length) || left : left, button); return;
   }
+  finally { for (const r of ready) URL.revokeObjectURL(r.url); }
   if (speaking === me) stopSpeaking();
 }
 async function speakSlow(pieces, lang, voice, button, abort) {

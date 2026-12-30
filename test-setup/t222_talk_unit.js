@@ -13,13 +13,26 @@ const answers = ['Hej! Midsommarafton är den 25 juni 2027. Det är en fredag. V
   'Look:\n\n| a. b | c. d |\n|---|---|\n| 1. x | 2 |\n\nThat was the table.\n```js\nconst a = 1. ;\n```\nAnd `x. y` ends here', 'No end', '', 'A. B. C. ' + 'word '.repeat(80) + 'end.'];
 const flat = t => t.replace(/\s+/g, ' ').trim();
 for (const md of answers) for (const step of [1, 3, 17]) for (const idle of [true, false]) assert.equal(flat(say(md, step, idle).join(' ')), flat(speakableText(md)), `${step} ${JSON.stringify(md.slice(0, 40))}`);
-assert.equal(nextAloud('Hej! Det', false, '', 0, true).piece, 'Hej!', 'the first sentence at once');
+assert.equal(nextAloud('Hej! Det blir en fin dag i morgon. Och', false, '', 0, true).piece, 'Hej! Det blir en fin dag i morgon.', 'the first sentence at once'); assert.equal(nextAloud('Hej! Det', false, '', 0, true), null, 'not one word and then silence');
 assert.equal(nextAloud('Hej', false, '', 0, true), null); assert.equal(nextAloud('Hej', true, '', 0, true).piece, 'Hej');
 assert.equal(nextAloud('Hej! Ja. ', false, 'Hej!', 1, false), null, 'a short piece waits while another plays');
 assert.equal(settled('One. Two [a. b'), 'One.'); assert.equal(settled('One.\nTwo 1. 5'), 'One.\n');
 // The answer is taken back and written again: the same start is not said twice, a new one is.
 assert.equal(nextAloud('', false, 'One. Two.', 2, true), null); assert.equal(nextAloud('One. ', false, 'One. Two.', 2, true), null);
 assert.equal(nextAloud('One. Three. ', false, 'One. Two.', 2, true).piece, 'Three.'); assert.equal(nextAloud('Other words. ', false, 'One. Two.', 2, true).piece, 'Other words.');
+
+// A voice that takes about as long to make as to say (a laptop), three pieces ahead as speakLive does it: how long it is silent in between.
+const silence = (text, over, per) => { let t = 0, said = '', count = 0, q = [], end = 0, playing = false, mk = null, quiet = 0, begun = false, pace = per;
+  for (; t < 200; t += 0.05) {
+    const md = text.slice(0, Math.floor(t * 50)), done = md.length >= text.length; if (playing && t >= end) playing = false; if (mk && t >= mk.at) { q.push(mk.sec); mk = null; }
+    if (!playing && q.length) { end = t + q.shift(); playing = begun = true; }
+    const hand = q.reduce((a, b) => a + b, 0) + (playing ? end - t : 0), n = !mk && q.length < 3 ? nextAloud(md, done, said, count, hand < 3, count ? hand / pace : 0) : null;
+    if (n) { said = n.said; count++; const took = over + per * n.piece.length; pace = took / n.piece.length; mk = { at: t + took, sec: 0.3 + 0.067 * n.piece.length }; }
+    if (begun && !playing) { if (done && !mk && !q.length) return quiet; quiet += 0.05; }
+  } return Infinity; };
+for (const text of ['Hej! En värmepump flyttar värme från luften ute till luften inne, ungefär som ett kylskåp baklänges. Den drar mindre el än ett element, ofta bara en tredjedel. När det är riktigt kallt ute blir den lite sämre, men de flesta fungerar bra ner till femton minusgrader. Vill du veta vad en kostar?',
+  'The bridge opened in 1937 and was then the longest suspension bridge in the world. It took four years to build. Its orange colour was chosen so that ships could see it in the fog. Around a hundred thousand cars cross it every day. You can also walk or cycle over it, and on a clear day the view of the city is wonderful.'])
+  assert(silence(text, 0.8, 0.055) < 1, `silent for ${silence(text, 0.8, 0.055).toFixed(1)} s`);
 
 // The instruction: on the message, in full once, the same for good; the system prompt is the same with and without talk mode.
 const at = '2026-12-30 08:00:00', row = (id, role, content, data) => ({ id, role, content, data: data || {}, at });
