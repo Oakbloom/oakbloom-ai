@@ -22,6 +22,9 @@ assert.strictEqual(agent.openDesign([{ role: 'assistant', content: '', data: { d
   assert.strictEqual(agent.openDesign([built, b2, { role: 'tool', content: '', data: { args: { commands: [{ command: 'file.open', params: { path: py } }] } } }], D), py);
   const sk = { role: 'tool', content: '', data: { name: 'part_sketches', args: {} } };
   assert.strictEqual(agent.openDesign([built, user, sk, open(py), b2], D), py, 'opened after the build, in the same answer'); assert.strictEqual(agent.openDesign([built, user, open(py), sk, b2], D), second, 'built after it was opened'); fs.unlinkSync(second); }
+// 2.215: a cast part's script has other words at its head
+{ const cast = path.join(D, 'cover-levels.py'); fs.writeFileSync(cast, '# cover-levels: the cast part Oakbloom built from the scan cover.stl: flat levels seen from above and from below,\n# ---- sizes: the heights of the flat levels ----\ntop_1 = 20.0\n# ---- the outlines ----\n');
+  assert.strictEqual(agent.openDesign([{ role: 'assistant', content: '', data: { design: cast } }], D), cast); fs.unlinkSync(cast); }
 // 2.215: a scan's part never takes the place of another chat's
 { const BP = require('../app/core/lib/partjob.js'), E = fs.mkdtempSync(path.join(os.tmpdir(), 't130n-')), put = f => fs.writeFileSync(path.join(E, f), 'x'), n = mine => BP.numberFor(E, '/x/Plate.stl', mine);
   assert.strictEqual(n(), 1); put('Plate.stl'); put('Plate-lid-levels.step'); assert.strictEqual(n(), 1, 'the scan and another part do not count'); put('Plate-levels.step'); put('Plate-levels.py');

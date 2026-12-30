@@ -57,8 +57,8 @@ function pieces(b, checks) {
   return `\n\n*Oakbloom sparade konstruktionen med namngivna mått (${n.slice(0, 6).join(', ')}${n.length > 6 ? ', …' : ''}) i ${b.design}: ett CadQuery-skript med måtten överst. Ändra ett mått och kör skriptet igen (med CadQuery) för att få en ny STEP och STL. En STEP-fil öppnas i alla CAD-program, men som en vanlig solid utan namngivna mått.${checks ? ' ' + checks : ''}${clean}*`;
 }
 // 2.212: a build of this scan broke off for lack of memory, and another one is the answer (or there is none). English, Swedish.
-const SHORT = ['One of the ways Oakbloom builds a part from this scan needed more memory than its CAD work may take (so that the computer stays usable) and broke off. With other programs closed the part may come closer to the scan: ask for it again.',
-  'Ett av sätten som Oakbloom bygger delen på från skanningen behövde mer minne än CAD-arbetet får ta (så att datorn går att använda) och avbröts. Med andra program stängda kan delen komma närmare skanningen: be om den igen.'];
+const SHORT = ['One of the ways Oakbloom builds a part from this scan needed more memory than its CAD work may take (so that the computer stays usable) and broke off. With other programs closed the part may come closer to the scan: ask for it again. Until then, measure the small holes before you use the part.',
+  'Ett av sätten som Oakbloom bygger delen på från skanningen behövde mer minne än CAD-arbetet får ta (så att datorn går att använda) och avbröts. Med andra program stängda kan delen komma närmare skanningen: be om den igen. Mät tills dess de små hålen innan du använder delen.'];
 function say(b, { sv = false, places: withPlaces = true } = {}) {
   if (!b || !b.step || !(b.method === 'levels' || b.method === 'skin')) return null;
   const k = b.levels || b.skin || {}, sc = b.score || {}, pc = v => (typeof v === 'number' ? Math.round(v) : null);

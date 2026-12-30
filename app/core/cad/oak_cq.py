@@ -327,7 +327,9 @@ class Session:
         return {'ok': True, 'bodies': len(d.bodies), **({'note': '; '.join(notes)} if notes else {})}
 
     # ---- 2.93: a part Oakbloom built itself (a script with named sizes on top): its sizes through the same commands ----
-    MARK = '# ---- sizes ---'
+    # 2.215: a cast part's script too: "the cast part Oakbloom built from the scan", "# ---- sizes: the heights of ..." (seen: "not a
+    # design of Oakbloom" for every size of it, and the part was drawn anew by hand)
+    MARK, BUILT = '# ---- sizes', 'part Oakbloom built from the scan'
 
     def was_open(self):
         if self.clean:
@@ -351,7 +353,7 @@ class Session:
                 text = f.read()
         except OSError:
             text = ''
-        if self.MARK not in text or 'the part Oakbloom built from the scan' not in text.split(self.MARK)[0]:
+        if self.MARK not in text or self.BUILT not in text.split(self.MARK)[0]:
             if strict:
                 raise CadError(f'{os.path.basename(script)} is not there any more or not a design of Oakbloom')
             return None

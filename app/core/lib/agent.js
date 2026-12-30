@@ -877,7 +877,7 @@ function rebuiltPart(rows, stl) {
 // model has started a new design since). Answers from before 2.130 only name their files: the one script among them.
 function openDesign(rows, dir) {
   const fs = require('fs');
-  const own = f => { try { return fs.readFileSync(f, 'utf8').slice(0, 2000).includes('the part Oakbloom built from the scan'); } catch { return false; } };
+  const own = f => { try { return fs.readFileSync(f, 'utf8').slice(0, 2000).includes('part Oakbloom built from the scan'); } catch { return false; } };
   // 2.215: an earlier part that was opened again (file.open)
   const opened = r => {
     const d = (r.role === 'tool' && r.data) || {}, a = d.args || {}; if (d.ok === false) return null;
