@@ -360,6 +360,7 @@ const images = require('./lib/images').makeImages(DATA);
 const made = require('./lib/made').makeMade({ file: path.join(DATA, 'made.json'), source: images.source, folder: async kind => path.join(HOME.home, kind), log: t => console.log(t) });
 let store = null, storeError = null;
 try { store = require('./lib/store').open(DATA); } catch (e) { storeError = String(e && e.message || e); }
+const halfway = require('./lib/halfway').open(DATA);
 if (store && HOME.moves.length) try { store.moved(HOME.moves); made.moved(HOME.moves); homes.told(HOME_FILE); } catch (e) { console.log(`[folders] chats still name the old folders: ${e.message}`); }
 
 // ---------- settings (a small JSON file) ----------
@@ -957,8 +958,10 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
   const run = { events: [], listeners: new Set([res]), userId: null };
   live.set(chatId, run);
   res.on('close', () => run.listeners.delete(res));
+  const half = warm ? null : halfway.follow(chatId, model);   // 2.215: what is written so far, should Oakbloom stop now
   const emit = obj => {
     if (obj.type === 'user') run.userId = obj.id;
+    if (half) half.see(obj);
     const line = `data: ${JSON.stringify(obj)}\n\n`;
     if (run.events.length < 200000) run.events.push(line);
     for (const l of run.listeners) if (!l.writableEnded) l.write(line);
@@ -1154,7 +1157,9 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     // 2.127: not after Stop: the window stayed busy, with no Continue button, until the title was written. The next answer names it.
     if (!abort.signal.aborted && !warm) await nameChat(chatId, model, emit, abort.signal);
   } catch (e) {
-    if (abort.signal.aborted) { noteStop(); console.log(`[chat] ${chatId.slice(0, 8)}: stopped by the user (${model})`); emit({ type: 'stopped' }); }
+    const cut = closing && half && !abort.signal.aborted && half.text();   // 2.215: Oakbloom is being closed or updated: the engine went first
+    if (cut) { store.addMessage(chatId, 'assistant', cut.content, { ...(cut.thinking ? { thinking: cut.thinking } : {}), stopped: true, model }); emit({ type: 'stopped' }); }
+    else if (abort.signal.aborted) { noteStop(); console.log(`[chat] ${chatId.slice(0, 8)}: stopped by the user (${model})`); emit({ type: 'stopped' }); }
     else {
       console.error(e);
       let msg = String(e && e.message || e);
@@ -1185,10 +1190,10 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     arcQuiet();
     if (turnHeld) engineTurn.release();
     running.delete(chatId);
-    clearInterval(working);
+    clearInterval(working); if (half) half.end();
     if (live.get(chatId) === run) live.delete(chatId);
     store.touchChat(chatId, null);
-    for (const l of run.listeners) if (!l.writableEnded) l.end();
+    for (const l of run.listeners) if (!l.writableEnded) l.end('data: {"type":"end"}\n\n');   // 2.215: without it, Oakbloom stopped in the middle
   }
 }
 
@@ -2818,10 +2823,13 @@ server.listen(PORT, '127.0.0.1', () => {
   try {
     let n = 0;
     for (const id of store.unanswered()) {
-      store.addMessage(id, 'error', 'This message got no complete answer because Oakbloom was stopped or updated while it was answering. Send it again (or press Regenerate).', {});
+      const h = halfway.take(id);   // 2.215: what was written stays, and Continue goes on from it
+      if (h) store.addMessage(id, 'assistant', String(h.content || ''), { ...(h.thinking ? { thinking: h.thinking } : {}), stopped: true, model: h.model });
+      else store.addMessage(id, 'error', 'This message got no complete answer because Oakbloom was stopped or updated while it was answering. Send it again (or press Regenerate).', {});
       n++;
     }
     if (n) console.log(`[store] marked ${n} unfinished answer(s)`);
+    halfway.clear();
   } catch (e) { console.log(`[store] could not check for unfinished answers: ${e.message}`); }
   // 2.45: connectors added from the tool list get the current steps for the model, unless the user wrote their own
   // (steps that still start with the preset's first line are the preset).
@@ -2992,7 +3000,9 @@ setInterval(() => watchModels().catch(e => console.log(`[models] ${e.message}`))
 setTimeout(() => require('./lib/preview').sweepProfiles(DATA), 30000).unref();
 
 // Stops everything Oakbloom started, then itself.
+let closing = false;
 function shutDown() {
+  closing = true;
   if (modelMove && modelMove.phase !== 'switch') modelMove.ctl.abort();   // what was copied so far goes again
   pictures.stop(); speech.stop(); music.stop(); connectors.stopAll(); livepages.closeAll(); listen.stop();
   arc.quit().then(() => engine.stop()).finally(() => process.exit(0));

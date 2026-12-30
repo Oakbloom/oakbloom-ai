@@ -255,6 +255,7 @@ jobs:
           node test-setup/t233_scan_title_unit.js
           node test-setup/t234_show_in_folder_unit.js
           node test-setup/t235_calendar_files_unit.js
+          node test-setup/t236_halfway_unit.js
           node test-setup/t105_drafter_unit.js
           node test-setup/t74_cadquery_unit.js
           node test-setup/t81_listen_unit.js

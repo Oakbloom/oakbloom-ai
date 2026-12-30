@@ -1743,9 +1743,10 @@ $('pd-save').addEventListener('click', async () => {
   if (!name) { $('pd-name').focus(); return; }
   const pr = await draftProject(); if (!pr) return;
   try { await getJson(`/api/projects/${pr.id}`, { method: 'PATCH', body: JSON.stringify({ name, instructions: $('pd-instr').value }) }); } catch (e) { flashHint(e.message); return; }
-  const then = projectDraft && projectDraft.then; projectDraft = null;
+  const made = !!projectDraft, then = made && projectDraft.then; projectDraft = null;
   if (then) await then(pr.id);
   closeProject();
+  if (made && !then) { leaveSetup(); newChat(pr.id); }   // 2.215: a new project opens with a new chat in it; before, the next message went to the old chat
 });
 $('pd-delete').addEventListener('click', async () => {
   const pr = projectOpen, made = await madeIn({ project: pr.id });
@@ -2343,10 +2344,12 @@ async function consume(r, turn, chatId, userNode, ctrl) {
       let ev; try { ev = JSON.parse(chunk.slice(6)); } catch { continue; }
       if (ctrl.signal.aborted) return;
       if (ev.type === 'gone') return true;
+      if (ev.type === 'end') return;
       if (ev.type === 'user' && userNode) { userNode.dataset.id = ev.id; if (userNode._edited) loadVersions(chatId); }
       handle(turn, ev, chatId);
     }
   }
+  if (!ctrl.signal.aborted) throw new Error('it stopped before the answer was finished. Continue goes on with it when Oakbloom is back.');   // 2.215: before, the text just ended there
 }
 function detachStream() {
   if (state.stream) { state.stream.ctrl.abort(); state.stream = null; }
@@ -2364,7 +2367,7 @@ async function runStream(start, turn, chatId, userNode, refused) {
     if (!r.ok || !r.body) { const why = (await r.json().catch(() => ({}))).error || `HTTP ${r.status}`; turn.setStatus(''); if (refused) refused(why); else turn.error(why); return; }
     gone = !!await consume(r, turn, chatId, userNode, ctrl);
   } catch (err) {
-    if (!ctrl.signal.aborted) turn.error(`Lost contact with Oakbloom: ${err.message}`);
+    if (!ctrl.signal.aborted) { turn.error(`Lost contact with Oakbloom: ${err.message}`); state.lost = chatId; }
   } finally {
     if (ctrl.signal.aborted) return;          // the window moved to another chat; the answer goes on in the Core
     if (state.stream && state.stream.ctrl === ctrl) state.stream = null;
@@ -2477,6 +2480,12 @@ async function regenerate() {
 async function continueAnswer() {
   if (state.busy || !state.current) return;
   const model = $('model').value; if (!model) return;
+  // 2.215: Oakbloom was gone for a moment: the chat is read again first, so that the answer goes on from the text that was kept.
+  if (state.lost === state.current.id) {
+    try { await openChat(state.current.id); } catch (e) { flashHint(e.message); return; }
+    state.lost = null;
+    if (state.busy || !log.querySelector('.msg.ai .act-label')) return;   // it is still being written, or it is whole
+  }
   const turns = log.querySelectorAll('.msg.ai');
   const last = turns[turns.length - 1];
   let turn = last && last._turn;
