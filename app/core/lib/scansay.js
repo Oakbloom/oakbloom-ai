@@ -50,6 +50,12 @@ const SVW = [
 ];
 const inSwedish = s => { for (const [re, to] of SVW) if (re.test(s)) return s.replace(re, to); return s; };
 
+// 2.213: the note under an answer about a part built from pieces, in Swedish (English: designNote in agent.js).
+function pieces(b, checks) {
+  const n = b.names || [];
+  const clean = b.clean ? ` En ren version ${b.clean.sides ? 'ritad från delens tre sidor, med bara plana ytor och cylindrar' : 'av plana nivåer, raka väggar och runda hål'} (${b.clean.faces} ytor, ${Math.round(b.clean.w05)} % av skanningen inom 0,5 mm, med namngivna mått) är också sparad: ${b.clean.design || b.clean.step}. Den utelämnar det som bitarna kopierar från skanningen som lutande och friformade ytor.` : '';
+  return `\n\n*Oakbloom sparade konstruktionen med namngivna mått (${n.slice(0, 6).join(', ')}${n.length > 6 ? ', …' : ''}) i ${b.design}: ett CadQuery-skript med måtten överst. Ändra ett mått och kör skriptet igen (med CadQuery) för att få en ny STEP och STL. En STEP-fil öppnas i alla CAD-program, men som en vanlig solid utan namngivna mått.${checks ? ' ' + checks : ''}${clean}*`;
+}
 // 2.212: a build of this scan broke off for lack of memory, and another one is the answer (or there is none). English, Swedish.
 const SHORT = ['One of the ways Oakbloom builds a part from this scan needed more memory than its CAD work may take (so that the computer stays usable) and broke off. With other programs closed the part may come closer to the scan: ask for it again.',
   'Ett av sätten som Oakbloom bygger delen på från skanningen behövde mer minne än CAD-arbetet får ta (så att datorn går att använda) och avbröts. Med andra program stängda kan delen komma närmare skanningen: be om den igen.'];
@@ -133,4 +139,4 @@ function same(before, now, sv, names = []) {
     ? `**Ingenting ändrades.** Skanningen byggdes en gång till och gav samma del som förut: ${now.step}. ${add ? 'Ett nytt hål, ett urtag eller en form lägger jag till på den delen om du säger var och hur stort.' : 'Nya hål, urtag och former kan inte läggas till på den delen här: det görs i ett CAD-program, i STEP-filen.'}${n ? ` Det jag kan ändra är de namngivna måtten: ${n}.` : ''}`
     : `**Nothing was changed.** The scan was built once more and gave the same part as before: ${now.step}. ${add ? 'A new hole, cut or shape I add to that part when you say where and how big.' : `New holes, cuts and shapes can't be added to that part here: that is done in a CAD program, on the STEP file.`}${n ? ` What I can change are its named sizes: ${n}.` : ''}`;
 }
-module.exports = { SHORT, say, places, mm, worse, same, inSwedish };
+module.exports = { SHORT, pieces, say, places, mm, worse, same, inSwedish };
