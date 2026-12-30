@@ -142,7 +142,9 @@ async function job(words, script, { attached = true, before = false, named = fal
   r = await job('Make a CAD part as a STEP file from this scan.', ['Never asked for.'], { files: both, list: both });
   ok(r.traced.length === 1 && /scan-plate\.stl/.test(JSON.stringify(r.traced[0].data.args)) && /This is about scan-plate\.stl\. Still to do: scan-lid\.stl\./.test(r.answer), 'two scans: ' + r.answer.slice(-200));
   r = await job('Gör en CAD-del som STEP-fil av den här skanningen.', ['Aldrig.'], { files: both, list: both }); ok(/Det här gäller scan-plate\.stl\. Kvar är scan-lid\.stl:/.test(r.answer), r.answer.slice(-200));
-  r = await job('scan-lid.stl', ['Never asked for.'], { before: true, files: both, list: both }); ok(r.traced.length === 1 && /scan-lid/.test(JSON.stringify(r.traced[0].data.args)), 'the next one, by its name');
+  r = await job('scan-lid.stl', ['Never asked for.'], { before: true, files: both, list: both }); ok(r.traced.length === 1 && /scan-lid/.test(JSON.stringify(r.traced[0].data.args)), 'the next one, by its name'); ok(!/Still to do/.test(r.answer), r.answer.slice(-200));
+  fs.copyFileSync(scan, path.join(D, 'scan-ring.stl')); const all3 = [...both, 'scan-ring.stl'];
+  r = await job('scan-lid.stl', ['Never asked for.'], { before: true, files: all3, list: all3 }); ok(/This is about scan-lid\.stl\. Still to do: .*scan-ring\.stl/.test(r.answer), 'the second of three: the last one is still said: ' + r.answer.slice(-200));
   r = await job('How big is scan-lid.stl?', ['60 by 40.'], { before: true, files: both, list: both }); ok(!r.traced.length, 'a question about the other one');
   // the user named another program for the job: it does the job
   r = await job('Use OtherCAD to make a CAD part from this scan', ['Done.'], { named: true, cadquery: false });

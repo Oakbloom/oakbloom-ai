@@ -1004,9 +1004,11 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   };
   // 2.215: a scan's part never takes the place of another chat's (partjob.js, numberFor); one number for the whole answer.
   const partNo = new Map();
+  const partsAt = scan => (connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir) || path.dirname(scan);
   const partName = (dir, scan, tag, ext) => {
     const key = `${dir}|${scan}`;
     if (!partNo.has(key)) partNo.set(key, BP.numberFor(dir, scan, store.messages(chatId).flatMap(r => (r.role === 'assistant' && r.data ? [...(Array.isArray(r.data.partFiles) ? r.data.partFiles : []), ...(r.data.design ? [r.data.design] : [])] : []))));
+    BP.setNumber(dir, scan, partNo.get(key));   // for an add-on from before 2.215
     return BP.nameFor(dir, scan, tag, ext, partNo.get(key));
   };
   const saveBest = async score => {
@@ -1050,6 +1052,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     }
     if (made || !scanOf || !scanJob) return '';
     emit({ type: 'status', text: 'No part was made; Oakbloom is building the pieces from the sketches…' });
+    partName(partsAt(scanOf), scanOf, 'levels', 'step');
     return scanJob.instead(scanOf);
   };
   // 2.59: the design with named sizes (said once, at the end of the answer); appAnswer: the build Oakbloom describes itself (2.91).
@@ -1107,10 +1110,11 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       // 2.215: the next one of several scans, named by the user and not traced yet, begins like the first one did.
       const mineScans = [...new Set(mine.flatMap(filesOf))].filter(n => /\.(stl|obj)$/i.test(n)), next = before && mineScans.length > 1 && lastU ? require('./scanask').next(String(lastU.content), mineScans) : null;
       const traced = f => all.some(r => r.role === 'tool' && r.data && r.data.name === 'part_sketches' && path.basename(String((r.data.args || {}).path || '').replace(/\\/g, '/')) === f);
+      const made = f => all.some(r => r.role === 'assistant' && ((r.data || {}).partFiles || []).some(p => String(p).toLowerCase().startsWith(f.replace(/\.[^.]+$/, '').toLowerCase() + '-')));
       // And a new scan sent along with this very message ("make a CAD part from this scan"), after another part was built.
       const sent = before && !next && lastU && filesOf(lastU).some(n => /\.(stl|obj)$/i.test(n)) ? (require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: [], parts: [] }) || {}).file : null;
       const fresh = next && !traced(next) ? next : sent && !traced(sent) ? sent : null;
-      if (fresh && scanJob && all[all.length - 1] === lastU && !other) { scanFirst = { file: fresh, where: 'attached' }; console.log(`[first] ${String(chatId).slice(0, 8)}: the next scan of several, ${fresh}`); }
+      if (fresh && scanJob && all[all.length - 1] === lastU && !other) { scanFirst = { file: fresh, where: 'attached', rest: mineScans.filter(n => n !== fresh && !traced(n) && !made(n)) }; console.log(`[first] ${String(chatId).slice(0, 8)}: the next scan of several, ${fresh}`); }
       if (lastU && all[all.length - 1] === lastU && !before && !other) {
         const j = require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: mine.slice(0, -1).flatMap(filesOf), parts: tools.partsList ? tools.partsList() : [], before: String((mine.at(-2) || {}).content || '') });
         // 2.214: without the add-on Scan to CAD the job begins with the card that offers it, once per chat.
@@ -1793,6 +1797,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
             if (choice === 'once' || choice === 'chat') allowedHere.add(who.id);
           }
           emit({ type: 'step', id: call.id, name: call.name, status: 'running', progress: 'building the pieces…' });
+          partName(partsAt(result.scan), result.scan, 'levels', 'step');
           const b = await scanJob.build(result.scan).catch(() => null);
           emit({ type: 'status', text: '' });
           // 2.203: Stop pressed during the own build: the step says so (it showed "done, 9 pieces along z" for a job that built nothing)

@@ -9,7 +9,9 @@ const failed = r => !r || r.ok === false || /^\s*Error\b/.test(String(r.text || 
 
 // File names next to the scan's: "<scan>-best.step", "<scan>-pieces.step".
 // 2.215: n 2, 3 … for a part that would otherwise take the place of another chat's: "<scan>-levels-2.step".
-function nameFor(dir, scan, tag, ext, n = 1) {
+// The add-on Scan to CAD 1.0.0 asks without a number: it gets the one the app set for this scan just before the build (setNumber).
+const numbers = new Map(), setNumber = (dir, scan, n) => { numbers.set(`${dir}|${scan}`, n); };
+function nameFor(dir, scan, tag, ext, n = numbers.get(`${dir}|${scan}`) || 1) {
   return path.join(dir, `${stemOf(scan)}-${tag}${n > 1 ? `-${n}` : ''}.${ext}`);
 }
 const stemOf = scan => path.basename(String(scan || 'part')).replace(/\.[^.]+$/, '');
@@ -65,4 +67,4 @@ function progress(baseRounds) {
   };
 }
 
-module.exports = { failed, nameFor, numberFor, progress, GAIN, MORE_ROUNDS, MAX_ROUNDS, FAIL_RUN, SAME_ERROR };
+module.exports = { failed, nameFor, numberFor, setNumber, progress, GAIN, MORE_ROUNDS, MAX_ROUNDS, FAIL_RUN, SAME_ERROR };

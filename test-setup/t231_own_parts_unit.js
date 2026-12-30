@@ -26,6 +26,13 @@ async function ask(chat, words, files, script) {
 const change = (name, v) => ({ id: 'parameters.change', params: { changes: { [name]: v } } }), hole = f => Object.keys(Object.fromEntries([...bytes(f).matchAll(/^(\w+) = [\d.]+/gm)].map(m => [m[1], 1]))).find(k => /hole.*_d$/.test(k));
 const sizeIs = (f, k, v) => { const m = bytes(f).match(new RegExp(`^${k} = ([\\d.]+)`, 'm')); return !!m && Math.abs(+m[1] - v) < 0.15; };
 const parts = {
+  async oldaddon() {   // the add-on 1.0.0 does not ask the app for the name: its parts are kept apart as well
+    const addons = require('../app/core/lib/addons'), get = addons.get, ORIG = process.env.ADDON;   // ADDON=<folder of a real 1.0.0>
+    addons.get = id => { const a = ORIG ? require(ORIG).open(path.join(__dirname, '../app/core/lib')) : get(id); return a && { ...a, job: ({ nameFor, ...ctx }) => a.job(ctx) }; };
+    await ask('one', 'Make a CAD part from this scan', ['plate.stl'], []); const mine = ['.py', '.step', '.stl'].map(x => bytes('plate-levels' + x));
+    const r = await ask('two', 'Make a CAD part from this scan', ['plate.stl'], []);
+    ok(['.py', '.step', '.stl'].every((x, i) => bytes('plate-levels' + x) === mine[i]) && fs.existsSync(at('plate-levels-2.step')) && /plate-levels-2\.step/.test(r.said.content), fs.readdirSync(D) + r.said.content);
+  },
   async chats() {   // two chats, the same scan
     let r = await ask('one', 'Make a CAD part from this scan', ['plate.stl'], []);
     ok(fs.existsSync(at('plate-levels.step')) && /plate-levels\.step/.test(r.said.content), r.said.content); const size = hole('plate-levels.py'); ok(size, bytes('plate-levels.py').slice(0, 3000));
