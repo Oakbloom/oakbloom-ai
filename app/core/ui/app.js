@@ -2532,6 +2532,7 @@ function handle(turn, ev, chatId) {
       if (turn.think) turn.think.remove(); if (turn.text) turn.text.remove(); turn.newRound(); break;
     case 'thinking': turn.setStatus(''); turn.addThinking(ev.text); break;
     case 'text': turn.setStatus(''); turn.addText(ev.text); break;
+    case 'mended': if (turn.text) { turn.textSrc = ev.text; turn.flush(); } break;        // a number copied wrong into a table (2.210)
     case 'speed': turn.setSpeed(ev, true); break;
     case 'stats': turn.flush(); turn.setSpeed(ev.stats); break;
     case 'partFiles': turn.partFiles(ev.files); break;

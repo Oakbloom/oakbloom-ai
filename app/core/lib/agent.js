@@ -1768,6 +1768,14 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     if (noStep) noStep = 2;
     if (noFile) noFile = 2;
     const isLast = !calls.length || finalRound;
+    // 2.210: a digit copied wrong into a table: put right from the numbers in this chat's own steps (lib/tableslip.js).
+    if (isLast && !goesOn && /^\s*\|/m.test(last.content || '')) {
+      const r = require('./tableslip').mendTables(last.content, rowsNow().flatMap(x => (x.role === 'assistant' ? [] : [String(x.content || ''), JSON.stringify((x.data && x.data.args) || '')])));
+      if (r.mended.length) {
+        console.log(`[answer] ${String(chatId).slice(0, 8)}: ${r.mended.length} number${r.mended.length > 1 ? 's' : ''} copied wrong into a table, put right`);
+        last.content = r.text; emit({ type: 'mended', text: r.text, numbers: r.mended });
+      }
+    }
     let partFiles;
     // 2.174: after a no, a small model can still say that it made the change (seen on a laptop with a 6 GB card: a no three times, then "has been
     // changed"). So Oakbloom says it, in the answer itself: the model reads it there too when the chat goes on.
@@ -2094,6 +2102,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       else if (call.name === 'compare_to_scan' && result.score && rebuiltPart(store.messages(chatId), result.score.model)) result.text = result.text.replace(/export STEP (?:now )?and give your answer/g, 'give your answer (the STEP file is already up to date)');
       if (call.name === 'compare_to_scan' && result.score) { scanOf = result.score.scan; if (prog.compared(result.score, rounds) && usedConnector && !ownStep) await saveBest(result.score); }
       for (const p of [result.suggest, result.install]) if (p) p.says = offertext.buttons(p, offertext.swedish(asked()));   // 2.201
+      if (result.ok && connectors && connectors.has(call.name)) result.text += headway.besideOld(store.messages(chatId), call.name, args);
       store.addMessage(chatId, 'tool', result.text, { toolCallId: call.id, name: call.name, label: connectors && connectors.has(call.name) ? tools.label(call.name, args || {}) : toolNames.includes(call.name) ? undefined : stepName, args: args || {}, ok: result.ok, notWritten: result.notWritten, sketchEnd, summary: result.summary, sources: result.sources, output: result.output, file: result.file, files: result.files, chats: result.chats, local: result.local, loaded: result.loaded, images: shots, buildShots: call.name === 'part_sketches' || traced ? (buildShots.length ? buildShots : undefined) : undefined, forUser: result.forUser || undefined, suggest: result.suggest, install: result.install, needsFull: result.needsFull || undefined });
       if (call.name === 'part_sketches' || traced) buildShots = [];
       emit({ type: 'step', id: call.id, name: call.name, status: result.ok ? 'done' : 'failed', summary: result.summary, sources: result.sources, output: result.output, file: result.file, files: result.files, chats: result.chats, local: result.local, saved: savedAs, image: shots ? shots[0].id : undefined, suggest: result.suggest, install: result.install, needsFull: result.needsFull || undefined });

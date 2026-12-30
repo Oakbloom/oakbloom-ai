@@ -437,6 +437,11 @@ class H(BaseHTTPRequestHandler):
                 for i in range(300):
                     w(chunk({"content": f"Sentence {i} about Stockholm, number {i * 37 % 101}. "})); time.sleep(0.05)
                 w(chunk({}, "stop", tim)); w(b"data: [DONE]\n\n"); return
+        # 2.210: a number copied wrong into a table (t222_talk_ui.js).
+        if not str(msgs[0]["content"]).startswith("You name chats") and "slip test" in str(text):
+            for p in ["Here:\n\n| Region | Sales |\n|---|---|\n| North | 6,120.25 |\n| South | 6,637.50 |\n", "| East | 5,093.75 |\n| Total | 16,851.50 |\n\nSouth: 6,637.50."]:
+                w(chunk({"content": p}))
+            w(chunk({}, "stop", tim)); w(b"data: [DONE]\n\n"); return
         # 2.210: a spoken question, answered slowly (t222_talk_ui.js).
         if not str(msgs[0]["content"]).startswith("You name chats") and "talk test" in str(text):
             LOG.write(json.dumps({"talk": [m["content"] if isinstance(m["content"], str) else " ".join(p.get("text", "") for p in m["content"]) for m in msgs]}) + "\n"); LOG.flush()

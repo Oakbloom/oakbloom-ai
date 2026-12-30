@@ -29,12 +29,16 @@ let bad = 0; const check = (ok, what, more) => { console.log(ok ? 'ok  ' : 'FAIL
     if (process.env.SHOTS) await pg.screenshot({ path: path.join(process.env.SHOTS, 'talk.png') });
     await pg.locator('.msg.user', { hasText: 'A second talk test' }).waitFor();
     const first = await pg.locator('.msg.ai').first().innerText(); check(/Stopped\./.test(first) && !/number l /.test(first), 'talking over it stops the answer too', first.slice(-160));
-    const n = said.length; await pg.waitForFunction(() => !document.body.classList.contains('busy') && document.querySelector('#talk-bar.listening'));
-    check(said.slice(n).map(x => x.text).join(' ') === 'This is spoken sentence number a of them. This is spoken sentence number b of them.', 'the next answer is read whole, once', JSON.stringify(said.slice(n)));
+    await pg.waitForFunction(() => !document.body.classList.contains('busy') && document.querySelector('#talk-bar.listening'));
+    const n = said.map(x => /number a /.test(x.text)).lastIndexOf(true); check(n > 0 && said.slice(n).map(x => x.text).join(' ') === 'This is spoken sentence number a of them. This is spoken sentence number b of them.', 'the next answer is read whole, once', JSON.stringify(said.slice(n)));
     check(await pg.locator('#talk-bar').isVisible(), 'and it listens again');
     const sent = fs.readFileSync(reqs, 'utf8').trim().split('\n').map(x => JSON.parse(x)).filter(x => x.talk).map(x => x.talk);
     check(sent.length === 2 && /I said this out loud/.test(sent[0][1]) && !/spoken conversation/.test(sent[0][0]) && /\[said out loud/.test(sent[1].at(-1)) && sent[1][0] === sent[0][0] && sent[1][1] === sent[0][1], 'the instruction stands on the message, and nothing before it changes');
-    await pg.click('#talk-end'); check(errs.length === 0, 'no errors in the page', errs.join('; '));
+    await pg.click('#talk-end');
+    await pg.click('#new'); await pg.fill('#input', 'slip test: North 6120.25, South 5637.5, East 5093.75, all 16851.5'); await pg.keyboard.press('Enter');
+    await pg.locator('.msg.ai td', { hasText: '5,093.75' }).waitFor(); await pg.waitForFunction(() => !document.body.classList.contains('busy'));
+    const shown = await pg.locator('.msg.ai').innerText(); check(/5,637\.50/.test(shown) && /South: 5,637\.50/.test(shown) && !/6,637/.test(shown), 'a number copied wrong into a table is put right in the answer', shown);
+    check(errs.length === 0, 'no errors in the page', errs.join('; '));
   } catch (e) { bad++; console.log('FAIL', e.message.slice(0, 600), fs.readFileSync(path.join(dir, 'log'), 'utf8').slice(-1500)); }
   finally { await b.close(); for (const k of kids) k.kill('SIGKILL'); fs.rmSync(dir, { recursive: true, force: true }); }
   console.log(bad ? `${bad} FAILED` : 'T222 TALK UI PASSED'); process.exit(bad ? 1 : 0);

@@ -48,4 +48,21 @@ function make() {
     more: (step, limit) => (!s.circles && step - s.at < EVERY && limit + EVERY <= MOST ? EVERY : 0),
   };
 }
-module.exports = { errorOf, make, onlyLooks, EVERY, MOST, SAME };
+// 2.210: "make the holes 6 mm" in a later message, and the model builds the whole part again beside the old one, in the same design (seen:
+// two brackets in one STEP, "unknown body Body2", 17 minutes). Said once per message, with the result of the step that starts the second
+// body, and only when an earlier message built one and no new design was started since. Any CAD program with these command names.
+const cadSteps = a => (Array.isArray(a && a.commands) ? a.commands : a && a.id ? [a] : []).filter(c => c && typeof c === 'object').map(c => ({ cmd: String(c.command || c.id || ''), p: c.params && typeof c.params === 'object' ? c.params : {} }));
+const newBody = s => /^solid\.(?:extrude|revolve|loft|sweep)$/.test(s.cmd) && s.p.operation === 'new', newDesign = s => s.cmd === 'file.new';
+function besideOld(rows, name, args) {
+  const prog = String(name || '').split('__')[0], now = cadSteps(args); if (!/__/.test(name || '') || !now.some(newBody)) return '';
+  if (now.findIndex(newDesign) >= 0 && now.findIndex(newDesign) < now.findIndex(newBody)) return '';
+  const user = rows.map(r => r.role === 'user' && !(r.data && r.data.hidden)).lastIndexOf(true); let old = false;
+  rows.forEach((r, i) => {
+    const d = r.data || {}; if (r.role !== 'tool' || !String(d.name || '').startsWith(prog + '__') || d.ok === false) return;
+    if (/__new_design$/.test(d.name)) old = false;
+    for (const s of cadSteps(d.args)) { if (newDesign(s)) old = false; else if (newBody(s) && i < user) old = true; else if (newBody(s)) old = false; }     // one in this message: said already, or meant
+  });
+  return old ? '\n[Oakbloom note: the body from the earlier message is still in this design, and this one stands beside it. To change the old part, change its own sizes or steps. To build it again, start with file.new. If a second body is what the user wants, go on.]' : '';
+}
+
+module.exports = { besideOld, errorOf, make, onlyLooks, EVERY, MOST, SAME };
