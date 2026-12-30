@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.210.0';
+const VERSION = '2.211.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -906,12 +906,12 @@ const answer = (res, chatId, ...rest) => { const f = folderOf(chatId); return in
 // 2.210: talk mode was opened and the model sleeps: it is loaded and reads its instructions while the user thinks of what
 // to say (78 s to the first word on a laptop, 12 to 18 after that). An answer in no chat: nothing is saved, and the model writes one word.
 const WARM = 'warm';
-async function warmUp(model, web) {
+async function warmUp(model, web, chat) {
   if (!model || engineTurn.busy || running.has(WARM)) return false;
   const m = ((await llamaModels()).models || []).find(x => x.id === model);
   if (!m || m.missing || m.state === 'loaded' || engineTurn.busy || running.has(WARM)) return false;
   const t0 = Date.now(), nowhere = { on() {}, writableEnded: true };
-  await answerIn(null, nowhere, WARM, model, web, () => {}, undefined, false, true, true);
+  await answerIn(null, nowhere, WARM, model, web, () => {}, undefined, false, true, { chat });
   console.log(`[talk] ${model}: ready before the first question, in ${Math.round((Date.now() - t0) / 1000)} s`);
   return true;
 }
@@ -1086,7 +1086,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const asked = conns && conns.askedFor ? conns.askedFor() : [];
     const ownOut = asked.length > 0 && !asked.some(n => /cadquery/i.test(n));
     const suggest = here ? null : suggestTools(aboutPrograms);
-    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(withVersions(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), ws && !here ? wsKind : null, chatId), { askUser, notYet: notYet.filter(Boolean).join('\n'), savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => untilStop(programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()), abort.signal),
+    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(withVersions(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || !store.listChats().some(c => c.id !== (warm ? warm.chat : chatId)) || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), ws && !here ? wsKind : null, chatId), { askUser, notYet: notYet.filter(Boolean).join('\n'), savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => untilStop(programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()), abort.signal),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
       ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.orConnect(await suggest.cadCard(await untilStop(programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() }), abort.signal))), atWork: () => untilStop(programs.note(aboutPrograms()), abort.signal), copying: a => untilStop(programs.copying(a, aboutPrograms()), abort.signal) }) }), chatId, model, research: !!research, talk, warm, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
@@ -2079,7 +2079,7 @@ async function api(req, res, url) {
   if (M === 'POST' && p === '/api/talk/ready') {
     let b = {}; try { b = await readJson(req); } catch { /* none */ }
     listen.start().catch(() => {});                                       // the listener too: 3 s of the first question
-    warmUp(String(b.model || ''), b.webSearch).catch(e => console.log(`[talk] not ready early: ${e.message}`));
+    warmUp(String(b.model || ''), b.webSearch, String(b.chat || '')).catch(e => console.log(`[talk] not ready early: ${e.message}`));
     return sendJson(res, 200, { ok: true });
   }
   if (M === 'POST' && p === '/api/voice/warm') {
