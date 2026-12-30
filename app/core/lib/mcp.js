@@ -19,6 +19,7 @@ const CALL_MS = 5 * 60 * 1000;    // one tool call
 const CAD_MS = 20 * 60 * 1000;
 const isCadQuery = conn => /(^|[\\/])oak_cq\.py(?=$|["\s])/i.test([].concat((conn && conn.args) || []).join(' '));
 const callMs = conn => (isCadQuery(conn) ? (Number(process.env.OAK_CAD_MS) || CAD_MS) : CALL_MS);
+const CAD_ENDED = 'the CAD program broke off in the middle of this step, before it was done. Most often the step needed more memory than Oakbloom lets its CAD work take (so that the computer stays usable). The same step will most likely break off again; it can work when other programs are closed first, or with a simpler part';
 // 2.202: Oakbloom's own CadQuery program does one step at a time and cannot be interrupted in one. After a time limit
 // or Stop the step went on in the background and the next step waited behind it (a 20 minute build that was given up
 // could hold the next one for as long again). If the given-up step has not answered this long after, the program is
@@ -90,9 +91,14 @@ function resolveCommand(command, args) {
 }
 
 // What the connector gets in its environment: everything but Oakbloom's own key and settings.
-function childEnv(extra) {
+function childEnv(extra, own) {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) if (!/^OAK_/i.test(k)) env[k] = v;
+  // 2.212: Oakbloom's own CAD program gets its memory settings (cad/oak_limit.py, cad/oak_watch.py); no other connector does.
+  if (own) {
+    for (const k of ['OAK_CAD_MEM_GB', 'OAK_CAD_STILL_S']) if (process.env[k]) env[k] = process.env[k];
+    if (/\bcadmem\b/.test(process.env.OAK_OFF || '')) env.OAK_OFF = 'cadmem';
+  }
   // 2.41: Python tools print UTF-8 (a Windows console code page can't print every character and stops them).
   if (!env.PYTHONIOENCODING) env.PYTHONIOENCODING = 'utf-8';
   // npx packages run their own scripts with "node": Oakbloom's node.exe goes first in PATH (it may not be in PATH at all).
@@ -161,7 +167,7 @@ function client(conn, log) {
       // 2.37: run in the Parts folder unless the connector says otherwise, so relative paths such as "plate.step" land there.
       const cwd = conn.cwd && fs.existsSync(conn.cwd) ? conn.cwd : conn.defaultCwd ? (fs.mkdirSync(conn.defaultCwd, { recursive: true }), conn.defaultCwd) : undefined;
       // Linux (2.75): its own process group, so a hard stop also ends what the program started.
-      proc = spawn(r.file, r.args, { cwd, env: childEnv(conn.env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: false, detached: process.platform === 'linux' });
+      proc = spawn(r.file, r.args, { cwd, env: childEnv(conn.env, isCadQuery(conn)), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: false, detached: process.platform === 'linux' });
       log(`[connector] ${conn.name}: started ${path.basename(r.file)} ${r.args.join(' ').slice(0, 200)}`);
       const me = proc;
       proc.stdin.on('error', () => {});            // it ended while something was being sent: 'exit' tells
@@ -176,7 +182,11 @@ function client(conn, log) {
       gone.catch(() => {});
       me.on('exit', code => {
         log(`[connector] ${conn.name}: ended (exit code ${code})`);
-        if (proc === me) { proc = null; ready = null; buf = ''; failAll(new Error(`the connector stopped (exit code ${code})`)); }
+        // 2.212: Oakbloom's own CAD program ended in the middle of a step: the kernel ran out of the memory it may take (it then
+        // ends itself, or stands still until oak_watch.py ends it).
+        const midStep = isCadQuery(conn) && info && waiting.size > 0;
+        if (midStep && err.trim()) log(`[connector] ${conn.name}: ${err.trim().split('\n').slice(-2).join(' ').slice(0, 300)}`);
+        if (proc === me) { proc = null; ready = null; buf = ''; failAll(new Error(midStep ? CAD_ENDED : `the connector stopped (exit code ${code})`)); }
       });
       me.on('error', () => { if (proc === me) { proc = null; ready = null; } });
       const startMs = r.npx ? NPX_START_MS : START_MS;   // npx downloads the package on its first run

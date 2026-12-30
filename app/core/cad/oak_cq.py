@@ -870,6 +870,7 @@ def main():
     for i, x in enumerate(args):
         if x == '--allow-path' and i + 1 < len(args):
             ALLOWED.append(os.path.abspath(args[i + 1]))
+    tell = None                                             # 2.212: the watcher that ends a step that stands still (oak_watch.py)
     send = lambda m: (sys.stdout.write(json.dumps(m) + '\n'), sys.stdout.flush())
     for line in sys.stdin:
         line = line.strip()
@@ -888,6 +889,13 @@ def main():
         elif method == 'tools/call':
             prm = m.get('params') or {}
             t0 = time.time()
+            if tell is None:
+                try:
+                    import oak_watch
+                    tell = oak_watch.start()
+                except Exception:
+                    tell = lambda busy: None
+            tell(True)
             try:
                 r = call_tool(prm.get('name'), prm.get('arguments'))
                 send({'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': json.dumps(r)}]}})
@@ -896,10 +904,11 @@ def main():
             except MemoryError:                             # (2.212: the share of oak_limit.py is used up)
                 import gc
                 gc.collect()
-                send({'jsonrpc': '2.0', 'id': mid, 'result': {'isError': True, 'content': [{'type': 'text', 'text': 'Error: this step needed more memory than Oakbloom lets its CAD work take (so that the computer stays usable), and was stopped. Nothing was changed.'}]}})
+                send({'jsonrpc': '2.0', 'id': mid, 'result': {'isError': True, 'content': [{'type': 'text', 'text': 'Error: this step needed more memory than Oakbloom lets its CAD work take (so that the computer stays usable), and was stopped before it was done. The same step will most likely stop again; it can work when other programs are closed first, or with a simpler part.'}]}})
             except Exception as e:
                 traceback.print_exc(file=sys.stderr)
                 send({'jsonrpc': '2.0', 'id': mid, 'result': {'isError': True, 'content': [{'type': 'text', 'text': f'Error: {type(e).__name__}: {e}'}]}})
+            tell(False)
             sys.stderr.write(f'[oak_cq] {(prm.get("arguments") or {}).get("id") or prm.get("name")} {time.time() - t0:.2f} s\n'); sys.stderr.flush()
         elif mid is not None and method:
             send({'jsonrpc': '2.0', 'id': mid, 'result': {}} if method == 'ping' else {'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': f'no method {method}'}})
