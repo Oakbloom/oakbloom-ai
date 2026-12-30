@@ -14,9 +14,9 @@ function showSetupTab(tab) {
   if (!on) on = setupTabs.find(b => b.dataset.tab === (tab === 'engine' || (setupInfo && !(setupInfo.models || []).some(m => !m.missing)) ? 'models' : 'general'));
   tab = on.dataset.tab;
   for (const b of setupTabs) { b.setAttribute('aria-selected', String(b === on)); b.tabIndex = b === on ? 0 : -1; }
-  for (const c of document.querySelectorAll('.setup-body .set')) c.classList.toggle('tab-hidden', c.dataset.tab !== tab);
+  for (const c of document.querySelectorAll('#setup .set')) c.classList.toggle('tab-hidden', c.dataset.tab !== tab);
   $('setup-title').textContent = on.textContent;
-  document.querySelector('.setup-body').scrollTop = 0;
+  document.querySelector('#setup .setup-body').scrollTop = 0;
   if (tab === 'voice' && voiceState.installed && !voiceState.running) api('/api/voice/warm', { method: 'POST' }).then(() => { voiceState.running = true; }).catch(() => {});
 }
 for (const b of setupTabs) b.addEventListener('click', () => showSetupTab(b.dataset.tab));
@@ -27,7 +27,7 @@ $('setup-tabs').addEventListener('keydown', e => {   // up and down, Home and En
   e.preventDefault(); showSetupTab(setupTabs[to].dataset.tab); setupTabs[to].focus();
 });
 // 2.205: what has scrolled up fades out under the section's name, instead of being cut in the middle of a line.
-document.querySelector('.setup-body').addEventListener('scroll', e => e.target.classList.toggle('scrolled', e.target.scrollTop > 4), { passive: true });
+document.querySelector('#setup .setup-body').addEventListener('scroll', e => e.target.classList.toggle('scrolled', e.target.scrollTop > 4), { passive: true });
 // The side list shows the chats, or Setup's sections.
 function setupShown(on) {
   if (on) Library.close();
