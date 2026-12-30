@@ -48,9 +48,12 @@ async function inPage(html, saved, keeps, code) {
   const step = (name, d, args = {}) => store.addMessage(c, 'tool', '', { name, ok: true, args, ...d });
   step('write_file', { file: 'old.html' }); step('write_file', { file: 'snake/index.html' }); step('write_file', { file: 'snake/app.js' }); step('look_at_page', { images: [{ id: 'shot.png' }] }, { file: 'snake/index.html' });
   step('write_file', { file: 'x.py' }); step('write_file', { file: 'taken.html', notWritten: true }); step('make_picture', { images: [{ id: 'cat.png' }] }, { prompt: 'a cat' }); step('edit_file', { file: 'x.py' }); store.addMessage(c, 'assistant', 'done', { partFiles: ['a.step', 'gone.step'] });
-  const list = library.make(store.makers(), { there: f => (f === 'old.html' ? null : /index/.test(f) ? { title: 'Snake' } : {}), part: x => x === 'a.step', image: () => true });
+  const lib = mtime => library.make(store.makers(), { there: f => (f === 'old.html' ? null : /index/.test(f) ? { title: 'Snake', mtime } : {}), part: x => x === 'a.step', image: () => true }), list = lib(Date.now());
   t('the Library: newest first, each thing once, without what is gone', () => assert.deepStrictEqual(list.map(i => `${i.kind} ${i.name}`), ['part a.step', 'other x.py', 'picture a cat', 'page Snake', 'page To-do']));
   t('a page has the picture that was taken when it was checked', () => assert.strictEqual(list[3].shot, 'shot.png'));
+  const shot = mtime => lib(mtime).find(i => i.name === 'Snake').shot;
+  t('not when the file was changed after that (an earlier version put back)', () => assert.strictEqual(shot(Date.now() + 60000), undefined));
+  t('nor when a script beside it was, but another page is another page', () => { step('write_file', { file: 'snake/help.html' }); assert.strictEqual(shot(), 'shot.png'); step('edit_file', { file: 'snake/app.js' }); assert.strictEqual(shot(), undefined); });
 
   P.save(key, [['a', '1']]); store.deleteChat(c); t('a deleted chat takes the data of the pages in its answers', () => assert.deepStrictEqual(P.data(key), []));
   t('tidy: only what is gone, and only after a month', () => { assert.strictEqual(P.tidy(() => true), 0); assert.strictEqual(P.tidy(x => x === 'ws:a.html', 30, Date.now() + 31 * 864e5), 1); assert.deepStrictEqual(P.data('ws:a.html'), []); });

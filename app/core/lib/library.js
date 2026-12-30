@@ -10,9 +10,10 @@ const kindOf = f => (KINDS.find(([, re]) => re.test(f)) || ['other'])[0];
 const list = t => { try { const v = JSON.parse(t); return Array.isArray(v) ? v : []; } catch { return []; } };
 const time = at => Date.parse(String(at).replace(' ', 'T') + 'Z');
 const MADE = /^(make_picture|edit_picture|make_video|make_speech|make_music)$/, WRITES = /^(write_file|edit_file|create_document|run_\w+)$/;
+const bare = f => f.replace(/^\.\.\/Projects\/[^/]+\//, '');   // as a chat in that project names it
 const first = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 120);
 
-// rows: store.makers(). there(file): { title } of a file that is there (title: a page's own), else null. part(name): is this part there?
+// rows: store.makers(). there(file): { title, mtime } of a file that is there (title: a page's own), else null. part(name): is this part there?
 // image(id): is the picture there? folderOf(project): its folder's name.
 function make(rows, { there, part, image, folderOf = () => null }) {
   const found = new Map(), shots = new Map();
@@ -29,7 +30,7 @@ function make(rows, { there, part, image, folderOf = () => null }) {
     }
     if (r.name === 'look_at_page') {                       // what it looked like when the model checked it: its picture here
       const id = (list(r.images)[0] || {}).id, name = String(r.looked || '').replace(/\\/g, '/').replace(/^(\.?\/)+/, '');
-      if (id && name) shots.set(`${r.chat} ${name}`, id);
+      if (id && name) shots.set(`${r.chat} ${name}`, { id, at: from.at });
       continue;
     }
     if (!r.ok || r.notWritten) continue;
@@ -40,6 +41,9 @@ function make(rows, { there, part, image, folderOf = () => null }) {
     if (!WRITES.test(r.name)) continue;
     for (const f of new Set([r.file, ...list(r.files)])) if (typeof f === 'string' && f) {
       const file = f.replace(/\\/g, '/');
+      // Changed since it was looked at (the page, or a script or style beside it): that is not what it looks like any more.
+      const beside = /\.(css|m?js|json)$/i.test(file) && path.posix.dirname(bare(file));
+      for (const k of [...shots.keys()]) if (k === `${r.chat} ${file}` || k === `${r.chat} ${bare(file)}` || (beside && k.startsWith(`${r.chat} `) && path.posix.dirname(k.slice(r.chat.length + 1)) === beside)) shots.delete(k);
       add(`file:${file}`, { kind: kindOf(file), file, name: file.split('/').pop(), ...from });
     }
   }
@@ -49,8 +53,9 @@ function make(rows, { there, part, image, folderOf = () => null }) {
       if (/\.(css|m?js|json)$/i.test(i.file) && dirs.has(path.posix.dirname(i.file))) continue;    // what a page is made of
       const t = there(i.file); if (!t) continue;
       if (t.title) i.name = t.title;
-      const shot = shots.get(`${i.chat} ${i.file}`) || shots.get(`${i.chat} ${i.file.replace(/^\.\.\/Projects\/[^/]+\//, '')}`);
-      if (shot && i.kind === 'page' && image(shot)) i.shot = shot;
+      const shot = shots.get(`${i.chat} ${i.file}`) || shots.get(`${i.chat} ${bare(i.file)}`);
+      // Nor when the file is newer: an earlier version was put back, or it was changed by hand.
+      if (shot && i.kind === 'page' && !(t.mtime > shot.at + 2000) && image(shot.id)) i.shot = shot.id;
     } else if (i.part ? !part(i.part) : i.image ? !image(i.image) : false) continue;
     out.push(i);
   }
