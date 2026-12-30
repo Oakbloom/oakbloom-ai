@@ -76,6 +76,9 @@ const { readWav } = require('../app/core/lib/speech');
     set({}); r = await s.execute('make_music', full); assert(!r.ok && /have 18 lines/.test(r.text) && !fs.existsSync(cfg + '.calls')); r = await s.execute('make_music', full); assert(r.ok, 'only once'); }
   // a length the model chose by itself does not count
   set({}); await m.tools({ said: 'gör en kort låt' }).execute('make_music', { title: 'x', style: 'pop', lyrics: 'en rad\n'.repeat(6), seconds: 180 }); assert.strictEqual(calls()[0].job.frames, 80 * 25);
+  // 2.215: a song that ends before the length the user named: the answer says so (500 frames are 20 seconds)
+  for (const [said, less] of [['gör en låt på 3 minuter', true], ['make a song, 0:22 long', false], ['make a 120 bpm song', false]]) {
+    set({ frames: 500 }); r = await m.tools({ said }).execute('make_music', { title: 'x', style: 'pop', seconds: less ? 180 : 21 }); assert.strictEqual(/song came out shorter, 20 seconds/.test(r.text), less, r.text); }
   m.remove('minimax'); assert(!of('minimax').installed && of('ace').inUse, 'the other one takes over'); m.remove('ace'); assert(!m.installed());
   set({ blocked: true }); await assert.rejects(M.makeMusic({ root, list, run: RUN }).install('ace'), /did not start|blocked/);
   // a downloaded program is unpacked in place of an older one, with this system's own tar
