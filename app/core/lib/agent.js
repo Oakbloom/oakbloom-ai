@@ -863,9 +863,11 @@ function claimsMissingStep(text, rows) {
 // A STEP export that worked since the user's last message.
 function stepExported(rows) {
   const at = rows.map(r => r.role).lastIndexOf('user');
-  return rows.slice(at + 1).some(r => r.role === 'tool' && r.data && r.data.ok !== false && (/export_step|\.ste?p\b/i.test(JSON.stringify(r.data.args || {})) || REBUILT.test(r.content || '')));
+  return rows.slice(at + 1).some(r => r.role === 'tool' && r.data && r.data.ok !== false && (/export_step|\.ste?p\b/i.test(JSON.stringify(r.data.args || {})) || REBUILT.test(r.content || '') || ADDED.test(r.content || '')));
 }
 // 2.130: CadQuery's answer to a changed size: the part's STEP and STL were written again.
+// 2.215: and to a hole or a cut added to the built part.
+const ADDED = /"added": "step \d+, kept in [^"]*?(?:\\.[^"]*?)*\.step and \.stl are written again/;
 const REBUILT = /"rebuilt": .*?"step": "[^"]+", "stl": "([^"]+)"/;
 const lastName = p => String(p || '').split(/[\\/]+/).pop().toLowerCase();
 // Is this STL the one that a changed size wrote, together with its STEP?
@@ -936,7 +938,8 @@ function overScan(tool, args, rows, dir) {
   return look(args, /export|save|write/i.test(tool));
 }
 
-async function run({ llama, store, tools, connectors = null, chatId, model, research = false, talk = false, warm = false, project = null, instructions = '', thinking, signal, emit, dataUrl, saveImage, saveClip, saveSound, keepMade, buildPictures = true }) {
+async function run(opts) {
+  const { llama, store, tools, connectors = null, chatId, model, research = false, talk = false, warm = false, project = null, instructions = '', thinking, signal, emit, dataUrl, saveImage, saveClip, saveSound, keepMade, buildPictures = true, scanNext = null } = opts;
   const maxRounds = research ? RESEARCH_ROUNDS : MAX_ROUNDS;
   let toolImages = true;   // false once the model has shown it cannot read images
   let looks = 0;           // look_at_page calls in this answer
@@ -1024,7 +1027,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     const said = scanJob ? scanJob.short() : '', short = signal.aborted ? '' : said;   // 2.212: also under the model's own answer
     const rest = !signal.aborted && scanFirst && scanFirst.rest || [], sv = offertext.swedish(asked()), list = rest.length > 1 ? `${rest.slice(0, -1).join(', ')} ${sv ? 'och' : 'and'} ${rest.at(-1)}` : rest[0]; if (rest.length) scanFirst.rest = null;
     // 2.215: several scans were attached and one part is built at a time (seen: a part of the first one under the third one's name, not a word about the others)
-    const left = !rest.length ? '' : sv ? `\n\n*Det här gäller ${scanFirst.file}. Kvar är ${list}: skriv namnet på den du vill ha härnäst.*` : `\n\n*This is about ${scanFirst.file}. Still to do: ${list}. Write the name of the one you want next.*`;
+    const left = !rest.length ? '' : scanFirst.all ? (sv ? `\n\n*Det här gäller ${scanFirst.file}. Nu bygger jag ${list}.*` : `\n\n*This is about ${scanFirst.file}. Next I build ${list}.*`) : sv ? `\n\n*Det här gäller ${scanFirst.file}. Kvar är ${list}: skriv namnet på den du vill ha härnäst.*` : `\n\n*This is about ${scanFirst.file}. Still to do: ${list}. Write the name of the one you want next.*`;
     try { return short + await finishNotes() + left; } catch (e) { console.log(`[best] ${e.message}`); return short + left; }
   };
   const finishNotes = async () => {
@@ -1038,8 +1041,11 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   // whole wall was gone, 75 % against 91 %, and its answer said that it worked). The first build stays as it is.
   // Not after a plain question, where the model only compared something.
   const worseNote = last => {
-    if (!scanJob || OFF.has('worsesaid') || !last || typeof last.w03 !== 'number' || !stepExported(rowsNow())) return '';   // only when this answer wrote a part
-    const row = rowsNow().filter(m => m.role === 'assistant' && m.data && m.data.built).pop(), b = row && row.data.built;
+    if (!scanJob || OFF.has('worsesaid') || !last || typeof last.w03 !== 'number' || ownDone || !stepExported(rowsNow())) return '';   // only when this answer wrote a part
+    // 2.215: only against the first build of the same scan, and not for a size that the user asked to have changed (ownDone, rebuiltPart): seen, a
+    // plate made thicker on request was called "further from the scan than the first build", and that build was another part.
+    const row = rowsNow().filter(m => m.role === 'assistant' && m.data && m.data.built && (!m.data.built.scan || lastName(m.data.built.scan) === lastName(last.scan))).pop(), b = row && row.data.built;
+    if (last.model && rebuiltPart(rowsNow(), last.model)) return '';
     return scanJob.worse(last, b);
   };
   const endNote = async (made, last) => {
@@ -1098,9 +1104,9 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   // attached): Oakbloom reads the scan's outlines itself as the first step of the answer, as if the model had asked, and
   // its own build follows from that. Not when the user named another program for the job, and not once a part of
   // this chat's scan has been traced or built (lib/scanask.js; no words for the model).
-  let scanFirst = null;
+  let scanFirst = scanNext;   // 2.215: the next of several scans that were all asked for (the end of run)
   const scanOffered = () => store.messages(chatId).some(r => r.role === 'tool' && r.data && r.data.suggest && r.data.suggest.id === 'scan-to-cad');
-  if (!early && appFirst() && !OFF.has('scanask') && (toolNames.includes('part_sketches') || (!scanJob && tools.scanOffer)) && !research && !talk) {
+  if (!scanFirst && !early && appFirst() && !OFF.has('scanask') && (toolNames.includes('part_sketches') || (!scanJob && tools.scanOffer)) && !research && !talk) {
     try {
       const all = store.messages(chatId), mine = all.filter(r => r.role === 'user' && !(r.data && r.data.hidden));
       const lastU = mine[mine.length - 1];
@@ -1112,7 +1118,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       const traced = f => all.some(r => r.role === 'tool' && r.data && r.data.name === 'part_sketches' && path.basename(String((r.data.args || {}).path || '').replace(/\\/g, '/')) === f);
       const made = f => all.some(r => r.role === 'assistant' && ((r.data || {}).partFiles || []).some(p => String(p).toLowerCase().startsWith(f.replace(/\.[^.]+$/, '').toLowerCase() + '-')));
       // And a new scan sent along with this very message ("make a CAD part from this scan"), after another part was built.
-      const sent = before && !next && lastU && filesOf(lastU).some(n => /\.(stl|obj)$/i.test(n)) ? (require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: [], parts: [] }) || {}).file : null;
+      const sent = before && !next && lastU && filesOf(lastU).some(n => /\.(stl|obj)$/i.test(n)) ? (require('./scanask').job({ text: lastU.content, attached: filesOf(lastU), earlier: [], parts: [] }) || (require('./scanask').too(lastU.content) ? { file: filesOf(lastU).find(n => /\.(stl|obj)$/i.test(n)) } : {})).file : null;
       const fresh = next && !traced(next) ? next : sent && !traced(sent) ? sent : null;
       if (fresh && scanJob && all[all.length - 1] === lastU && !other) { scanFirst = { file: fresh, where: 'attached', rest: mineScans.filter(n => n !== fresh && !traced(n) && !made(n)) }; console.log(`[first] ${String(chatId).slice(0, 8)}: the next scan of several, ${fresh}`); }
       if (lastU && all[all.length - 1] === lastU && !before && !other) {
@@ -1123,6 +1129,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       }
     } catch {}
   }
+  const scanQueue = scanFirst && scanFirst.all && scanJob ? [...(scanFirst.rest || [])] : [];
   const nos = new Map();                   // 2.174: what the user said no to in this answer (This computer)
   const refusals = new Map();              // 2.204: tool and its error → how often in this answer
   const seen = new Map();                  // 2.39.2: tool call + arguments → its result, to notice repeated steps
@@ -1839,7 +1846,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     else if (onlySetup && setups < MAX_ROUNDS) { setups++; spare++; }
     if (appAnswer && !signal.aborted) {                      // 2.91: the answer in Oakbloom's own words, no further model round
       const b = appAnswer; appAnswer = null;
-      const built = b.step && b.score ? { step: b.step, w03: b.score.w03, w05: b.score.w05, volume: typeof b.volume === 'number' ? b.volume : undefined } : undefined;
+      const built = b.step && b.score ? { step: b.step, scan: b.score.scan ? path.basename(b.score.scan) : undefined, w03: b.score.w03, w05: b.score.w05, volume: typeof b.volume === 'number' ? b.volume : undefined } : undefined;
       const before = rowsNow().filter(m => m.role === 'assistant' && m.data && m.data.built).pop();
       const own = scanJob.answer(b, { before: before ? before.data.built : null, built });
       if (own.own) builtDesign = null;
@@ -1854,6 +1861,8 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     }
   }
 
+  // 2.215: "make CAD parts from these scans": the next one, as an answer of its own under this one (seen: only the first was built)
+  if (scanQueue.length && !signal.aborted) return run({ ...opts, scanNext: { file: scanQueue[0], where: 'attached', all: true, rest: scanQueue.slice(1) } });
   emit({ type: 'done', stats: totals() });
 }
 

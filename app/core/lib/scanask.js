@@ -67,13 +67,18 @@ function pick(text, scans, where) {
   const many = /\b(parts|\p{L}*delar\p{L}*|each|every|separate\p{L}*|separat\p{L}*|varje|var och en|varsin)(?!\p{L})/iu.test(text);
   if (!many && (said.length > 1 || /(?<!\p{L})(these|those|two|both|dessa|de här|båda|bägge|två|\d)(?!\p{L})[^.!?]{0,20}(scans|skanningar|files|filer|stl)/iu.test(text))) return null;
   const list = said.length ? said : scans;
-  return { file: list[0], where, ...(list.length > 1 ? { rest: list.slice(1) } : {}) };
+  return { file: list[0], where, ...(list.length > 1 ? { rest: list.slice(1), ...(many ? { all: true } : {}) } : {}) };   // all: "make CAD parts from these": one after the other, in one answer
 }
 // After one of several scans: the next one, named by the user ("arm.stl", "now arm.stl please", "gör en CAD-del av arm"). Null for a question, a comparison, a change.
 function next(text, scans) {
   const said = named(`scan ${text}`, scans); if (said.length !== 1 || /\?\s*$/.test(text)) return null;
   const ws = words(low(text).replace(low(said[0]), ' ').replace(low(said[0]).replace(/\.[^.]+$/, ''), ' '));
   return ask(text) || (ws.length <= 4 && !any(ws, NOT) && !ws.some(w => /\d/.test(w))) ? said[0] : null;
+}
+// "Now this one too." with a new scan, after a part was built in the chat: the same job once more. Not a question or a change.
+function too(text) {
+  const ws = words(text);
+  return ws.length > 0 && ws.length <= 8 && !/\?/.test(text) && !any(ws, NOT) && !ws.some(w => /\d/.test(w)) && /(?<!\p{L})(too|also|next|same|likewise|också|oxå|med|även|nästa|samma|likadant)(?!\p{L})/iu.test(text) && !/^(how|what|which|why|is|does|hur|vad|vilken|vilket|varför|är)\b/i.test(String(text).trim());
 }
 function job({ text = '', attached = [], earlier = [], parts = [], before = '' } = {}) {
   if (!ask(text)) return null;
@@ -88,4 +93,4 @@ function job({ text = '', attached = [], earlier = [], parts = [], before = '' }
   return old.length === 1 && !said.length ? { file: old[0], where: 'attached' } : null;
 }
 
-module.exports = { named, ask, job, next, apart };
+module.exports = { named, ask, job, next, too, apart };

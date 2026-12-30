@@ -18,7 +18,7 @@ async function ask(chat, words, files, script) {
   const store = { messages: () => rows, addMessage: (c, role, content, d) => { rows.push({ id: ++id, role, content, data: d || {} }); return id; }, getChat: () => null };
   const c = await all.forChat(chat, null, { uses: () => true }), pt = p3.tools(p => (path.isAbsolute(p) ? p : at(p)));
   const tools = { definitions: () => [...pt.DEFS, ...c.DEFS], label: x => x, partsList: () => ['plate.stl', 'lid.stl'], execute: (x, a) => (pt.has(x) ? pt.execute(x, a, chat) : c.execute(x, a)) };
-  const llama = { streamChat: async () => { const s = script.shift() || 'Done.', calls = typeof s === 'string' ? [] : [{ id: `c${++id}`, name: 'cadquery__call_command', arguments: JSON.stringify(s) }];
+  const llama = { streamChat: async () => { const s = script.shift() || 'Done.', calls = typeof s === 'string' ? [] : [{ id: `c${++id}`, name: s.model ? 'compare_to_scan' : 'cadquery__call_command', arguments: JSON.stringify(s) }];
     return { content: calls.length ? '' : s, thinking: '', toolCalls: calls, finishReason: calls.length ? 'tool_calls' : 'stop', stats: { wrote: 5, tokensPerSecond: 10 }, requestChars: 1000, promptTokens: 100 }; } };
   await agent.run({ llama, store, tools, connectors: c, chatId: chat, model: 'm', signal: new AbortController().signal, emit: () => {}, dataUrl: null, buildPictures: false });
   c.done(); return { said: rows.filter(r => r.role === 'assistant').pop(), did: rows.filter(r => r.role === 'tool').pop() };
@@ -45,11 +45,15 @@ const parts = {
   async open() {    // two parts in one chat, then a change of the first
     await ask('one', 'Make a CAD part from this scan', ['plate.stl'], []); const size = hole('plate-levels.py');
     let r = await ask('one', 'Make a CAD part from this scan', ['lid.stl'], []); ok(fs.existsSync(at('lid-levels.step')), r.said.content); const lid = bytes('lid-levels.py');
-    r = await ask('one', 'Make the hole in the plate 12 mm', [], [{ id: 'file.open', params: { path: 'plate-levels.step' } }, change(size, '12 mm')]);
+    r = await ask('one', 'Make the hole in the plate 12 mm', [], [{ id: 'file.open', params: { path: 'plate-levels.step' } }, change(size, '12 mm'), { model: at('plate-levels.stl'), scan: at('plate.stl') }, 'The hole is 12 mm now.']);
+    ok(/The hole is 12 mm now\.$/.test(r.said.content), 'a size changed on request is not called a failed change: ' + r.said.content);
     ok(r.did.data.ok && sizeIs('plate-levels.py', size, 12) && bytes('lid-levels.py') === lid, r.did.content);
     // the program was used by another chat in between: the part that was opened again is the one in work
     await ask('two', 'List its sizes', [], [{ id: 'parameters.list', params: {} }]);
     r = await ask('one', 'And now 13 mm', [], [change(size, '13 mm')]); ok(r.did.data.ok && sizeIs('plate-levels.py', size, 13) && bytes('lid-levels.py') === lid, r.did.content);
+    // a hole added to the part: its STEP file is written, nobody asks for another export
+    const left = [{ id: 'solid.hole', params: { position: [20, 10, 5], diameter: 4 } }, 'The hole is added and the STEP file is saved.', 'ASKED AGAIN'];
+    r = await ask('one', 'Add a 4 mm hole at x 20, y 10', [], left); ok(r.did.data.ok && left.length === 1 && !/ASKED/.test(r.said.content), r.did.content + r.said.content);
   },
 };
 const only = process.argv[2];

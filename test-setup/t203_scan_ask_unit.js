@@ -74,12 +74,12 @@ const D = fs.mkdtempSync(path.join(os.tmpdir(), 't203a-'));
 const scan = path.join(D, 'scan-plate.stl');
 stl(scan, extrude(rect(-30, -20, 30, 20, 1), [circ(0, 0, 4, 32, true)], 5, 1));
 const ptools = p3.tools(p => p);
-async function job(words, script, { attached = true, before = false, named = false, cadquery = true, list = ['scan-plate.stl'], stopIn = null, files = ['scan-plate.stl'] } = {}) {
+async function job(words, script, { attached = true, before = false, named = false, cadquery = true, list = ['scan-plate.stl'], stopIn = null, files = ['scan-plate.stl'], sent = null } = {}) {
   const stopper = new AbortController();
   const stored = [], events = [], cad = [], reqs = [], ran = []; let id = 0;
   const store = { messages: () => stored, addMessage: (c, role, content, d) => { stored.push({ id: ++id, role, content, data: d || {} }); return id; }, getChat: () => null };
   if (before) stored.push({ id: ++id, role: 'user', content: 'Make a CAD part of this scan.', data: { files: files.map(name => ({ name })) } }, { id: ++id, role: 'assistant', content: 'The part is built.', data: { partFiles: ['scan-plate-levels.step'] } });
-  stored.push({ id: ++id, role: 'user', content: words, data: attached && !before ? { files: files.map(name => ({ name })) } : {} });
+  stored.push({ id: ++id, role: 'user', content: words, data: sent ? { files: sent.map(name => ({ name })) } : attached && !before ? { files: files.map(name => ({ name })) } : {} });
   const cadDef = { type: 'function', function: { name: 'cad__call_command', description: '[CAD] Run one command.', parameters: { type: 'object', properties: { id: { type: 'string' }, params: { type: 'object' } } } } };
   const sugDef = { type: 'function', function: { name: 'suggest_tool', description: 'Offer a program.', parameters: { type: 'object', properties: { id: { type: 'string', enum: ['cadquery'] }, reason: { type: 'string' } } } } };
   const cadRun = async args => {
@@ -146,6 +146,12 @@ async function job(words, script, { attached = true, before = false, named = fal
   fs.copyFileSync(scan, path.join(D, 'scan-ring.stl')); const all3 = [...both, 'scan-ring.stl'];
   r = await job('scan-lid.stl', ['Never asked for.'], { before: true, files: all3, list: all3 }); ok(/This is about scan-lid\.stl\. Still to do: .*scan-ring\.stl/.test(r.answer), 'the second of three: the last one is still said: ' + r.answer.slice(-200));
   r = await job('How big is scan-lid.stl?', ['60 by 40.'], { before: true, files: both, list: both }); ok(!r.traced.length, 'a question about the other one');
+  // all of them asked for: one after the other in one answer, no message in between; and "this one too" with a new scan
+  r = await job('Make CAD parts as STEP files from these scans.', ['Never asked for.'], { files: all3, list: all3 }); const saidAll = r.stored.filter(m => m.role === 'assistant' && m.content).map(m => m.content);
+  ok(r.traced.length === 3 && !r.reqs.length && saidAll.length === 3 && /This is about scan-plate\.stl\. Next I build scan-lid\.stl and scan-ring\.stl\./.test(saidAll[0]) && /Next I build scan-ring\.stl\./.test(saidAll[1]) && !/Next I build|Still to do/.test(saidAll[2]), 'all three: ' + JSON.stringify(saidAll.map(x => x.slice(-120))));
+  ok(r.events.filter(e => e.type === 'done').length === 1, 'and one end of the answer');
+  r = await job('Now this one too.', ['Never asked for.'], { before: true, sent: ['scan-lid.stl'], list: all3 }); ok(r.traced.length === 1 && /scan-lid/.test(JSON.stringify(r.traced[0].data.args)) && !/Still to do/.test(r.answer), 'a new scan, the same job once more');
+  r = await job('How big is this one too?', ['60 by 40.'], { before: true, sent: ['scan-lid.stl'], list: all3 }); ok(!r.traced.length, 'a question with a new scan');
   // the user named another program for the job: it does the job
   r = await job('Use OtherCAD to make a CAD part from this scan', ['Done.'], { named: true, cadquery: false });
   ok(!r.traced.length && !r.ran.includes('suggest_tool'), 'another program named: Oakbloom stays out: ' + r.ran.join(' '));
