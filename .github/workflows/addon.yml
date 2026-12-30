@@ -39,15 +39,18 @@ jobs:
             gh release create scan-to-cad --target "$GITHUB_SHA" --prerelease --latest=false --title "Scan to CAD (add-on)" \
               --notes "The add-on Scan to CAD for Oakbloom AI, every version. Oakbloom downloads it itself: attach a 3D scan, or open Setup → Tools & programs."
           fi
-          if gh release view scan-to-cad --json assets --jq '.assets[].name' | grep -qF "oakbloom-scan-to-cad-$ver-"; then
+          # (kept in variables: with pipefail, grep -q leaving early would fail the command before it)
+          there=$(gh release view scan-to-cad --json assets --jq '.assets[].name')
+          if grep -qF "oakbloom-scan-to-cad-$ver-" <<< "$there"; then
             echo "$ver is already published, nothing to do."
             changed=$(git rev-list -1 HEAD -- $dir); bumped=$(git log -1 --format=%H -G'"version"' -- $dir/addon.json)
             [ "$changed" = "$bumped" ] || echo "::warning::$dir has changed since version $ver was set. Raise \"version\" in addon.json to publish the change."
             exit 0
           fi
           git archive --format=zip -o "$zip" "HEAD:$dir"
+          inside=$(unzip -Z1 "$zip")
           for f in addon.json index.js host.js lib/build.js cad/oak_scan.py cad/oak_levels.py; do
-            unzip -l "$zip" | grep -q " $f\$" || { echo "::error::$f missing from the zip"; exit 1; }
+            grep -qxF "$f" <<< "$inside" || { echo "::error::$f missing from the zip"; exit 1; }
           done
           sha256sum "$zip"
           gh release upload scan-to-cad "$zip"
