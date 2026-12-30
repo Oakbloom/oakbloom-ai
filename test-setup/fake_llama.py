@@ -442,9 +442,13 @@ class H(BaseHTTPRequestHandler):
             for p in ["Here:\n\n| Region | Sales |\n|---|---|\n| North | 6,120.25 |\n| South | 6,637.50 |\n", "| East | 5,093.75 |\n| Total | 16,851.50 |\n\nSouth: 6,637.50."]:
                 w(chunk({"content": p}))
             w(chunk({}, "stop", tim)); w(b"data: [DONE]\n\n"); return
+        # 2.210: talk mode was opened: the model reads its instructions ahead (t222_talk_ui.js).
+        if body.get("max_tokens") == 1 and text == "Hi":
+            LOG.write(json.dumps({"ready": msgs[0]["content"], "tools": body.get("tools")}) + "\n"); LOG.flush()
+            w(chunk({"content": "H"})); w(chunk({}, "length", tim)); w(b"data: [DONE]\n\n"); return
         # 2.210: a spoken question, answered slowly (t222_talk_ui.js).
         if not str(msgs[0]["content"]).startswith("You name chats") and "talk test" in str(text):
-            LOG.write(json.dumps({"talk": [m["content"] if isinstance(m["content"], str) else " ".join(p.get("text", "") for p in m["content"]) for m in msgs]}) + "\n"); LOG.flush()
+            LOG.write(json.dumps({"talk": [m["content"] if isinstance(m["content"], str) else " ".join(p.get("text", "") for p in m["content"]) for m in msgs], "tools": body.get("tools")}) + "\n"); LOG.flush()
             for i in range(12 if "long" in str(text) else 2):
                 w(chunk({"content": f"This is spoken sentence number {'abcdefghijklm'[i]} of them. "})); self.wfile.flush(); time.sleep(0.6)
             w(chunk({}, "stop", tim)); w(b"data: [DONE]\n\n"); return

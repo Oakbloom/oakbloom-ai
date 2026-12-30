@@ -903,11 +903,23 @@ function lostCard(msg, model) {
 // Validates, then calls prepare(emit) to change the stored chat, then runs the model and streams events.
 // 2.195: the whole answer works in the chat's own folder: its project's, else Workspace (lib/projectdirs.js).
 const answer = (res, chatId, ...rest) => { const f = folderOf(chatId); return inFolder(f, () => answerIn(f, res, chatId, ...rest)); };
-async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorkspace, research = false, talk = false) {
+// 2.210: talk mode was opened and the model sleeps: it is loaded and reads its instructions while the user thinks of what
+// to say (78 s to the first word on a laptop, 12 to 18 after that). An answer in no chat: nothing is saved, and the model writes one word.
+const WARM = 'warm';
+async function warmUp(model, web) {
+  if (!model || engineTurn.busy || running.has(WARM)) return false;
+  const m = ((await llamaModels()).models || []).find(x => x.id === model);
+  if (!m || m.missing || m.state === 'loaded' || engineTurn.busy || running.has(WARM)) return false;
+  const t0 = Date.now(), nowhere = { on() {}, writableEnded: true };
+  await answerIn(null, nowhere, WARM, model, web, () => {}, undefined, false, true, true);
+  console.log(`[talk] ${model}: ready before the first question, in ${Math.round((Date.now() - t0) / 1000)} s`);
+  return true;
+}
+async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorkspace, research = false, talk = false, warm = false) {
   const abort = new AbortController();
   running.set(chatId, abort);
   platform.fullSpeed(); const working = setInterval(platform.fullSpeed, 20000);   // 2.203: until the answer is there
-  openStream(res);
+  if (!warm) openStream(res);
   // The answer keeps running when the window looks at another chat or reloads; only Stop ends it.
   // Its events are kept, so a window that comes back can replay them and follow the rest (/live).
   const run = { events: [], listeners: new Set([res]), userId: null };
@@ -942,7 +954,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     // One answer at a time: on one graphics card two answers side by side are each much slower (Qwen4:
     // about 8 + 8 tok/s instead of 23). The others wait their turn; Stop also works while waiting.
     if (engineTurn.busy) {
-      emit({ type: 'status', text: 'Waiting for the answer in another chat to finish…' });
+      emit({ type: 'status', text: running.has(WARM) ? 'Getting the model ready…' : 'Waiting for the answer in another chat to finish…' });
       await engineTurn.wait(abort.signal);
     } else engineTurn.busy = true;
     turnHeld = true;
@@ -1076,7 +1088,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const suggest = here ? null : suggestTools(aboutPrograms);
     const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(withVersions(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || store.listChats().length < 2 || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), ws && !here ? wsKind : null, chatId), { askUser, notYet: notYet.filter(Boolean).join('\n'), savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, missing: here ? null : (a, out) => untilStop(programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()), abort.signal),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
-      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.orConnect(await suggest.cadCard(await untilStop(programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() }), abort.signal))), atWork: () => untilStop(programs.note(aboutPrograms()), abort.signal), copying: a => untilStop(programs.copying(a, aboutPrograms()), abort.signal) }) }), chatId, model, research: !!research, talk, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
+      ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.orConnect(await suggest.cadCard(await untilStop(programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() }), abort.signal))), atWork: () => untilStop(programs.note(aboutPrograms()), abort.signal), copying: a => untilStop(programs.copying(a, aboutPrograms()), abort.signal) }) }), chatId, model, research: !!research, talk, warm, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
     catch (e) {
       // A model that crashes the engine while loading: fix the known cases in its settings and try once more.
@@ -1107,7 +1119,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     ctx.learnProps(llama, model).catch(() => {});
     thinking.learn(llama, model).then(n => { if (n) emit({ type: 'thinking-info', model, info: thinking.info(model) }); }).catch(() => {});
     // 2.127: not after Stop: the window stayed busy, with no Continue button, until the title was written. The next answer names it.
-    if (!abort.signal.aborted) await nameChat(chatId, model, emit, abort.signal);
+    if (!abort.signal.aborted && !warm) await nameChat(chatId, model, emit, abort.signal);
   } catch (e) {
     if (abort.signal.aborted) { noteStop(); console.log(`[chat] ${chatId.slice(0, 8)}: stopped by the user (${model})`); emit({ type: 'stopped' }); }
     else {
@@ -2062,6 +2074,11 @@ async function api(req, res, url) {
   if (M === 'POST' && p === '/api/voice/remove') {
     await engine.stopVoice();
     try { await setup.deleteModel(LLAMA, engine.VOICE_MODEL); } catch (e) { return sendJson(res, 500, { error: e.message }); }
+    return sendJson(res, 200, { ok: true });
+  }
+  if (M === 'POST' && p === '/api/talk/ready') {
+    let b = {}; try { b = await readJson(req); } catch { /* none */ }
+    warmUp(String(b.model || ''), b.webSearch).catch(e => console.log(`[talk] not ready early: ${e.message}`));
     return sendJson(res, 200, { ok: true });
   }
   if (M === 'POST' && p === '/api/voice/warm') {

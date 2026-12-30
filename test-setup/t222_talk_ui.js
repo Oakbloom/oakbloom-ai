@@ -32,7 +32,11 @@ let bad = 0; const check = (ok, what, more) => { console.log(ok ? 'ok  ' : 'FAIL
     await pg.waitForFunction(() => !document.body.classList.contains('busy') && document.querySelector('#talk-bar.listening'));
     const n = said.map(x => /number a /.test(x.text)).lastIndexOf(true); check(n > 0 && said.slice(n).map(x => x.text).join(' ') === 'This is spoken sentence number a of them. This is spoken sentence number b of them.', 'the next answer is read whole, once', JSON.stringify(said.slice(n)));
     check(await pg.locator('#talk-bar').isVisible(), 'and it listens again');
-    const sent = fs.readFileSync(reqs, 'utf8').trim().split('\n').map(x => JSON.parse(x)).filter(x => x.talk).map(x => x.talk);
+    const all = fs.readFileSync(reqs, 'utf8').trim().split('\n').map(x => JSON.parse(x)), early = all.filter(x => x.ready), asked = all.find(x => x.talk);
+    check(early.length === 1 && all.indexOf(early[0]) < all.indexOf(asked) && early[0].ready === asked.talk[0] && JSON.stringify(early[0].tools) === JSON.stringify(asked.tools),
+      'the model has read its instructions and tools, word for word, before the first question', JSON.stringify([early.length, asked && asked.talk[0].length]));
+    check(await pg.evaluate(async () => (await getJson('/api/chats')).length) === 1, 'and that made no chat');
+    const sent = all.filter(x => x.talk).map(x => x.talk);
     check(sent.length === 2 && /I said this out loud/.test(sent[0][1]) && !/spoken conversation/.test(sent[0][0]) && /\[said out loud/.test(sent[1].at(-1)) && sent[1][0] === sent[0][0] && sent[1][1] === sent[0][1], 'the instruction stands on the message, and nothing before it changes');
     await pg.click('#talk-end');
     await pg.click('#new'); await pg.fill('#input', 'slip test: North 6120.25, South 5637.5, East 5093.75, all 16851.5'); await pg.keyboard.press('Enter');

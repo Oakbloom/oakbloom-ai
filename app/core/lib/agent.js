@@ -917,7 +917,7 @@ function overScan(tool, args, rows, dir) {
   return look(args, /export|save|write/i.test(tool));
 }
 
-async function run({ llama, store, tools, connectors = null, chatId, model, research = false, talk = false, project = null, instructions = '', thinking, signal, emit, dataUrl, saveImage, saveClip, saveSound, keepMade, buildPictures = true }) {
+async function run({ llama, store, tools, connectors = null, chatId, model, research = false, talk = false, warm = false, project = null, instructions = '', thinking, signal, emit, dataUrl, saveImage, saveClip, saveSound, keepMade, buildPictures = true }) {
   const maxRounds = research ? RESEARCH_ROUNDS : MAX_ROUNDS;
   let toolImages = true;   // false once the model has shown it cannot read images
   let looks = 0;           // look_at_page calls in this answer
@@ -1546,6 +1546,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
     const hurryNow = hurry; hurry = false;
     // 2.188: the install the user just said yes to on its card is run as it was shown there; the model starts with its result.
     const first = rounds === 1 && early ? { name: 'find_tool', args: { query: early.query || (early.install || early.suggest).name } } : rounds === 1 && !finalRound && scanFirst ? { name: 'part_sketches', args: { path: connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir ? path.join(connectorNotes[0].partsDir, scanFirst.file) : scanFirst.file } } : rounds === 1 && !finalRound && tools.computer && tools.computer.first || (endLook ? { name: 'look_at_page', args: { file: tools.computer.unseen } } : null);
+    if (warm) {                                              // 2.210: only so that the engine has read it (core.js warmUp)
+      await llama.streamChat({ model, messages: [messages[0], { role: 'user', content: 'Hi' }], tools: toolDefs, signal: round.signal, extra: { ...thinkOff(model), max_tokens: 1 }, onEvent() {} });
+      return;
+    }
     try {
       last = first ? { content: '', thinking: '', toolCalls: [{ id: require('crypto').randomUUID(), name: first.name, arguments: JSON.stringify(first.args) }], finishReason: 'tool_calls', stats: {} } : await llama.streamChat({
         model, messages, tools: bare ? [] : toolDefs, signal: round.signal,
