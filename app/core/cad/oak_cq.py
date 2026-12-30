@@ -100,7 +100,7 @@ def _stl_box(data):
 
 
 def _mid_moved(before, path):
-    """'the part's middle moved: x 0 -> 5' when a rebuild moved the middle of the part's box by more than 0.05 mm."""
+    """'the part now lies at x -60 to 70, middle 5 (was 0)' when a rebuild moved the middle of the part's box by more than 0.05 mm."""
     try:
         with open(path, 'rb') as f:
             b1 = _stl_box(f.read())
@@ -108,8 +108,10 @@ def _mid_moved(before, path):
         if b0 is None or b1 is None:
             return ''
         m0, m1 = (b0[0] + b0[1]) / 2, (b1[0] + b1[1]) / 2
-        out = [f"{'xyz'[i]} {_n(round(float(m0[i]), 2))} -> {_n(round(float(m1[i]), 2))}" for i in range(3) if abs(float(m1[i] - m0[i])) > 0.05]
-        return "the part's middle moved: " + ', '.join(out) if out else ''
+        # (from and to as well: "x 0 -> 5" alone was read as "the part now goes from x 5 to 135")
+        r = lambda v: _n(round(float(v), 2))
+        out = [f"{'xyz'[i]} {r(b1[0][i])} to {r(b1[1][i])}, middle {r(m1[i])} (was {r(m0[i])})" for i in range(3) if abs(float(m1[i] - m0[i])) > 0.05]
+        return 'the part now lies at ' + '; '.join(out) if out else ''
     except Exception:
         return ''
 
