@@ -60,10 +60,14 @@ try {
     Open-Term 'log'; [void](Wait-For 'made\.txt'); Close-Term
     # 2.180: a picture of Oakbloom's own window: none yet, open with another window over it, and minimized.
     Open-Term 'picture'; [void](Wait-For 'window is not open'); Close-Term
-    Open-Term 'window'; [void](Wait-For 'LEFT' 60); Close-Term; Start-Sleep 5
+    Open-Term 'window'; [void](Wait-For 'LEFT' 60); Close-Term
+    # The window's own log says when its page is there: 5 s on a quick machine, 41 s seen on GitHub's.
+    $wlog = "$T\Local\Oakbloom2\logs\window.log"; $end = (Get-Date).AddSeconds(150)
+    while (-not ((Test-Path $wlog) -and (Select-String -Path $wlog -Pattern 'page loaded ok=True' -Quiet))) { if ((Get-Date) -gt $end) { throw 'the window did not load its page in 150 s' }; Start-Sleep 1 }
+    Start-Sleep 3
     $pic = "$T\Local\Oakbloom2\window-picture.png"
     $over = Start-Process powershell.exe -PassThru -ArgumentList '-NoProfile -Command "Add-Type -A System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.BackColor = [Drawing.Color]::Red; $f.TopMost = $true; $f.WindowState = [Windows.Forms.FormWindowState]::Maximized; [void]$f.ShowDialog()"'; Start-Sleep 5
-    # The window opens before its page is drawn (up to a good 10 s on a slow machine): an empty picture is taken again, for a minute at most.
+    # The page is drawn a moment after it is loaded: an empty picture is taken again, for a minute at most.
     Add-Type -AssemblyName System.Drawing; $until = (Get-Date).AddSeconds(60)
     do {
         Open-Term 'picture'; [void](Wait-For 'window-picture\.png\s+LEFT 0'); Close-Term
