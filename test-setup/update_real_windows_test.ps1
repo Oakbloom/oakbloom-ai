@@ -36,7 +36,9 @@ $s = Ask POST '/api/update/stage' "$tmp\new.zip"; "ready: $($s.version)"
 [void](Ask POST '/api/update/apply'); $t0 = Get-Date
 $cores = @{}
 while (((Get-Date) - $t0).TotalSeconds -lt 150) {
-    Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$root*" -and $_.Id -ne $old.Id } | ForEach-Object { $cores[$_.Id] = 1 }
+    Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$root*" -and $_.Id -ne $old.Id } | ForEach-Object {
+        if (-not $cores[$_.Id]) { $c = Get-CimInstance Win32_Process -Filter "ProcessId = $($_.Id)"; $cores[$_.Id] = "{0:HH:mm:ss.fff} node {1}, started {2:HH:mm:ss.fff} by {3}: {4}" -f (Get-Date), $_.Id, $_.StartTime, $c.ParentProcessId, $c.CommandLine }
+    }
     if ((Test-Path (Join-Path $root 'update\result.json')) -or ((Get-Content (Join-Path $root 'update\progress.txt') -ErrorAction SilentlyContinue) -match ' Done$')) { break }
     Start-Sleep -Milliseconds 200
 }
@@ -49,6 +51,10 @@ $chain = @(); $id = $new.Id
 for ($i = 0; $i -lt 10 -and $id; $i++) { $p = Get-CimInstance Win32_Process -Filter "ProcessId = $id"; if (-not $p) { $chain += "(ended: $id)"; break }; $chain += $p.Name; $id = $p.ParentProcessId }
 "the Core: $($chain -join ' < ')"
 "Oakbloom's window processes: $(@(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and ($_.CommandLine -like '*window.ps1*' -or $_.CommandLine -like "*--app=$url*") -and $_.CommandLine -notlike '*--type=*' }).Count); Cores started: $($cores.Count)"
+if ($cores.Count -gt 1) {     # what they were, and what Oakbloom itself says about it
+    $cores.Values
+    foreach ($f in 'update\update.log', 'logs\core.log', 'logs\core.err.log', 'logs\core.prev.log', 'logs\window.log') { "--- $f"; Get-Content (Join-Path $root $f) -Tail 40 -ErrorAction SilentlyContinue }
+}
 if ($cores.Count -gt 1) { throw 'The Core was started more than once.' }
 if (@($wins | Where-Object { $_ -match '\|(ConsoleWindowClass|CASCADIA_HOSTING_WINDOW_CLASS|PseudoConsoleWindow)\|' }).Count) { throw 'A console window showed.' }
 [void](Ask GET '/api/chats')

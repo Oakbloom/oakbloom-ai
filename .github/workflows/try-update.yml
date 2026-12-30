@@ -1,0 +1,17 @@
+# For a day only: the real update on Windows several times over, to see what the second node process was.
+name: Try the update many times
+on:
+  push:
+    branches: [claude/project-thread-z055wf]
+jobs:
+  again:
+    runs-on: windows-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: .\test-setup\update_real_windows_test.ps1
