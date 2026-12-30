@@ -296,6 +296,11 @@ const cmp = model => ['compare_to_scan', { model, scan }];
   fakeBuilds = { levels: good, sides: good, short: ['levels', 'sides'] };
   r = await job([[['part_sketches', { path: scan }]], 'Done.'], { chat: 'mem2' });
   assert(/scan-plate-pieces\.step/.test(r.answer) && /needed more memory than its CAD work may take/.test(r.answer), 'the user is told that memory ran out: ' + r.answer);
+  // the same when the model goes on from Oakbloom's build and writes the answer itself (seen on a real computer: not said)
+  process.env.OAK_OFF = 'appdone';
+  r = await job([[['part_sketches', { path: scan }]], [cmd('file.export_step', { path: path.join(D, 'fixed.step') })], 'Klart.'], { chat: 'mem3' });
+  assert(r.answer.startsWith('Klart.') && r.answer.split('needed more memory than its CAD work may take').length === 2, 'said once under the model\'s own answer: ' + r.answer);
+  delete process.env.OAK_OFF;
   fakeBuilds = { levels: good, sides: bad };
   r = await job([[['part_sketches', { path: scan }]], 'Done.'], { chat: 'mem2' });
   assert(!/memory/.test(r.answer), 'and not again when it did not');

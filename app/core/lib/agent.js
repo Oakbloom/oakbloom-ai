@@ -993,6 +993,10 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
   };
   // At the end of a scan job: the line Oakbloom adds to the answer ('' for none).
   const finishPart = async () => {
+    const short = shortOf && !signal.aborted ? `\n\n${SS.SHORT[offertext.swedish(asked()) ? 1 : 0]}` : ''; shortOf = false;   // 2.212: also under the model's own answer
+    try { return short + await finishNotes(); } catch (e) { console.log(`[best] ${e.message}`); return short; }
+  };
+  const finishNotes = async () => {
     if (!usedConnector || signal.aborted || OFF.has('best')) return '';
     const made = stepExported(rowsNow()) || !!appDoneAt || ownDone, last = prog.last;
     const dn = builtDesign ? designNote(builtDesign) : ''; builtDesign = null;
@@ -1156,7 +1160,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
         if (/more memory than Oakbloom lets/.test(err)) {
           // 2.212: the part itself was finished and only its feature list was not (cad/oak_levels.py, _in_case): it stays, without the list
           const saved = q.step && BP.savedPart(q.step, t0);
-          if (saved) { console.log(`[best] ${id}: ${c} broke off for lack of memory after the part was saved; the part stays, without its feature list`); return saved; }
+          if (saved) { console.log(`[best] ${id}: ${c} broke off for lack of memory after the part was saved; the part stays, without its feature list`); return { seconds: Math.round((Date.now() - t0) / 1000), ...saved }; }
           shortOf = true; console.log(`[best] ${id}: ${c} broke off for lack of memory`); return { err: 'it needed more memory than the CAD work may take' };
         }
         return { err: err.slice(0, 160) };
@@ -2092,7 +2096,6 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
           emit({ type: 'status', text: '' });
           // 2.203: Stop pressed during the own build: the step says so (it showed "done, 9 pieces along z" for a job that built nothing)
           if (signal.aborted && !(b && b.step)) { result.summary = 'stopped'; result.text += '\n\nThe user pressed Stop while Oakbloom was building the part from these sketches: no part was built.'; }
-          if (shortOf) result.text += `\n\n${SS.SHORT[0]}`;   // 2.212
           if (b && b.step && b.compare) {
             shot(() => b.compare.image, `Kept${b.method === 'levels' ? ' (real faces, easiest to change)' : b.method === 'skin' ? ' (the skin)' : ' (the pieces)'}, against the scan: green on it, yellow close, orange off, red far`);
             usedConnector = true; builtDesign = b;
@@ -2151,7 +2154,7 @@ async function run({ llama, store, tools, connectors = null, chatId, model, rese
       const built = b.step && b.score ? { step: b.step, w03: b.score.w03, w05: b.score.w05, volume: typeof b.volume === 'number' ? b.volume : undefined } : undefined;
       const before = rowsNow().filter(m => m.role === 'assistant' && m.data && m.data.built).pop();
       const again = OFF.has('samepart') || !own || !before ? '' : SS.same(before.data.built, built, offertext.swedish(asked()), b.names);   // 2.204: the same part came out: only that is said
-      const text = (again || own || describe(b)) + (shortOf ? `\n\n${SS.SHORT[offertext.swedish(asked()) ? 1 : 0]}` : '') + note;
+      const text = (again || own || describe(b)) + note;
       emit({ type: 'text', text });
       const partFiles = [...appFiles].filter(f => text.includes(f)).map(f => path.basename(f));
       if (partFiles.length) emit({ type: 'partFiles', files: partFiles });
