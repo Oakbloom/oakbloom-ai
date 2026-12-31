@@ -8,6 +8,9 @@ const GiB = 1024 ** 3;
 const arc = { ram: 32 * GiB, gpu: { vendor: 'intel', vram: 12 * GiB } }, nv = { ram: 32 * GiB, gpu: { vendor: 'nvidia', vram: 6 * GiB } };
 // options the engine does not list are never written
 assert.deepStrictEqual(setup.globalPresetFor(arc), {});
+{ const both = { cacheRam: true, savedPoints: true }, half = { 'ctx-checkpoints': 16, 'cache-ram': 4096 };      // 2.216: less kept in memory under 48 GB
+  for (const [gb, want] of [[15.6, half], [31.7, half], [40, half], [63.9, {}], [128, {}]]) assert.deepStrictEqual(setup.globalPresetFor({ ram: gb * GiB }, both), want, `${gb} GB`);
+  assert.deepStrictEqual(setup.globalPresetFor(arc, { cacheRam: true }), {}, 'an engine that knows only one of them'); assert.deepStrictEqual(setup.globalPresetFor({}, both), {}, 'memory not known'); }
 assert.deepStrictEqual(setup.globalPresetFor(nv, { fitCtx: false, ngramMod: false }), {});
 assert.deepStrictEqual(setup.globalPresetFor(arc, { fitCtx: true, ngramMod: true }), { 'fit-ctx': 32768, 'spec-type': 'ngram-mod' });
 // no model-name rule for Qwen4 any more; Gemma's tested fixes stay
@@ -47,6 +50,6 @@ console.log(setup.readIni());
   process.env.OAK_ENGINE_URL = 'http://127.0.0.1:1';
   process.env.OAK_ENGINE_OPTIONS = 'fitCtx';
   const engine = require(path.join(CORE, 'lib/engine.js'));
-  assert.deepStrictEqual(await engine.supports(), { fitCtx: true, ngramMod: false, draftMtp: false, fitTarget: false, hostOps: false });
+  assert.deepStrictEqual(await engine.supports(), { fitCtx: true, ngramMod: false, draftMtp: false, fitTarget: false, hostOps: false, cacheRam: false, savedPoints: false });
   console.log('unit tests passed');
 })().catch(e => { console.error(e); process.exit(1); });

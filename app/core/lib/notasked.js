@@ -13,7 +13,23 @@ const plain = s => new RegExp(`^${s.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\
 
 // The paths a command deletes by name or by a pattern in the last part of the path.
 function targets(command, folders, home) {
-  const out = new Set(), one = /(?:^|[;&|\n({]\s*|\b(?:then|do|sudo)\s+)(?:rm|unlink|trash-put|trash|gio\s+trash|remove-item|ri|del|erase|rd|rmdir)\s+((?:"[^"\n]*"|'[^'\n]*'|\\.|[^;&|<>()\n"'\\])+)/gi;
+  const out = new Set();
+  // 2.216: names set in the command itself (D=~/Downloads; rm "$D/a"), rm by its full path, a move into the trash (seen: mv setup-old.iso
+  // ~/.local/share/Trash/files/) and find with -delete or rm.
+  const set = {}; for (const m of String(command).matchAll(/(?:^|[;&|\n]\s*)([A-Za-z_]\w*)=("[^"\n]*"|'[^'\n]*'|[^\s;&|]+)/g)) set[m[1]] = word(m[2]);
+  command = String(command).replace(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g, (x, a, b) => set[a || b] ?? x);
+  const full = (d, t) => path.resolve(d, t.replace(/^(~|\$HOME|\$\{HOME\})(?=$|\/)/, () => home)), split = x => (x.match(/(?:"[^"\n]*"|'[^'\n]*'|\\.|[^\s"'\\])+/g) || []);
+  command = command.replace(/(^|[;&|\n({]\s*|\b(?:then|do|sudo)\s+)mv\s+((?:"[^"\n]*"|'[^'\n]*'|\\.|[^;&|<>()\n"'\\])+)/g, (x, pre, list) => {
+    const w = split(list), t = w.findIndex(y => /^(?:-t|--target-directory)$/.test(y)), to = t >= 0 ? w[t + 1] : w[w.length - 1];
+    return to && /[\\/](?:\.?trash(?:-\d+)?)(?:[\\/]|$)/i.test(word(to)) ? `${pre}rm ${w.filter(y => y !== to && !/^-/.test(y)).join(' ')}` : x;
+  });
+  for (const m of command.matchAll(/(?:^|[;&|\n({]\s*|\b(?:then|do|sudo)\s+)find\s+((?:"[^"\n]*"|'[^'\n]*'|\\.|[^;&|\n"'\\])+)(\|\s*xargs[^;&|\n]*\brm\b)?/g)) {
+    if (!m[2] && !/\s-delete\b|\s-exec(?:dir)?\s+(?:\S*\/)?rm\b/.test(m[1])) continue;
+    const w = split(m[1]).map(word), at = w.findIndex(y => /^[-(!]/.test(y)), where = at < 0 ? w : w.slice(0, at), names = w.flatMap((y, i) => (/^-i?name$/.test(y) && w[i + 1] ? [plain(w[i + 1])] : []));
+    for (const d of folders) for (const x of where.length ? where : ['.']) { const root = full(d, x); if (!root.startsWith(home + path.sep) || /[$`*]/.test(x)) continue;
+      try { for (const n of fs.readdirSync(root)) if (n[0] !== '.' && (!names.length || names.some(re => re.test(n)))) out.add(path.join(root, n)); } catch { /* no such folder */ } }
+  }
+  const one = /(?:^|[;&|\n({]\s*|\b(?:then|do|sudo|command)\s+)(?:(?:\/usr)?\/bin\/)?(?:rm|unlink|trash-put|trash|gio\s+trash|remove-item|ri|del|erase|rd|rmdir)\s+((?:"[^"\n]*"|'[^'\n]*'|\\.|[^;&|<>()\n"'\\])+)/gi;
   for (const m of String(command).matchAll(one)) for (const w of m[1].match(/(?:"[^"\n]*"|'[^'\n]*'|\\.|[^\s,"'\\])+/g) || []) {
     if (/^-/.test(w)) continue;
     const t = word(w).replace(/^(~|\$HOME|\$\{HOME\}|\$env:USERPROFILE)(?=$|[\\/])/i, () => home); if (!t || /[$`]/.test(t)) continue;

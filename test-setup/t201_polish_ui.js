@@ -38,6 +38,9 @@ const DOC = 'Text\n\n```python\ndef f(x):\n    return "a" + x  # one\n```\n\n| a
     assert(!/\p{Extended_Pictographic}/u.test(await pg.locator('#log').innerText()), 'an emoji among the pictures'); assert(await pg.locator('.step .ico svg').count());
     const code = await pg.evaluate(src => { const d = document.createElement('div'); d.innerHTML = Markdown.render(src); document.querySelector('.msg.ai .md').replaceChildren(d); const c = d.querySelector('pre code'); return { text: c.textContent, colours: new Set([...c.querySelectorAll('span')].map(s => getComputedStyle(s).color)).size }; }, DOC);
     assert.strictEqual(code.text, 'def f(x):\n    return "a" + x  # one'); assert(code.colours >= 3, 'code has its colours'); await shot('code');
+    // 2.216: a reminder is a card with Open, called what it is
+    await pg.fill('#input', 'make reminder for the dentist'); await pg.keyboard.press('Enter'); const cal = pg.locator('.doc-card', { has: pg.locator('.calendar') }); await cal.waitFor(); await pg.waitForFunction(() => document.getElementById('stop').hidden);
+    assert.match(await cal.innerText(), /call-the-dentist(-\d+)?\.ics\s+Calendar file, 1 event\s+Open\s+Show in folder/); assert.match(await cal.locator('.doc-open').getAttribute('title'), /in your calendar$/); await shot('reminder');
     // the flower is green in both looks
     const [r, g, bl] = (await pg.locator('.brand .leaf').evaluate(e => getComputedStyle(e).color)).match(/\d+/g).map(Number); assert(g > r && g > bl, 'the flower is green');
     // a small window: one line under the box, Setup's sections in the drawer, nothing wider than the window

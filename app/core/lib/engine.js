@@ -233,7 +233,7 @@ function version() {
 
 // Which options this llama.exe knows, read once from its own help text (per exe file): an option the engine
 // does not know would stop it from starting, so Oakbloom only writes the ones it lists (2.28).
-const OPTIONS = { fitCtx: '--fit-ctx', ngramMod: 'ngram-mod', draftMtp: 'draft-mtp', fitTarget: '--fit-target', hostOps: '--no-op-offload' };
+const OPTIONS = { fitCtx: '--fit-ctx', ngramMod: 'ngram-mod', draftMtp: 'draft-mtp', fitTarget: '--fit-target', hostOps: '--no-op-offload', cacheRam: '--cache-ram', savedPoints: '--ctx-checkpoints' };
 // 2.107.1: only builds newer than this take card memory that their own fit leaves out (see setup.FIT_TARGET).
 const FIT_COUNTS_ALL = 12970;
 async function supports() {

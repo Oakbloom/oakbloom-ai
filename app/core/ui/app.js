@@ -417,7 +417,7 @@ async function previewId(spec) {
   return { ...r, src: `/preview/${r.id}/${encodeURIComponent(r.name)}` };
 }
 const isPage = name => /\.html?$/i.test(name);
-const officeKind = f => /\.docx$/i.test(f) ? ['word', 'W', 'Word', 'Word document'] : /\.xlsx$/i.test(f) ? ['excel', 'X', 'Excel', 'Excel workbook'] : /\.pptx$/i.test(f) ? ['powerpoint', 'P', 'PowerPoint', 'PowerPoint presentation'] : /\.pdf$/i.test(f) ? ['pdf', 'PDF', 'the PDF reader', 'PDF document'] : null;
+const officeKind = f => /\.docx$/i.test(f) ? ['word', 'W', 'Word', 'Word document'] : /\.xlsx$/i.test(f) ? ['excel', 'X', 'Excel', 'Excel workbook'] : /\.pptx$/i.test(f) ? ['powerpoint', 'P', 'PowerPoint', 'PowerPoint presentation'] : /\.pdf$/i.test(f) ? ['pdf', 'PDF', 'the PDF reader', 'PDF document'] : /\.ics$/i.test(f) ? ['calendar', 'CAL', 'your calendar', 'Calendar file'] : null;
 // A Word, Excel, PowerPoint or PDF file the model made (2.22): name, what is in it, and buttons to open it.
 function docCard(file, summary) {
   const [cls, letter, program, what] = officeKind(file) || ['word', 'W', 'Word', 'Document'];
@@ -720,7 +720,7 @@ function syncFilesButton() {
   b.querySelector('.n').textContent = chatFiles.size;
   b.title = chatFiles.size === 1 ? '1 file made in this chat' : `${chatFiles.size} files made in this chat`;
 }
-const OPENABLE = /\.(html?|svg|png|jpe?g|gif|webp|bmp|pdf|txt|md|csv|json|docx|xlsx|pptx|mp3|wav|ogg|flac|m4a|mp4|webm|mkv|mov|avi)$/i;
+const OPENABLE = /\.(html?|svg|png|jpe?g|gif|webp|bmp|pdf|txt|md|csv|json|ics|docx|xlsx|pptx|mp3|wav|ogg|flac|m4a|mp4|webm|mkv|mov|avi)$/i;
 // 2.178: a file made on the computer itself has its whole path; it opens in its own program, not in the chat.
 const onPc = f => /^(\/|[A-Za-z]:\/)/.test(String(f || ''));
 const inProject = f => /^\.\.\/Projects\//.test(String(f || ''));          // 2.195 (lib/projectdirs.js)

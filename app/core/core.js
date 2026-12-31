@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.215.0';
+const VERSION = '2.216.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -277,7 +277,7 @@ const workspace = require('./lib/workspace');
 // The workspace is offered to the model only when it exists and is sealed (checked at most once a minute).
 let wsCache = { at: 0, st: null }, nodeTried = false;
 const WSL_PENDING = path.join(DATA, 'wsl-pending.json');
-const VIEWABLE = /\.(html?|svg|png|jpe?g|gif|webp|bmp|pdf|txt|md|csv|json|docx|xlsx|pptx|mp3|wav|ogg|flac|m4a|mp4|webm|mkv|mov|avi)$/i;   // never .docm/.xlsm/.pptm (macros)
+const VIEWABLE = /\.(html?|svg|png|jpe?g|gif|webp|bmp|pdf|txt|md|csv|json|ics|docx|xlsx|pptx|mp3|wav|ogg|flac|m4a|mp4|webm|mkv|mov|avi)$/i;   // never .docm/.xlsm/.pptm (macros)
 async function fullStatus(fresh) {
   if (fresh || !wsCache.st || Date.now() - wsCache.at > 60000) {
     const st = await workspace.status().catch(e => ({ wsl: false, distro: false, error: e.message }));
@@ -2746,6 +2746,13 @@ const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self
 // The engine answers one request at a time: a chat and another program take turns.
 const SHARE_PATHS = new Set(['/v1/models', '/v1/chat/completions', '/v1/completions']);
 let shareBusy = 0, lastShared = 0;
+// 2.216: how many tokens the model has room for, for the programs that use it: what the running engine says, else what the
+// engine's settings say, else what the engine said last time. 0: not known yet.
+async function roomOf(model) {
+  if (!model) return 0;
+  if (await Promise.race([ctx.learnProps(llama, model), new Promise(r => setTimeout(r, 1500))])) return ctx.told(model);
+  return Number((setup.iniSections(setup.readIni())[model] || {})['ctx-size']) || ctx.told(model);
+}
 // 2.68.1: with the Oakbloom window closed, the Core stays this long after another program last used the model (a
 // SolidCraft chat lost its model 3 minutes after the window was closed).
 const SHARE_IDLE_MS = Number(process.env.OAK_SHARE_IDLE_MS) || 30 * 60 * 1000;
@@ -2775,7 +2782,7 @@ async function shareProxy(req, res, url) {
   lastSeen = lastShared = Date.now();
   const model = st.model;
   if (!model) return sendJson(res, 503, { error: { message: 'No model is chosen in Oakbloom yet.' } });
-  if (url.pathname === '/v1/models' && req.method === 'GET') return sendJson(res, 200, { object: 'list', data: [{ id: model, object: 'model', owned_by: 'oakbloom' }] });
+  if (url.pathname === '/v1/models' && req.method === 'GET') { const room = await roomOf(model); return sendJson(res, 200, { object: 'list', data: [{ id: model, object: 'model', owned_by: 'oakbloom', ...(room ? { context_length: room } : {}) }] }); }   // 2.216: an agent guessed 131,072 and ran over the end
   if (req.method !== 'POST') return sendJson(res, 405, { error: { message: 'POST only.' } });
   let body; try { body = JSON.parse(await readBody(req, 8_000_000)); } catch { return sendJson(res, 400, { error: { message: 'The request is not JSON.' } }); }
   if (!body || typeof body !== 'object') return sendJson(res, 400, { error: { message: 'The request is not JSON.' } });

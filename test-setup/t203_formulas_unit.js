@@ -10,7 +10,7 @@ const long = calculator([{ rows: Array.from({ length: 5000 }, (_, i) => [i ? `=A
 const t0 = Date.now(), wide = calculator([{ rows: Array.from({ length: 3000 }, (_, i) => [i, `=SUM(A1:A${i + 1})`]) }], num); for (let i = 0; i < 3000; i++) wide(0, i, 1); assert(Date.now() - t0 < 5000, 'a long list stays quick');
 // The seen case: the sum the model got wrong in its head.
 const r = office.build({ path: 'h.xlsx', sheets: [{ rows: [['Name', 'Hours', 'Rate', 'Pay'], ['Ada', 32, 210, '=B2*C2'], ['Bo', 17.5, 185, '=B3*C3'], ['Cleo', 40, 240, '=B4*C4'], ['Dan', 8, '185', '=B5*C5'], ['Total', '=SUM(B2:B5)', '', '=SUM(D2:D5)']] }] });
-assert(/The formulas give B6 = 97\.5, D6 = 21037\.5, D2 = 6720, D3 = 3237\.5/.test(r.note), r.note);
+assert(/The formulas give B6 = 97\.5 \(Total = SUM\(\[Ada … Dan\]\)\), D6 = 21037\.5, D2 = 6720, D3 = 3237\.5/.test(r.note), r.note);
 const xml = require('../app/core/lib/docs').unzip(r.buffer).text('xl/worksheets/sheet1.xml'); assert(xml.includes('<f>SUM(D2:D5)</f><v>21037.5</v>') && xml.includes('<f>B2*C2</f><v>6720</v>'));
 assert(/Excel will show an error: B2, A1 is text/.test(office.build({ path: 'h.xlsx', sheets: [{ header: false, rows: [['a', 1], [2, '=A1*2']] }] }).note));
 assert.strictEqual(office.build({ path: 'h.xlsx', sheets: [{ rows: [['a', 'b'], [2, 3]] }] }).note, '');

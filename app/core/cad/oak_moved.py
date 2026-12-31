@@ -111,11 +111,11 @@ def places(text, sizes):
             continue
         says[name] = ex
     for name, ex in says.items():
-        for k in re.findall(r'\b[a-z]\w*_in_\d+\b', ex):
+        for k in re.findall(r'\b(?:[a-z]\w*_in_\d+|(?:pocket|opening|boss)_\d+_[xy])\b', ex):   # (add-on 1.2: a pocket's own sizes)
             if k in sizes and name[0] in 'XY':
                 out.setdefault(k, []).append(('XY'.index(name[0]), env[name]))
     for k in sizes:
-        if re.match(r'^(top|bottom)_\d+$', k):
+        if re.match(r'^((top|bottom)_\d+|thickness)$', k):     # (add-on 1.2: a plate's one level)
             out.setdefault(k, []).append((2, env.get('BASE', 0.0) + sizes[k][1]))
     return out
 

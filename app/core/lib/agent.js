@@ -240,7 +240,7 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
   }
   // 2.49 workspace on demand: without this line the model pasted pages and games into the chat instead of switching it on.
   if (names.has('use_workspace')) lines.push(
-    'To make a program, game, web page, chart, calendar (.ics) or data file, or to run code, first call use_workspace and then write the file there: do not paste a whole program or page into the chat. Charts of numbers are drawn by a Python script, not by hand.');
+    'To make a program, game, web page, chart or data file, or to run code, first call use_workspace and then write the file there: do not paste a whole program or page into the chat. Charts of numbers are drawn by a Python script, not by hand.');
   if (names.has('list_folder')) lines.push(
     'The user has connected some of their own folders (listed in the list_folder tool). You can look at them with list_folder, search_folders and read_local_file when the user asks about ' +
       'their files, notes, documents or projects there. They are read only: you cannot change, move or delete anything in them. To make a changed version, write a new file in the workspace ' +
@@ -657,6 +657,10 @@ function reasonOf(args, said) {
 // 2.174: what a no was about: the file, or the command. And the lines under the answer that say it was not done.
 const computerNo = q => q.file ? `the change of ${q.file}` : String(q.detail || '');
 const inline = t => (t.includes('`') ? t.replace(/([*_`\\[\]<])/g, '\\$1') : '`' + t + '`');       // shown as it is, whatever is in it
+// 2.216: the user said no, nothing else was changed, and the answer says that it was done (seen: "The install went through").
+const DID = /\b(?:went through|(?:is|are|was|were) (?:now |successfully |already )*(?:installed|deleted|removed|uninstalled|updated)|(?:has|have) (?:now |successfully )*been (?:installed|deleted|removed|uninstalled|updated|changed)|I(?:'ve| have)? (?:only |just |now |successfully )*(?:installed|deleted|removed|uninstalled|updated|changed))\b|(?<!\p{L})(?:installationen (?:gick|är) (?:bra|igenom|klar)|är (?:nu )?(?:installera[dt]|borttage[nt]|raderad)|(?:jag har|har jag) (?:nu |bara )?(?:installerat|tagit bort|raderat|ändrat|uppdaterat))(?!\p{L})/iu;
+const DIDNT = /\b(?:not|never|nothing|none|no|declined|denied|refused|cancel\w*|if|once|when|before|would|until)\b|n['’]t\b|(?<!\p{L})(?:inte|inget|ingenting|nej|avböjde|om|när|innan)(?!\p{L})/iu;
+const saysDone = t => String(t || '').replace(/```[^]*?(```|$)/g, ' ').split(/\n|(?<=[.!?])\s+/).some(x => DID.test(x) && !DIDNT.test(x));
 function noNote(list, before, sv) {
   const row = t => { const one = t.split('\n')[0]; return `- ${inline(one.length > 160 ? one.slice(0, 160) + '…' : one + (t.includes('\n') ? ' …' : ''))}`; };
   return `${String(before || '').trim() ? '\n\n' : ''}**Oakbloom: ${sv ? 'du sa nej, så det här gjordes inte' : 'you said no, so this was not done'}:**\n${list.map(row).join('\n')}`;
@@ -997,6 +1001,8 @@ async function run(opts) {
   let openedFor = false;                    // 2.135: an address in the question was opened for the model
   let noSave = 0;                           // 1: asked to remember something, the model answered without saving it
   let promised = '', unread500 = 0;         // unread500: how many times in a row the engine could not read the model's step
+  let yeses = 0;                            // changes on the computer that the user allowed in this answer
+  let noDone = 0;                           // 1: it said that a step was done which the user had said no to (2.216)
   let noDeed = 0;                           // 1: the answer ended with what it was about to do (2.204), and it is asked to do it
   let noFile = 0;                           // 1: the model claimed a file it never made, and is asked to make it
   let usedConnector = false;              // 2.38: once a connector's tool is used, the answer may take more rounds
@@ -1165,7 +1171,7 @@ async function run(opts) {
   const seen = new Map();                  // 2.39.2: tool call + arguments → its result, to notice repeated steps
   // 2.203: how many new steps have changed something so far. A step is only "the same again" when nothing changed since (seen: a part saved
   // again under the same name after it was mended was held back as already done). A change made twice counts once, so a loop is still noticed.
-  let changes = 0;
+  let changes = 0, redo = null;                              // redo: the reminder that was just told wrong
   const changing = name => /^(write_file|edit_file|create_document|run_\w+)$/.test(name) || !!(connectors && connectors.has(name) && !(connectors.looksOnly && connectors.looksOnly(name)));
   // 2.47: Oakbloom's own part tools too (seen on a test PC: the same feature search 7 times in a row, each with its picture).
   // 2.204: and a command that only looks, unless it may be waiting for something.
@@ -1284,6 +1290,7 @@ async function run(opts) {
       'then do the next step of your plan with one tool call, or give your answer if the work is done.' });
     if (noFile === 1) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] You were about to say that the file is made, but you have not called create_document, so there is no file. ' +
       'Call create_document now, with the complete content.' });
+    if (noDone === 1) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] The user said no on the card, so nothing was installed, deleted or changed. Your answer said that it was done. Write the answer again: say that it was not done, and ask what they want instead. Call no tool.' });
     if (noDeed === 1) messages.push({ role: 'user', content: `[Automatic message from Oakbloom] ${promised}` });
     if (unread500) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] Your last step could not be read, so nothing was done. Write it again as a proper tool call, with less in it at a time.' });
     if (noSave === 1) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] Nothing is saved until you call remember. Call it now with what the user asked you to remember.' });
@@ -1491,6 +1498,11 @@ async function run(opts) {
       emit({ type: 'status', text: 'The STEP file is not exported yet; asking the model to export it…' });
       continue;
     }
+    if (!calls.length && !finalRound && !noDone && nos.size && !yeses && saysDone(last.content)) {
+      noDone = 1; emit({ type: 'discard' });
+      emit({ type: 'status', text: 'You said no, so nothing was done; asking the model to write that…' });
+      continue;
+    }
     if (!calls.length && !finalRound && !noDeed && !talk && !research && toolNames.some(n => MAKES_FILES.test(n) || n === 'use_workspace') && (promised = callfix.leftUndone(last.content, rowsNow()))) {
       noDeed = 1; emit({ type: 'discard' });
       emit({ type: 'status', text: 'The model stopped before it did the work; asking it to go on…' });
@@ -1525,6 +1537,7 @@ async function run(opts) {
       calls.push(...last.toolCalls); emit({ type: 'discard' });
     }
     if (noSave) noSave = 2;
+    if (noDone) noDone = 2;
     if (noDeed) noDeed = 2;
     if (noStep) noStep = 2;
     if (noFile) noFile = 2;
@@ -1585,16 +1598,23 @@ async function run(opts) {
         if (real) { call = { ...call, name: real }; args = inner; }
         else noSuch = { ok: false, summary: 'closest names given', text: `Error: there is no tool called ${want.slice(0, 80) || '(no name)'}. The closest tools are:\n${closestTools(want, hiddenDefs.length ? hiddenDefs : fullDefs).join('\n')}\nRun one of these with call_tool and its exact name.` };
       }
+      // 2.216: make_reminder: from here on it is the calendar file it makes; the model's own call stays short in the chat.
+      let reminder = false;
+      if (call.name === 'make_reminder' && toolNames.includes('make_reminder') && args !== null) {
+        const c = ics.made(args); if (c.error) noSuch = { ok: false, notWritten: true, summary: 'not made', text: `Error: ${c.error}.` }; else { call = { ...call, name: 'create_document' }; args = { path: c.path, content: c.content }; reminder = true;
+          // The one that was just called wrong is replaced, not joined by a second file (seen: two cards, and the first would ring an hour early).
+          const w = ics.words(c.content); if (redo && redo.words.some(x => w.includes(x))) args.path = redo.path; }
+      }
       // 2.201: a JSON file's content is often given as the list or object itself; written as text it was "[object Object]".
       if (args && call.name === 'write_file' && args.content && typeof args.content === 'object') args = { ...args, content: `${JSON.stringify(args.content, null, 2)}\n` };
-      const known = n => toolNames.includes(n) || hiddenNames.includes(n);
+      const known = n => reminder || toolNames.includes(n) || hiddenNames.includes(n);
       // 2.72: a terminal command where the workspace has none (the standard one) runs into the "needs the Full
       // workspace" answer and its card, instead of a list of the closest tool names.
       const shellCall = !known(call.name) && SHELL_NAMES.test(call.name) && (toolNames.includes('run_python') || toolNames.includes('use_workspace'));
       const stepName = shellCall ? 'Running a command' : known(call.name) || (early && call.name === 'find_tool') ? tools.label(call.name, args || {}) : `No tool called ${String(call.name).slice(0, 60)}`;
       emit({ type: 'step', id: call.id, name: call.name, args: args || {}, status: 'running', label: stepName });
       let result, wanted = null, calendar = '';
-      if (args && /\.ics$/i.test(String(args.path || '').trim()) && typeof args.content === 'string') { const c = ics.mend(args.content); if (c.said.length) { args = { ...args, content: c.text }; calendar = `\nOakbloom put right in the calendar file: ${c.said.join('; ')}.`; } const old = ics.times(args.content, new Date(), asked()); if (old) calendar += `\n[Oakbloom note: ${old}]`; }
+      if (args && /\.ics$/i.test(String(args.path || '').trim()) && typeof args.content === 'string') { const c = ics.mend(args.content); if (c.said.length) { args = { ...args, content: c.text }; calendar = `\nOakbloom put right in the calendar file: ${c.said.join('; ')}.`; } const old = ics.times(args.content, new Date(), asked(), reminder); if (old) calendar += `\n[Oakbloom note: ${old}]`; }
       // 2.33: a Word, Excel or PowerPoint file whose name is taken by another chat gets the next free name, so the
       // model need not write it all again (and small models do not say it is done when it was not written).
       if (args && (call.name === 'create_document' || call.name === 'write_file') && typeof args.path === 'string' && tools.fileExists && !touchedHere(store.messages(chatId), args.path) && (await tools.fileExists(args.path)) === true) {
@@ -1682,7 +1702,7 @@ async function run(opts) {
         }
       }
       if (!refused && args && call.name === 'remember') { const t = callfix.notAFact(asked()) || callfix.onlyThisAnswer(args.fact, store.messages(chatId).filter(m => m.role === 'user').map(m => String(m.content || '')).join('\n')); if (t) refused = { ok: true, notWritten: true, summary: 'not a lasting fact', text: t }; }
-      if (!refused && args && call.name === 'create_document') { const t = ics.instead(String((store.messages(chatId).filter(m => m.role === 'user').pop() || {}).content || ''), args.path); if (t) refused = { ok: false, notWritten: true, summary: 'a calendar file was asked for', text: t }; }
+      if (!refused && !reminder && args && call.name === 'create_document') { const t = ics.instead(String((store.messages(chatId).filter(m => m.role === 'user').pop() || {}).content || ''), args.path); if (t) refused = { ok: false, notWritten: true, summary: 'a calendar file was asked for', text: t }; }
       // 2.209: one asked-for change of a picture, made a second time on its own result (seen: twice the time, "I called it twice by mistake").
       if (!refused && args && call.name === 'edit_picture') {
         if (toolNames.some(n => n === 'run_python' || n === 'use_workspace') && plainEdit(args.instruction, asked())) refused = { ok: true, notWritten: true, summary: 'done on the photo itself', text: 'Not run: the picture model draws the whole photo anew, in another size. This change is made on the photo itself: with run_python and Pillow (convert("L"); ImageEnhance for light, contrast, colour and sharpness; warmer is a little more red and a little less blue; crop, resize; to straighten, rotate by a few degrees and crop the empty corners; if it is already straight, say so). Keep its size unless the user asked for another, save it under a clear name, and look at it with look_at_page before you say how it came out.' };
@@ -1733,7 +1753,7 @@ async function run(opts) {
           emit({ type: 'approved', id: call.id, choice });
           if (choice === 'stopped') { emit({ type: 'step', id: call.id, name: call.name, status: 'failed', summary: 'stopped' }); emit({ type: 'stopped' }); return; }
           if (choice === 'chat' && q.all) tools.computer.allowAll(q.all);
-          if (choice === 'once' || (choice === 'chat' && (q.all || q.each))) { tools.computer.allow(call.name, args, q, choice === 'chat'); onComputer = true; }
+          if (choice === 'once' || (choice === 'chat' && (q.all || q.each))) { tools.computer.allow(call.name, args, q, choice === 'chat'); onComputer = true; yeses++; }
           else {
             nos.set(what, true);
             refused = { ok: true, notWritten: true, summary: 'not allowed by you', text: `The user did not allow this on Oakbloom's card, so it was not done. Nothing else stood in the way (no rights were missing).${/recycle bin/i.test(q.warn || '') ? ' It would have gone to the Recycle Bin.' : ''} Do not try it in another way: ask the user what they want instead.` };   // 2.209: it offered "the Recycle Bin instead", and admin rights
@@ -1779,6 +1799,12 @@ async function run(opts) {
           if (kept) calendar += `\nOakbloom put right in ${path.basename(f)}: ${c.said.join('; ')}.`;
           if (at) calendar += `\n[Oakbloom note, ${path.basename(f)}: ${at}]`;
         } catch { /* it could not be read: nothing to say */ }
+        // 2.216: days counted in seconds from this very moment, or over a change of the clocks, come out one short (seen: 151 days instead of 152)
+        if (call.name === 'run_command' && result.ok !== false && /\bdate\b[^\n]*\+%s[\s\S]*\/\s*\(?\s*(?:86400|60\s*\*|24\s*\*|3600)/.test(String((args && args.command) || '')) && !/\bdate\s+(?:-\w*u|--utc)/.test(args.command)) calendar += '\n[Oakbloom note: this cuts off a part of a day, so the number of days can be one too low. For whole days: $(( ($(date -ud 2027-06-01 +%s) - $(date -ud "$(date +%F)" +%s)) / 86400 )) with the date that is meant.]';
+        // 2.216: "make it 10 minutes instead" gave a second file, and nothing said that the first would still ring
+        if (reminder && result.ok !== false) redo = /The user's event is at|The user asked for the alarm|The user said \w+day, and|on a day that has passed/.test(calendar) ? { path: args.path, words: ics.words(args.content) } : null;
+        if (reminder && result.ok !== false) { const rows = store.messages(chatId), q = rows.map(m => m.role).lastIndexOf('user'), now = path.basename(String(result.file || (args && args.path) || '')), old = [...new Set(rows.slice(0, q).filter(m => m.role === 'tool').flatMap(m => [...String(m.content || '').matchAll(/^(?:Created|Saved|Wrote) ([^\n]+?\.ics)\b/gm)].map(x => path.basename(x[1]))))];
+          if (old.length) calendar += old.includes(now) ? `\n[Oakbloom note: this takes the place of the ${now} made earlier in this chat. If the user had opened that file, the old event stays in their calendar and rings too: tell them to delete it.]` : `\n[Oakbloom note: made earlier in this chat: ${old.slice(-3).join(', ')}. If the new file takes its place, tell the user to open only ${now}, and to delete the old event if they had opened that file.]`; }
         if (calendar && result.ok !== false) result = { ...result, text: String(result.text || '') + calendar };
         const raw = String(result.text || '').replace(/^(Exit code: \S+) \(\d[\d.]* ?s\)/, '$1') + (result.image ? require('node:crypto').createHash('sha1').update(result.image).digest('hex') : ''), same = !!prev && prev.at === changes && prev.text === raw;
         // 2.45: a long result that is exactly the same as before is not sent again in full (seen: a CAD tool's command list
@@ -1905,4 +1931,4 @@ async function run(opts) {
   emit({ type: 'done', stats: totals() });
 }
 
-module.exports = { ownMesh, builtDesigns, plainEdit, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, othersFile, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
+module.exports = { saysDone, ownMesh, builtDesigns, plainEdit, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, othersFile, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
