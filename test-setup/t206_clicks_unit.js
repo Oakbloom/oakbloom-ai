@@ -27,6 +27,8 @@ assert(/click "Play; Easy"/.test(p.label({ file: 'q.html', click: ['Play', 'Easy
   r = await p.lookTool({ file: 'q.html', click: 'q', keys: ['g', 'å', 's'] }, f); assert(/title "q:gås"/.test(r.text) && !/No text field|Unknown/.test(r.text), r.text);
   r = await p.lookTool({ file: 'q.html', keys: ['l', 'a', 'x'] }, f); assert(/title "freezer"/.test(r.text) && /No text field was in use.*click "Sök i frysen; the text"/.test(r.text), r.text);
   fs.writeFileSync(f, '<title>game</title><canvas></canvas>'); r = await p.lookTool({ file: 'q.html', keys: ['w', 'a', 's'] }, f); assert(!/No text field/.test(r.text), r.text);
+  // 2.215: any one character is a key (a calculator got 1235 for 1, 2, +, 3, =, 5)
+  fs.writeFileSync(f, "<title>-</title><script>let t='';addEventListener('keydown',e=>{t+=e.key;document.title=t})</script>"); r = await p.lookTool({ file: 'q.html', keys: ['1', '2', '+', '3', '=', '*', '?', 'Nope'] }, f); assert(/title "12\+3=\*\?"/.test(r.text) && /Unknown key names \(not pressed\): Nope\./.test(r.text), r.text);
   // A page that looks right while its buttons fail: Oakbloom presses them (seen: a times tables page that never got to its first question)
   const page = async h => { fs.writeFileSync(f, h); return p.lookTool({ file: 'q.html' }, f); };
   r = await page('<title>t</title><button onclick="go(2)">2</button><button onclick="go(3)">3</button><script>const s = { now: null }; function go(t) { if (s.now.a) s.now = t; }</script>');

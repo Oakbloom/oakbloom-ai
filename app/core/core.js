@@ -948,6 +948,8 @@ async function warmUp(model, web, chat) {
   console.log(`[talk] ${model}: ready before the first question, in ${Math.round((Date.now() - t0) / 1000)} s`);
   return true;
 }
+const ENGINE_GONE = /^(terminated|fetch failed|other side closed)$|connection terminated|Failed to read connection|ECONNRESET|socket hang up/i;
+const GONE_SAY = 'The model stopped in the middle of the answer. Press Continue to go on.';
 async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorkspace, research = false, talk = false, warm = false) {
   const abort = new AbortController();
   running.set(chatId, abort);
@@ -1157,13 +1159,17 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     // 2.127: not after Stop: the window stayed busy, with no Continue button, until the title was written. The next answer names it.
     if (!abort.signal.aborted && !warm) await nameChat(chatId, model, emit, abort.signal);
   } catch (e) {
-    const cut = closing && half && !abort.signal.aborted && half.text();   // 2.215: Oakbloom is being closed or updated: the engine went first
-    if (cut) { store.addMessage(chatId, 'assistant', cut.content, { ...(cut.thinking ? { thinking: cut.thinking } : {}), stopped: true, model }); emit({ type: 'stopped' }); }
+    // 2.215: the engine ended in the middle of the answer (closed, updated, crashed): what was written stays in the chat as a stopped
+    // answer, so that Continue goes on from it. Before, the chat kept only "terminated", and Continue began a new answer.
+    const lost = !abort.signal.aborted && ENGINE_GONE.test(String(e && e.message || e)), cut = (closing || lost || (e && e.stalled)) && !abort.signal.aborted && half && half.text();
+    if (lost) console.log(`[chat] ${chatId.slice(0, 8)}: the engine stopped in the middle (${e.message}), ${cut ? cut.content.length : 0} characters kept`);
+    if (cut) { store.addMessage(chatId, 'assistant', cut.content, { ...(cut.thinking ? { thinking: cut.thinking } : {}), stopped: true, model }); emit(lost || !closing ? { type: 'error', message: lost ? GONE_SAY : e.message } : { type: 'stopped' }); }
     else if (abort.signal.aborted) { noteStop(); console.log(`[chat] ${chatId.slice(0, 8)}: stopped by the user (${model})`); emit({ type: 'stopped' }); }
     else {
       console.error(e);
       let msg = String(e && e.message || e);
-      if (ctx.isOverflow(e)) {
+      if (lost) msg = /^fetch failed$/.test(msg) ? 'The model could not be reached. Press Continue to try again.' : GONE_SAY;
+      else if (ctx.isOverflow(e)) {
         const { nCtx } = ctx.info(model);
         msg = `This is more text than ${model.replace(/^.*\//, '').replace(/[-_.]GGUF.*$/i, '').replace(/:.*$/, '')} can read at once (it holds about ${nCtx.toLocaleString('en-GB')} tokens). ` +
           'Send very long text as an attached file (Oakbloom then lets the model search it), start a new chat, or pick a model that can read more.';

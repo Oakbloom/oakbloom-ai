@@ -13,7 +13,7 @@ async function go(name, args, { files, may = true } = {}) {
   await agent.run({ llama, store, tools, chatId: 'c', model: 'm', signal: new AbortController().signal, emit: () => {}, dataUrl: null });
   return { said: rows.find(r => r.role === 'tool').content, file: disk['bank.ics'] };
 }
-const NOTE = /\[Oakbloom note, bank\.ics: .*"Call the bank" Wed 2099-01-07 09:00, alarm Wed 2099-01-07 08:30\. The user asked for the alarm at Wed 2099-01-07 08:00: that is TRIGGER:-PT1H/;
+const NOTE = /\[Oakbloom note, bank\.ics: .*"Call the bank" Wed 2099-01-07 09:00, alarm Wed 2099-01-07 08:30\. The user asked for the alarm at Wed 2099-01-07 08:00: if the event's own time is right, that is TRIGGER:-PT1H/;
 (async () => {
   for (const [name, args, more] of [['edit_file', { path: 'bank.ics', old_text: 'a', new_text: 'b' }], ['run_python', { code: 'x' }, { files: ['bank.ics', 'a.png'] }]]) {
     let r = await go(name, args, more); assert.match(r.said, NOTE); assert.match(r.said, /put right in bank\.ics: the alarm stood outside its event/); assert.match(r.file, /END:VALARM\nEND:VEVENT\nEND:VCALENDAR/);

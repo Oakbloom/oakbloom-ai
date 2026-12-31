@@ -41,6 +41,7 @@ function keyInfo(name) {
   const alias = { ' ': 'Space', space: 'Space', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', enter: 'Enter', return: 'Enter', esc: 'Escape' }[n.toLowerCase()];
   if (KEYS[n] || KEYS[alias]) return KEYS[n] || KEYS[alias];
   if (/^[a-z0-9]$/i.test(n)) { const c = n.toLowerCase(); return { key: c, code: /\d/.test(c) ? `Digit${c}` : `Key${c.toUpperCase()}`, vk: c.toUpperCase().charCodeAt(0), text: c }; }
+  if ([...n].length === 1) return { key: n, code: '', vk: { '+': 187, '=': 187, '-': 189, ',': 188, '.': 190, '/': 191, '*': 106 }[n] || 0, text: n };   // 2.215: + and = on a calculator were not pressed
   return null;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));

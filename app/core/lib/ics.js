@@ -83,7 +83,7 @@ function times(text, now = new Date(), words = '') {
   if (!out.length) return '';
   // the alarm that was asked for in plain words, held against the one in the file (seen: a day before at 08:00 for an event at 9.30; 15 minutes before for "at 9")
   const want = all.length === 1 && first && !first.start.day ? ahead(words) : null, right = want === null ? null : new Date(+first.start.at - want * 60000);
-  const alarm = right && !first.rings.some(r => +r === +right) ? `The user asked for the alarm at ${said(right)}: that is TRIGGER:${trigger(want)} in the event. Put it right. ` : '';
+  const alarm = right && !first.rings.some(r => +r === +right) ? `The user asked for the alarm at ${said(right)}: if the event's own time is right, that is TRIGGER:${trigger(want)} in the event. Put it right. ` : '';
   return `Once the user opens the file, their calendar has: ${out.slice(0, 5).join('; ')}${out.length > 5 ? `; and ${out.length - 5} more` : ''}. ${alarm}` + (old.length
     ? `${old.slice(0, 3).join(', ')}${old.length > 3 ? ` and ${old.length - 3} more` : ''} ${old.length > 1 ? 'are' : 'is'} on a day that has passed: today is ${dayOf(now)}. Unless the user meant a past day, write the file again with the right date.`
     : 'If a day or time is not what the user asked for, write the file again.');

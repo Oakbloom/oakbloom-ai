@@ -18,7 +18,7 @@ const log = fs.openSync(path.join(dir, 'log'), 'w'), io = { stdio: ['ignore', lo
 const start = () => spawn(process.execPath, ['-r', './test-setup/mock.js', 'app/core/core.js'], { ...io, env: { ...process.env, HOME: dir, OAK_ENGINE_URL: `http://127.0.0.1:${LLAMA}`, OAK_DATA: path.join(dir, 'data'), OAK_PORT: String(CORE), OAK_TOKEN: K } });
 const up = async p => { for (let i = 0; i < 200; i++) { await wait(150); if (await fetch(`http://127.0.0.1:${p}/`).then(() => true, () => false)) return; } throw new Error(`${p} did not start`); };
 const api = (p, body) => fetch(`http://127.0.0.1:${CORE}${p}`, { method: body ? 'POST' : 'GET', headers: { 'X-Oak-Key': K, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
-const llama = spawn('python3', ['test-setup/fake_llama.py', String(LLAMA)], io); let core = start();
+let llama = spawn('python3', ['test-setup/fake_llama.py', String(LLAMA)], io); let core = start();
 process.on('exit', () => { llama.kill('SIGKILL'); core.kill('SIGKILL'); });
 (async () => {
   await Promise.all([steps(), up(LLAMA), up(CORE)]);
@@ -31,6 +31,16 @@ process.on('exit', () => { llama.kill('SIGKILL'); core.kill('SIGKILL'); });
   const last = (await (await api(`/api/chats/${chat}`)).json()).messages.pop();
   assert(last.role === 'assistant' && last.data.stopped && /^word0 word1 .*word30 /.test(last.content), JSON.stringify(last).slice(0, 200));
   const c = await (await api(`/api/chats/${chat}/continue`, { model })).text(); assert(/"type":"end"/.test(c) && /and that is the end/.test(c), 'Continue writes on, and says when it ended');
+  // Only the engine ends (a crash): the text is kept, the window is told in plain words, and Continue goes on when it is back
+  const two = (await (await api('/api/chats', { model })).json()).id, a = await api(`/api/chats/${two}/messages`, { content: 'a slow one please', model });
+  let heard = ''; const hear = (async () => { for await (const b of a.body) heard += Buffer.from(b); })();
+  for (let i = 0; i < 200 && !/word30 /.test(heard); i++) await wait(100);
+  llama.kill('SIGKILL'); await hear;
+  assert(/"type":"error","message":"The model stopped in the middle of the answer\. Press Continue to go on\."/.test(heard) && /"type":"end"/.test(heard), heard.slice(-300));
+  const kept = (await (await api(`/api/chats/${two}`)).json()).messages.pop(); assert(kept.role === 'assistant' && kept.data.stopped && /^word0 .*word30 /.test(kept.content), JSON.stringify(kept).slice(0, 200));
+  llama = spawn('python3', ['test-setup/fake_llama.py', String(LLAMA)], io); await up(LLAMA);
+  const on = await (await api(`/api/chats/${two}/continue`, { model })).text(), next = Number((on.match(/word(\d+)/) || [])[1]);
+  assert.strictEqual(next, Math.max(...kept.content.match(/\d+/g)) + 1, `goes on with the next word: ${next}`);
   assert(!fs.existsSync(path.join(dir, 'data', 'halfway')) || !fs.readdirSync(path.join(dir, 'data', 'halfway')).length, 'nothing is left beside the chats');
   console.log('t236_halfway_unit: ok'); process.exit(0);
 })().catch(e => { console.error(e, fs.readFileSync(path.join(dir, 'log'), 'utf8').slice(-900)); process.exit(1); });
