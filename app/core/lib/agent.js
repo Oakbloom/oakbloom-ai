@@ -918,6 +918,17 @@ function finishedStep(rows, stl, dir, design = openDesign(rows, dir)) {
   const stem = design.replace(/\.py$/i, '');
   try { return fs.statSync(stem + '.stl').size === fs.statSync(stl).size && fs.existsSync(stem + '.step') && fs.readFileSync(stem + '.stl').equals(fs.readFileSync(stl)) ? stem + '.step' : null; } catch { return null; }
 }
+// 2.215: is this file the mesh of a part made in this chat, written by the app itself? Seen: "make the corners 6 mm" failed, the model saved
+// the part as an STL, had the scan build trace that, and the answer said that the part was built: the corners were as before.
+function ownMesh(rows, file, dir) {
+  const fs = require('fs'), at = f => path.resolve(dir || '.', String(f).replace(/\\/g, path.sep)), full = at(file);
+  if (rows.some(r => r.role === 'user' && r.data && Array.isArray(r.data.files) && r.data.files.some(f => f && f.name && at(f.name) === full))) return false;   // the user's own file
+  if (builtDesigns(rows).some(d => finishedStep(rows, full, dir, d))) return true;
+  return rows.some(r => {
+    const d = r.data || {}, a = d.args || {}; if (r.role !== 'tool' || d.ok === false) return false;
+    return [a, ...(Array.isArray(a.commands) ? a.commands : [])].some(x => x && (x.id || x.command) === 'file.export_stl' && x.params && typeof x.params.path === 'string' && at(x.params.path) === full) && fs.existsSync(full);
+  });
+}
 const finishedText = (text, step) => `This is the finished part Oakbloom built; its STEP file ${step} is up to date.\n` + text
   .replace(/^(?:THE MODEL DOES NOT MATCH|NEARLY THERE|NO CLOSER THAN LAST TIME|AS CLOSE AS THE SKETCHES GET)[^\n]*\n/, '')
   .replace(/ ?Fix the listed places in the model \(or explain why they are scan noise\), then compare again\./, '')
@@ -1640,6 +1651,8 @@ async function run(opts) {
           }
         }
       }
+      if (!refused && args !== null && call.name === 'part_sketches' && typeof args.path === 'string' && ownMesh(store.messages(chatId), args.path, connectorNotes && connectorNotes[0] && connectorNotes[0].partsDir))
+        refused = { ok: false, notWritten: true, summary: 'not a scan', text: `This step was not run: ${path.basename(args.path.replace(/\\/g, '/'))} is not a scan, this chat wrote it from the part itself. Building from it gives the same part again, without the change the user asked for. Change the part's named sizes (parameters.list shows them), or add to it. If neither can do it, tell the user plainly that this change was not made.` };
       if (early) refused = early;                            // 2.194: the program is looked up already
       // 2.194: not a copy of the user's own program inside the workspace.
       if (!refused && args !== null && tools.copying && /^run_/.test(call.name)) { const p = await tools.copying(args).catch(() => null); if (p) refused = { ...p, text: `This step was not run. ${p.text}` }; else if (signal.aborted) refused = { ok: false, summary: 'stopped', text: 'The user pressed Stop: this step was not run.' }; }
@@ -1892,4 +1905,4 @@ async function run(opts) {
   emit({ type: 'done', stats: totals() });
 }
 
-module.exports = { builtDesigns, plainEdit, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, othersFile, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
+module.exports = { ownMesh, builtDesigns, plainEdit, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, othersFile, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };

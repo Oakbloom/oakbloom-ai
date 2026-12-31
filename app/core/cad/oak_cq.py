@@ -694,6 +694,42 @@ class Session:
                 f"    print(f'{name}.step written with its added steps: one solid, valid {{_w.isValid()}}, {{len(_w.Faces())}} faces, volume {{_w.Volume():.0f}} mm3'\n"
                 "          + (f'; added step {\", \".join(str(i) for i in _missed)} changes nothing now' if _missed else ''))\n")
 
+    def round_there(self, body, p):
+        """2.215: "make the corners 6 mm" on corners that are round already: the step said only that nothing changed, and small
+        cuts and bevels were tried. The rounding that stands at the asked place, and the named size that sets it, or ''."""
+        try:
+            import cadquery as cq
+            best = None
+            for q in (p.get('edges') or []):
+                v = cq.Vertex.makeVertex(*self.pt(q, 3, 'an edge point'))
+                for f in body.Faces():
+                    if f.geomType() != 'CYLINDER':
+                        continue
+                    r = f._geomAdaptor().Cylinder().Radius()
+                    # (a rounding, not a hole: the way from the face's middle to its axis goes through the part)
+                    c, ax = f.Center(), f._geomAdaptor().Cylinder().Axis().Location()
+                    try:
+                        n = f.normalAt(c)
+                    except Exception:                        # a whole hole: its middle is on the axis
+                        continue
+                    out = cq.Vector(c.x - ax.X(), c.y - ax.Y(), c.z - ax.Z())
+                    if out.dot(n) <= 0:
+                        continue
+                    far = v.distance(f)
+                    if far <= 0.45 * r + 0.3 and (best is None or far < best[0]):   # (a sharp corner's place is 0.41 of the radius off the rounding)
+                        best = (far, r)
+            if best is None:
+                return ''
+            r = best[1]
+            named = [k for k, v in self.sizes_of(self.clean)[1].items() for w in (v[1],) if isinstance(w, (int, float)) and (abs(w - r) < 0.02 or (k.endswith('_d') and abs(w / 2 - r) < 0.02))]
+            return (f'. The edge there is round already, radius {_n(r)} mm'
+                    + (f': change it with parameters.change, size {" or ".join(named[:3])}' if named else
+                       ", and that radius is not one of this part's named sizes, so it cannot be changed here. Tell the user that, and try no other way (cuts, bevels or a new build would not change it either)"))
+        except CadError:
+            raise
+        except Exception:
+            return ''
+
     def added_step(self, cmd, p, script, stem, text):
         a = self.added()
         d = a['d']
@@ -706,8 +742,11 @@ class Session:
         mine, self.d, self.adding, d.strict, d.notes = self.d, d, True, True, []
         try:
             r = self.run(cmd, p, record=False)
-        except Exception:
+        except Exception as e:
             back()
+            there = self.round_there(was[0][0], p) if isinstance(e, CadError) and cmd in ('solid.fillet', 'solid.chamfer') else ''
+            if there:
+                raise CadError(f'{e}{there}')
             raise
         finally:
             self.d, self.adding = mine, False
@@ -722,7 +761,8 @@ class Session:
                 raise CadError('it changes nothing on the part')
         except CadError as e:
             back()
-            raise CadError(f'{e}, so it was not added. The part is {_sized(was[0][0])}')
+            there = self.round_there(was[0][0], p) if cmd in ('solid.fillet', 'solid.chamfer') else ''
+            raise CadError(f'{e}, so it was not added{there}. The part is {_sized(was[0][0])}')
         steps = a['steps'] + d.kept
         with open(script, 'w', encoding='utf-8', newline='\n') as f:
             f.write(self.added_text(text, steps))
