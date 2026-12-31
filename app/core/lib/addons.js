@@ -11,6 +11,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const API = 1;
+// 2.215: the version that came out with this Oakbloom (the one in addons/<id>/addon.json). An older one here is replaced in the background at
+// the start: who updates Oakbloom gets the add-on's part of the update too (core.js, updateScanAddon). Later ones wait for a click in Setup.
+const WITH = { 'scan-to-cad': '1.1.0' };
 let root = null;
 const opened = new Map(), broken = new Set();   // folder -> what open() gave; folders that could not be opened
 
@@ -51,4 +54,4 @@ function forget(id) {
   for (const f of Object.keys(require.cache)) if (f.startsWith(home)) delete require.cache[f];
 }
 
-module.exports = { API, configure, get, dirOf, fits, forget };
+module.exports = { API, WITH, above, read, configure, get, dirOf, fits, forget };

@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.214.0';
+const VERSION = '2.215.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -165,6 +165,17 @@ function getScanAddon() {
   if (now === 'no' || !cadAdded()) return null;
   gettingScan = addTool('scan-to-cad', () => {}).then(() => console.log('[addon] Scan to CAD has versions of its own now; it was added by itself'), e => console.log(`[addon] Scan to CAD could not be added yet: ${e.message}`)).finally(() => { gettingScan = null; });
   return gettingScan;
+}
+// 2.215: an add-on that is older than the one that came out with this Oakbloom is replaced in the background, once at each start until it
+// is done. Not while an answer is written; the one that is here works on when there is no network or the download fails.
+function updateScanAddon() {
+  const dir = addons.dirOf('scan-to-cad'), have = dir && dir.startsWith(path.join(ROOT, 'tools') + path.sep) ? addons.read(dir) : null, want = addons.WITH['scan-to-cad'];
+  if (!have || gettingScan || !addons.above(want, have.version)) return;
+  if (running.size) { setTimeout(updateScanAddon, 60000).unref(); return; }
+  gettingScan = toolbox.newestOf('scan-to-cad').then(async v => {
+    if (!v || !addons.above(v, have.version)) return console.log(`[addon] Scan to CAD ${have.version} stays for now: ${v ? 'no newer one is out' : 'the newest could not be looked up'}`);
+    await addTool('scan-to-cad', () => {}); console.log(`[addon] Scan to CAD ${have.version} was replaced by ${v}, which belongs to this Oakbloom`);
+  }).catch(e => console.log(`[addon] Scan to CAD ${have.version} stays for now: ${e.message}`)).finally(() => { gettingScan = null; });
 }
 function suggestTools(chat = null) {
   const added = addedTools();
@@ -2824,7 +2835,7 @@ server.listen(PORT, '127.0.0.1', () => {
   }, SWEEP_MS);
   // 2.40: tool files Windows would not let go of earlier (old versions, removed tools); helpers such as uv stay.
   setTimeout(() => { try { const keep = new Set([...Object.keys(addedTools()), ...toolbox.list({}).filter(t => t.helper || t.addon).map(t => t.id)]); toolbox.cleanup(keep); } catch (e) { console.log(`[tools] clean-up: ${e.message}`); } }, 20 * 1000);
-  setTimeout(getScanAddon, 3000);   // 2.214: Scan to CAD for who had it before it was an add-on
+  setTimeout(() => { getScanAddon(); updateScanAddon(); }, 3000);   // 2.214: Scan to CAD for who had it before it was an add-on
   // An answer that was cut off because Oakbloom stopped (or was updated) leaves a question without a reply:
   // say so in the chat instead of leaving it silent.
   try {

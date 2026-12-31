@@ -40,6 +40,7 @@
   reaches into the other. `lib/build.js` is the build in a chat, `cad/oak_scan.py` the commands `scan.*` of the CAD program.
 - **A change inside the add-on** needs only a higher `version` in `addon.json`: when it is merged, `addon.yml` puts
   `oakbloom-scan-to-cad-<version>-api<api>.zip` on the one release with the tag `scan-to-cad`, and Setup → Tools & programs offers the update. Oakbloom itself needs no release.
+  Raise `WITH` in `addons.js` to the same number too: from its next release on, Oakbloom then replaces an older one by itself at the start.
 - **A change of what the two use of each other** (a function's name or arguments, a file the add-on reads from the app) raises `API` in `addons.js`, and `api` and
   `version` in `addon.json`, in one pull request that also raises Oakbloom's `VERSION`. An Oakbloom takes only files with its own number, so earlier ones keep the add-on they have.
 - It is downloaded when the user says yes (beside the first scan, on a card in the chat, or in Setup), checked against GitHub's SHA-256, and lies in `tools/scan-to-cad/<version>`,
