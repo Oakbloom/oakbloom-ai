@@ -688,6 +688,8 @@ def _sides(g, sizes):
         if q.get('lo') is not None:                          # 2.204: the room under a lip: a plain box
             if q.get('fillets') and 'the roundings in a room under a lip' not in left:
                 left.append('the roundings in a room under a lip')
+            if q.get('ends') and "the rounding of a wall's end at a gap" not in left:    # (2.211)
+                left.append("the rounding of a wall's end at a gap")
             if q.get('posts') and 'the round posts in a room under a lip' not in left:   # (2.206)
                 left.append('the round posts in a room under a lip')
             lo_, hi_, t_ = [float(v) for v in q['lo']], [float(v) for v in q['hi']], math.radians(float(q.get('turn') or 0.0))
@@ -785,6 +787,9 @@ def _levels(g, sizes, pfx='', plain=False):
     top, bot = [z - g['BASE'] for z in g['TOP']], [z - g['BASE'] for z in g['BOTTOM']]
     regs, chains = g['REGIONS'], g['CHAINS']
     top_, bot_, regs_ = top, bot, regs                      # (as the build has them: its leaning walls are told by these)
+    # 2.212: the list is drawn on the heights' named sizes (three decimals); what the script keeps beyond them made two
+    # levels of one size stand a hair apart, and the list's slab between them had no shape
+    top, bot = [round(z, 3) for z in top], [round(z, 3) for z in bot]
     if fct:
         # 2.148: the regions between faces of facets stand as ONE block, drawn past every facet (whole millimetres, a
         # millimetre clear), and each facet is then cut to its plane over the ground it covers
@@ -840,7 +845,7 @@ def _levels(g, sizes, pfx='', plain=False):
     for ci, c in enumerate(chains):                         # the size name of a circle, found by its value
         if c['pieces'] and c['pieces'][0][0] == 'circle':
             r = c['pieces'][0][2]
-            dia[ci] = next((n for n in sizes if n.endswith('_d') and abs(g[n] / 2 - r) < 1e-9), None)
+            dia[ci] = min((n for n in sizes if n.endswith('_d') and abs(g[n] / 2 - r) < 6e-4), key=lambda n: abs(g[n] / 2 - r), default=None)   # (2.212: the script's radius keeps what it had beyond its size's three decimals)
 
     def poly(lp):                                           # a loop as points along it
         if lp[0][0] == 'circle':
@@ -1157,7 +1162,7 @@ def _levels(g, sizes, pfx='', plain=False):
         if c['plane']:
             add('solid.extrude', direction='positive' if side else 'negative', to={'plane': nm + 'Plane'}, operation='cut', name=nm)
         else:
-            zl = hname[round(c['z'] - g['BASE'], 6)]
+            zl = hname.get(round(c['z'] - g['BASE'], 6)) or hname[min(hname, key=lambda q: abs(q - (c['z'] - g['BASE'])))]
             add('solid.extrude', distance=(f'{zl} - {h0}' if zl != '0' else f'-{h0}').replace('- -', '+ ') if side else f'{h0} - {zl}', direction='positive' if side else 'negative', operation='cut', name=nm)
     trims_ = []                                            # (written last: a wall's draft is taken from the faces as the facets leave them)
     addt = lambda c, **p: trims_.append({'command': c, 'params': p})
@@ -1527,6 +1532,8 @@ def _levels(g, sizes, pfx='', plain=False):
             continue
         if fls and 'the roundings in a room under a lip' not in left:
             left.append('the roundings in a room under a lip')
+        if c.get('ends') and "the rounding of a wall's end at a gap" not in left:    # (2.211)
+            left.append("the rounding of a wall's end at a gap")
         if c.get('posts') and 'the round posts in a room under a lip' not in left:   # (2.206)
             left.append('the round posts in a room under a lip')
         add('sketch.create', plane='XY', name=f'SideCut{k}Sketch', offset=round(z0 - g['BASE'], 4))

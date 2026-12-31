@@ -1271,6 +1271,24 @@ def room_tool(cq, g, fills=None, keeps=None):
             tool = tool.fuse(sb).clean()
     if fills is not None:
         fills += prisms
+    for en in g.get('ends') or []:                           # 2.211: the wall's end at a gap, rounded: what stands outside that rounding goes too
+        j, q, r = int(en['j']), int(en['q']), float(en['r'])
+        sj, sg = (1.0 if not en['at'] else -1.0), (1.0 if en['end'] else -1.0)
+        l2, h2 = np.zeros(3), np.zeros(3)
+        l2[j], h2[j] = sorted((float(en['c']), float(en['c']) - sj * r))
+        et = float(en.get('et', en['e']))
+        l2[q], h2[q] = sorted((et, et - sg * r))
+        l2[3 - j - q], h2[3 - j - q] = float(en['z0']), float(en['z1'])
+        pc = fill(l2, h2, {'j': j, 'at': 1 if sj > 0 else 0, 'q': q, 'end': en['end'], 'r': r})
+        if en.get('et') is not None:                         # (2.212: and on past the gap's wall, into the gap's air: the piece then has no face lying on that wall)
+            s0, s1 = l2.copy(), h2.copy()
+            s0[q], s1[q] = sorted((et, et + sg * 0.5))
+            pc = pc.fuse(cq.Solid.makeBox(*(s1 - s0).tolist(), cq.Vector(*s0.tolist()))).clean()
+        tool = tool.fuse(pc)
+        try:
+            tool = tool.clean()
+        except Exception:
+            pass
     for p_ in g.get('posts') or []:                          # 2.206: round posts that stand in the room
         d = np.zeros(3)
         d[int(p_['a'])] = 1.0
@@ -1280,6 +1298,95 @@ def room_tool(cq, g, fills=None, keeps=None):
         if fills:
             fills[:] = [f_.rotate(cq.Vector(0, 0, 0), cq.Vector(0, 0, 1), float(g['turn'])) for f_ in fills]
     return tool
+
+
+def fill_hangs(cq, body, f_):
+    """2.212: a rounding put back at a room's floor or under its lip ('fills' of room_tool) stands only where the part
+    has material right under or right over it. A strip of it along one side with neither (the rounding under a lip,
+    carried round a corner into a gap where no lip is) is cut off at the part's own flat wall there. The fill, what
+    is left of it, or None."""
+    try:
+        B = f_.BoundingBox()
+        box = [(B.xmin, B.xmax), (B.ymin, B.ymax)]
+        ins = lambda x, y, z: body.isInside(cq.Vector(float(x), float(y), float(z)))
+        for a in (0, 1):
+            o = 1 - a
+            ts = np.arange(box[a][0] + 0.125, box[a][1], 0.25)
+            ss = np.arange(box[o][0] + 0.125, box[o][1], 0.25)
+            if len(ts) < 3 or len(ss) < 2:
+                continue
+            xy = lambda t, s_: (t, s_) if a == 0 else (s_, t)
+            held = [any(ins(*xy(t, s_), B.zmax + 0.25) or ins(*xy(t, s_), B.zmin - 0.25) for s_ in ss) for t in ts]
+            if all(held) or not any(held):
+                continue
+            for side in (0, 1):                              # (a strip at the low or the high side)
+                seq = held if not side else held[::-1]
+                k = next(i for i, h_ in enumerate(seq) if h_)
+                if k == 0 or not all(seq[k:]):
+                    continue
+                edge = (box[a][0] + 0.25 * k) if not side else (box[a][1] - 0.25 * k)
+                hit = None                                   # the part's flat wall that stands at the strip's edge
+                for fc in body.Faces():
+                    if fc.geomType() != 'PLANE':
+                        continue
+                    n_ = fc.normalAt()
+                    if abs((n_.x, n_.y)[a]) < 0.9999:
+                        continue
+                    c_ = fc.Center()
+                    x_ = fc.BoundingBox()
+                    if abs((c_.x, c_.y)[a] - edge) < 0.3 and x_.zmax > B.zmin and x_.zmin < B.zmax and (x_.xmin, x_.ymin)[o] < box[o][1] and (x_.xmax, x_.ymax)[o] > box[o][0]:
+                        if hit is None or abs((c_.x, c_.y)[a] - edge) < abs((hit[0].x, hit[0].y)[a] - edge):
+                            hit = (c_, n_)
+                if hit is None:
+                    continue
+                c_, n_ = hit
+                out = -1.0 if not side else 1.0              # (towards the strip)
+                sgn = 1.0 if (n_.x, n_.y)[a] * out > 0 else -1.0
+                pl = cq.Plane(origin=(c_.x, c_.y, c_.z), normal=(sgn * n_.x, sgn * n_.y, sgn * n_.z))
+                off = cq.Workplane(pl).rect(400.0, 400.0).extrude(50.0).val()
+                f2 = f_.cut(off)
+                if f2.isValid() and 1e-4 < f_.Volume() - f2.Volume():
+                    f_ = f2 if f2.Volume() > 1e-4 else None
+                    if f_ is None:
+                        return None
+                    if len(f_.Solids()) != 1:
+                        f_ = max(f_.Solids(), key=lambda q: q.Volume())
+                    else:
+                        f_ = f_.Solids()[0]
+    except Exception:
+        pass
+    return f_
+
+
+def fill_up(cq, body, f_):
+    """2.212: a rounding put back at a room's floor ends flat at the rounding's top. Where a level face of the part
+    lies less than a millimetre above that top (the floor of a gap beside the pocket's corner), the part's own wall
+    between the two stands a hundredth beside the room's, and the fill's top showed as a ledge that wide. The fill's
+    flat top is drawn up to that face."""
+    try:
+        B = f_.BoundingBox()
+        tops = [fc for fc in f_.Faces() if fc.geomType() == 'PLANE' and fc.normalAt().z > 0.999999 and abs(fc.Center().z - B.zmax) < 1e-6]
+        if not tops:
+            return f_
+        zt = None
+        for fc in body.Faces():
+            if fc.geomType() != 'PLANE' or abs(fc.normalAt().z) < 0.999999:
+                continue
+            x_ = fc.BoundingBox()
+            z_ = float(fc.Center().z)
+            if B.zmax + 0.01 < z_ <= B.zmax + 1.0 and x_.xmin < B.xmax and x_.xmax > B.xmin and x_.ymin < B.ymax and x_.ymax > B.ymin and (zt is None or z_ < zt):
+                zt = z_
+        if zt is None:
+            return f_
+        f2 = f_
+        for fc in tops:
+            f2 = f2.fuse(cq.Solid.extrudeLinear(fc, cq.Vector(0, 0, zt - B.zmax)))
+        f2 = f2.clean()
+        if f2.isValid() and len(f2.Solids()) == 1 and f2.Volume() > f_.Volume():
+            return f2.Solids()[0]
+    except Exception:
+        pass
+    return f_
 
 
 def room_whole(cq, body, g):
@@ -1294,6 +1401,12 @@ def room_whole(cq, body, g):
             for f_ in fills:
                 if f_.Volume() < 1e-4:
                     continue
+                if 'fillhang' not in os.environ.get('OAK_OFF', ''):
+                    f_ = fill_hangs(cq, body, f_)
+                    if f_ is None or f_.Volume() < 1e-4:
+                        continue
+                if 'fillup' not in os.environ.get('OAK_OFF', ''):
+                    f_ = fill_up(cq, body, f_)
                 for tol_ in (None, 1e-4, 1e-3):              # (a join the kernel gets wrong comes back as next to nothing)
                     nb = (body.fuse(f_) if tol_ is None else body.fuse(f_, tol=tol_)).clean()
                     if nb.isValid() and len(nb.Solids()) == 1 and body.Volume() - 1e-6 <= nb.Volume() <= body.Volume() + f_.Volume() + 1e-6:
@@ -1373,7 +1486,7 @@ def hair_faces(b_):
     return n_
 
 
-def cut_tidy(body, tool, fuzz=None):
+def cut_tidy(body, tool, fuzz=None, again=True):
     """body minus tool. When the plain cut brings faces under 0.5 mm2 (a face of no area where the tool's end lies
     on the floor), it is made again with a hair's width (0.001) counted as touching. 2.210, `fuzz`: the kernel is
     told to take faces closer than that as one (on a real scan the hidden faces lie a few hundredths off the
@@ -1382,7 +1495,7 @@ def cut_tidy(body, tool, fuzz=None):
         return body.copy().cut(tool.copy(), tol=fuzz).clean()   # (on copies: a cut with a tolerance leaves that tolerance on the edges of what it was given, and the next try on the same part then went another way)
     thin_ = lambda b_: sum(1 for f_ in b_.Faces() if f_.Area() < 0.5)
     nb = body.cut(tool).clean()
-    if not nb.isValid() or thin_(nb) <= thin_(body):
+    if not nb.isValid() or thin_(nb) <= thin_(body) or not again:
         return nb
     try:
         n2 = body.copy().cut(tool.copy(), tol=1e-3).clean()
@@ -1470,11 +1583,23 @@ def room_group(cq, body, gs):
                 g3 = g2
         t_ = room_tool(cq, g3)
         tool = t_ if tool is None else tool.fuse(t_)
-    tool = tool.clean()
+    _mk = lambda s_: os.write(2, str.encode('room cut step at %.0f s: %s\n' % (time.time(), s_))) if os.environ.get('OAK_LDBG') else None   # (test runs: which step a stopped build was in)
+    _mk('tool fused, %d faces; clean next' % len(tool.Faces()))
+    try:
+        tool = tool.clean()
+        _mk('tool clean ok, %d faces' % len(tool.Faces()))
+    except Exception as e_:
+        _mk('tool clean FAILED %s' % str(e_)[:60])
     best, h0 = None, hair_faces(body)
-    for fz in (None,) if 'cutfuzz' in os.environ.get('OAK_OFF', '') else (None, 1e-2, 3e-2):   # (2.210: closer faces taken as one only when the cut ends with slivers)
+    # 2.212: a wall's rounded end at a gap touches the gap's own wall along a line (tangent). A cut with a tolerance
+    # takes two faces that touch so as lying on each other over a strip, and the kernel then ran away: 1 GB to
+    # everything the computer had in seconds, on a real scan and on a made-up one. With such ends the cut is made
+    # the plain way only; a sliver it leaves sends the rooms to their next reading as before.
+    touch = any(g.get('ends') for g in gs) and 'touchplain' not in os.environ.get('OAK_OFF', '')
+    for fz in (None,) if 'cutfuzz' in os.environ.get('OAK_OFF', '') or touch else (None, 1e-2, 3e-2):   # (2.210: closer faces taken as one only when the cut ends with slivers)
+        _mk('cut with fuzz %s (best so far %s)' % (fz, None if best is None else best[0]))
         try:
-            nb = cut_tidy(body, tool, fz)
+            nb = cut_tidy(body, tool, fz, again=not touch)
             if not (nb.isValid() and len(nb.Solids()) == 1):
                 continue
             nb = nb.Solids()[0]
@@ -1492,6 +1617,12 @@ def room_group(cq, body, gs):
         except Exception:
             if fz is None:
                 raise
+    if best and os.environ.get('OAK_LDBG'):
+        for f_ in best[1].Faces():
+            if f_.Area() < 0.5:
+                x_ = f_.BoundingBox()
+                if f_.Area() < 0.05 * max(x_.xlen, x_.ylen, x_.zlen, 1e-9):
+                    os.write(2, str.encode('HAIR %s area %.4f x %.3f..%.3f y %.3f..%.3f z %.3f..%.3f\n' % (f_.geomType(), f_.Area(), x_.xmin, x_.xmax, x_.ymin, x_.ymax, x_.zmin, x_.zmax)))
     return best[1] if best else None
 
 
@@ -1681,7 +1812,7 @@ def cut_boxes(body, boxes, log=lambda s: None):
                                 d_[e_][2] = n_
                 tool = room_tool(cq, g2)
             if g.get('fillets'):                             # (as lip_room made it: a face of no area where the tool's end lies on the floor)
-                nb = cut_tidy(body, tool)
+                nb = cut_tidy(body, tool, again=not g.get('ends'))
             else:
                 nb = body.cut(tool).clean()
             if (g.get('posts') or g.get('fillets')) and g.get('lo') is not None and nb.isValid():
@@ -5222,6 +5353,80 @@ def one_circles(chains, reg, regs, lo, res, P, Np, log=lambda s: None):
     return done
 
 
+def arc_bend(chains, P, Np, log=lambda s: None):
+    """Add-on 1.1: an arc of the outline whose wall in the scan does not turn is a straight wall. A short end wall on a
+    rough scan (4 mm between two long walls, noise 0.15 mm) is traced with its corners worn round, and a circle then
+    fits it better than a line: the part's end became a shallow arc, and the wall had no place to name as a size. Told
+    by the scan's own wall normals: along a real arc they turn by the arc's own angle, along a flat wall they do not
+    (the middle direction of the first third of the wall against that of the last third: under a quarter of what the
+    arc would give)."""
+    if 'arcbend' in os.environ.get('OAK_OFF', ''):
+        return 0
+    side = np.abs(Np[:, 2]) < 0.35
+    P, Np = P[side], Np[side]
+    order = np.argsort(P[:, 2])
+    P, Np = P[order], Np[order]
+    done = 0
+    for c in chains:
+        Q = c.get('prims') or []
+        if not c.get('walls') or not any(q['kind'] == 'arc' for q in Q):
+            continue
+        z0, z1 = min(w[0] for w in c['walls']), max(w[1] for w in c['walls'])
+        pad = 0.3 if z1 - z0 > 1.2 else 0.0
+        i0, i1 = np.searchsorted(P[:, 2], [z0 + pad, z1 - pad])
+        W, Wn = P[i0:i1, :2], Np[i0:i1, :2]
+        if len(W) < 30:
+            continue
+        for qi, q in enumerate(Q):
+            if q['kind'] != 'arc' or q.get('round') or q.get('fixed') or q.get('pts') is None or len(q['pts']) < 3:
+                continue
+            cen, r = np.asarray(q['c'], float), float(q['r'])
+            v0, v1 = np.asarray(q['v0'], float), np.asarray(q['v1'], float)
+            L = float(np.hypot(*(v1 - v0)))
+            ang = np.unwrap(np.arctan2(*(np.asarray(q['pts']) - cen).T[::-1]))
+            a0, a1 = float(ang.min()), float(ang.max())
+            if not (math.radians(20) < a1 - a0 < math.radians(120)) or L < 1.5 or L > 12.0:
+                continue
+            d = (v1 - v0) / L
+            # (only the end of an arm: between two straight walls that run back the way the other came, square to it.
+            # Wider, the rule also took slanted flats of clean files, and a clip came out 7 points further off at 0.1 mm)
+            qa, qb = Q[qi - 1] if (qi > 0 or c.get('closed')) else None, Q[(qi + 1) % len(Q)] if (qi + 1 < len(Q) or c.get('closed')) else None
+            if qa is None or qb is None or qa is q or qb is q or qa['kind'] != 'line' or qb['kind'] != 'line':
+                continue
+            da, db = np.asarray(qa['d'], float), np.asarray(qb['d'], float)
+            if float(da @ db) > -0.998 or abs(float(da @ d)) > 0.17 or min(float(qa.get('len', 0.0)), float(qb.get('len', 0.0))) < 2.0 * L:
+                continue
+            nrm = np.array([-d[1], d[0]])
+            w = W - (v0 + v1) / 2
+            t, sd = w @ d, w @ nrm
+            sag = r - math.sqrt(max(r * r - (L / 2) ** 2, 0.0))
+            near = (np.abs(t) < L / 2 - 0.1 * L) & (np.abs(sd) < sag + 0.6)
+            Nn = Wn / np.maximum(np.hypot(*Wn.T), 1e-9)[:, None]
+            near &= np.abs(Nn @ nrm) > 0.7
+            if near.sum() < 45:
+                continue
+            sgn = 1.0 if float(np.median(Nn[near] @ nrm)) > 0 else -1.0
+            th = np.degrees(np.arctan2((Nn[near] @ d) * sgn, (Nn[near] @ nrm) * sgn))   # each normal's turn from square to the chord
+            tt = t[near]
+            lo_, hi_ = tt < -0.8 * L / 6, tt > 0.8 * L / 6
+            if lo_.sum() < 12 or hi_.sum() < 12:
+                continue
+            turn = abs(float(np.median(th[hi_]) - np.median(th[lo_])))
+            want = math.degrees(a1 - a0) * 0.6               # (what the two outer thirds of a real arc differ by)
+            if turn < 0.25 * want and abs(float(np.median(th))) < 15.0:
+                # (the traced ends are the worn corners: the line's direction is the wall's own, square to its normals)
+                m_ = math.radians(float(np.median(th)))
+                n2 = (math.cos(m_) * nrm + math.sin(m_) * d) * sgn
+                d2 = np.array([n2[1], -n2[0]])
+                d2 = d2 * (1.0 if float(d2 @ d) > 0 else -1.0)
+                X = W[near]
+                p2 = X.mean(0) + float(np.median((X - X.mean(0)) @ n2)) * n2
+                Q[qi] = {'kind': 'line', 'p': p2, 'd': d2, 'len': L, 'v0': p2 + float((v0 - p2) @ d2) * d2, 'v1': p2 + float((v1 - p2) @ d2) * d2, 'was_arc': True}
+                done += 1
+                log('   an arc %.1f mm long (r %.1f) whose wall in the scan does not turn (%.0f of %.0f degrees): a straight wall' % (L, r, turn, want))
+    return done
+
+
 def arc_flats(chains, P, Np, log=lambda s: None):
     """2.193: an arc of the outline whose wall in the scan is a few flat walls (a corner cut off in two or three
     straight steps of unequal length, or one square corner) is those straight lines: the cells' border rounds such a
@@ -5994,7 +6199,11 @@ def solve_nodes(chains, corner_xy, onto_round=False, steps=False):
                     on_ = wq_[np.abs((wq_ - near_) @ np.array([-e0_[1], e0_[0]])) < 0.2]
                     tt_ = (on_ - near_) @ e0_
                     nb_ = max(1, int(round(abs(off) / 0.25)))
-                    if len(set(int(v) for v in (tt_[(tt_ > 0) & (tt_ < abs(off))] / abs(off) * nb_))) < 0.7 * nb_:
+                    bins_ = set(int(v) for v in (tt_[(tt_ > 0) & (tt_ < abs(off))] / abs(off) * nb_))
+                    # 2.212: or along half of it, with both its ends shown: a step whose corner is rounded (a wall's end
+                    # at a gap) shows its wall only beside the rounding, and with scan noise one such corner of two
+                    # was passed over and its long wall drawn 2.6 degrees slanted
+                    if len(bins_) < 0.7 * nb_ and not (len(bins_) >= 0.5 * nb_ and nb_ >= 6 and 0 in bins_ and nb_ - 1 in bins_ and 'halfstep' not in os.environ.get('OAK_OFF', '')):
                         continue
                     e_ = (near_ - far) / math.hypot(*(near_ - far))
                     st_ = {'kind': 'line', 'p': far.copy(), 'd': e_ if sf == -1 else -e_, 'len': float(math.hypot(*(near_ - far))), 'stub': True,
@@ -7439,6 +7648,7 @@ def recipe(m, log=lambda s: None, plain=False):
             flatten(chains, join=True)                       # walls move to the scan: the new line moves with them
         if not plain:
             arc_flats(chains, P, Np, log if attempt == 0 else (lambda s_: None))
+            arc_bend(chains, P, Np, log if attempt == 0 else (lambda s_: None))
         moved = refine(chains, P, Np)
         snap(chains, log, sides=plain)
         main_dir = float(getattr(snap, 't0', 0.0))            # 2.124: the direction the walls were squared to (a hair off the grid's)
@@ -7648,8 +7858,17 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
     # scan further than 0.3 mm away is tried along the other axes as well, and the closest one stays.
     pr = m0['prism']
     order = sorted(range(3), key=lambda k: -(pr[k] + (0.02 if k == m0['axis'] else 0.0)))
-    best, err, cands, rough = None, None, [], False
+    # Add-on 1.1 ('plateway'): on a rough scan that count is weak: a noisy triangle of a flat face passes for upright more
+    # easily than for level, so a plain plate scored best lying on its side (its rounded corners lost, its holes "from
+    # the side"). When the skin's own direction scores nearly as well (the less of the surface counts at all, the wider
+    # "nearly" is), it is built too, and it is the part when it comes closer to the scan.
+    lead = 0.02 + 0.15 * (1.0 - max(pr))
+    second = m0['axis'] if ('plateway' not in os.environ.get('OAK_OFF', '') and order[0] != m0['axis']
+                            and pr[m0['axis']] >= pr[order[0]] - lead) else None
+    best, err, cands, rough, only = None, None, [], False, None
     for k in order:
+        if only is not None and k != only:
+            continue
         _ALONG[0] = 0
         extra = False
         if (best or err) and pr[k] < pr[order[0]] - 0.15:
@@ -7729,8 +7948,15 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
         log(f"levels along {'xyz'[k]} ({round(100 * pr[k])} % of the surface level or upright): {r.get('err') or f'{round(100 * near)} % of the scan within 0.3 mm'}")
         if body is None:
             err = err or r
+            if only is not None:
+                break
             continue
         cands.append((near, r, mk, body, k))
+        if only is not None:                                 # (it is the part when clearly closer: half a point)
+            if near > best[0] + 0.005 and _ALONG[0] == 0:
+                log(f"levels along {'xyz'[k]} taken: closer to the scan ({round(100 * near, 1)} % against {round(100 * best[0], 1)} % within 0.3 mm)")
+                best, rough = (near, r, mk, body), False
+            break
         # 2.172: a build with an outline drawn along the scan's cells (its own outline was not valid) is a rough
         # one: the other directions are still tried, and one as close without such an outline is the part
         rough_k = _ALONG[0] > 0 and 'roughnext' not in os.environ.get('OAK_OFF', '')
@@ -7739,6 +7965,10 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
                 log(f"levels along {'xyz'[k]} taken: as close, and none of its outlines follows the scan's cells")
             best, rough = (near, r, mk, body), rough_k
         if near >= 0.97 and not rough:
+            if second is not None and k != second and second in order[order.index(k) + 1:]:
+                only, second = second, None                  # (one more build: the skin's own direction)
+                log(f"   the skin's own direction, {'xyz'[only]}, scores nearly as well: built too")
+                continue
             break
     if best is None:
         return dict(err or {'err': 'not a part of flat levels'}, seconds=round(time.time() - t0, 1))
@@ -13097,6 +13327,113 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
                         for c_ in cuts:
                             if id(c_) in ids:
                                 c_[e_][q] = t_
+    # 2.211: a hidden wall that ends in a rounding at a gap (the wall's end, rounded where it turns into the gap's
+    # wall). The flat wall stops where the rounding begins, so the room stopped there too and left a stub as long as
+    # the rounding is wide, with a sharp corner. Where the part's wall behind the room's end comes out into the air
+    # within 4 mm, material still stands in the room before that, and the scan shows a rounding there that touches
+    # both the hidden wall and that air's wall: the room runs on to it and the wall's end gets the rounding ('ends').
+    ends_ = {}
+    if 'wallends' not in os.environ.get('OAK_OFF', ''):
+        try:
+            for j, s, lo, hi, fls, psts, c0 in cuts:
+                if j == 2 or psts or hi[2] - lo[2] < 2.5:
+                    continue
+                q = 1 - j
+                at = 0 if abs(lo[j] - c0) <= abs(hi[j] - c0) else 1
+                sj = 1.0 if not at else -1.0                 # (from the wall into the room)
+                for end in (0, 1):
+                    if any(int(fl['q']) == q and bool(fl['end']) == bool(end) for fl in fls):
+                        continue
+                    sg = 1.0 if end else -1.0
+                    e0 = float((hi if end else lo)[q])
+
+                    def pt_(jj, qq, z):
+                        v = [0.0, 0.0, float(z)]
+                        v[j], v[q] = float(jj), float(qq)
+                        return v
+
+                    def air_(z):                             # how far beyond the room's end the wall behind it comes out into the air
+                        prev = 0.0
+                        for t in np.arange(0.1, 4.01, 0.1):
+                            if not ins(pt_(c0 - sj * 0.3, e0 + sg * t, z)):
+                                a_, b_ = prev, float(t)
+                                for _ in range(8):
+                                    m_ = 0.5 * (a_ + b_)
+                                    a_, b_ = (a_, m_) if not ins(pt_(c0 - sj * 0.3, e0 + sg * m_, z)) else (m_, b_)
+                                return 0.5 * (a_ + b_)
+                            prev = float(t)
+                        return None
+                    zs_ = np.arange(lo[2] + 0.25, hi[2] - 0.2, 0.5)
+                    ts_ = [(float(z), air_(z)) for z in zs_]
+                    vals = [t for z, t in ts_ if t is not None and t >= 0.4]
+                    if len(vals) < 4:
+                        log(f"   wall end {'xyz'[j]} {end}: no air behind it within 4 mm ({[None if t is None else round(t, 2) for z, t in ts_]})") if os.environ.get('OAK_LDBG') else None
+                        continue
+                    d = float(np.median(vals))
+                    zk = [z for z, t in ts_ if t is not None and abs(t - d) < 0.15]
+                    if len(zk) < max(4, 0.8 * len(vals)) or max(zk) - min(zk) > 0.5 * (len(zk) - 1) + 0.01:
+                        log(f"   wall end {'xyz'[j]} {end}: the air is not at one distance ({[None if t is None else round(t, 2) for z, t in ts_]})") if os.environ.get('OAK_LDBG') else None
+                        continue
+                    z0, z1 = min(zk) - 0.25, max(zk) + 0.25
+                    for z_ in sorted(set(own.get(2) or []) | {float(lo[2]), float(hi[2])}):
+                        z0 = z_ if abs(z_ - z0) < 0.3 else z0
+                        z1 = z_ if abs(z_ - z1) < 0.3 else z1
+                    ef = e0 + sg * d
+                    zm_ = float(zk[len(zk) // 2])
+                    hit = None                               # the part's flat face that stands there, at the wall's end
+                    for f_ in body.Faces():
+                        if f_.geomType() != 'PLANE':
+                            continue
+                        n_ = np.array(f_.normalAt().toTuple()) @ R
+                        if abs(n_[q]) < 0.99999:
+                            continue
+                        c_ = np.array(f_.Center().toTuple()) @ R
+                        qv = float(c_[q] - (n_[j] * (c0 - c_[j]) + n_[2] * (zm_ - c_[2])) / n_[q])
+                        if abs(qv - ef) < 0.05 and (hit is None or abs(qv - ef) < abs(hit - ef)):
+                            v_ = cq.Vertex.makeVertex(*(R @ np.asarray(pt_(c0 - sj * 0.3, qv, zm_), float)).tolist())
+                            if v_.distance(f_) < 0.02:
+                                hit, hitp = qv, (n_, c_)
+                    if hit is None:
+                        log(f"   wall end {'xyz'[j]} {end}: no flat wall of the part where the air begins ({ef:.3f})") if os.environ.get('OAK_LDBG') else None
+                        continue
+                    ef = hit                                 # (the gap's own wall, to the last decimal: a hair beside it the STEP read back as not valid)
+                    d = abs(ef - e0)
+                    dep = abs(hi[j] - lo[j]) - 0.5           # (the room runs 0.5 past the part's wall)
+                    if not all(ins(pt_(c0 + sj * min(0.5, 0.5 * dep), e0 + sg * f_ * d, z_)) for f_ in (0.3, 0.6) for z_ in (zk[0], zk[len(zk) // 2], zk[-1])):
+                        log(f"   wall end {'xyz'[j]} {end}: no stub stands there (d {d:.2f})") if os.environ.get('OAK_LDBG') else None
+                        continue                             # (no stub stands there)
+                    m = (np.abs(Np[:, 2]) < 0.3) & (P[:, 2] > z0 + 0.2) & (P[:, 2] < z1 - 0.2) \
+                        & (sj * (P[:, j] - c0) < 0.3) & (sj * (P[:, j] - c0) > -4.6) & (sg * (P[:, q] - ef) < 0.3) & (sg * (P[:, q] - ef) > -4.6)
+                    if m.sum() < 12:
+                        log(f"   wall end {'xyz'[j]} {end}: {int(m.sum())} scan points") if os.environ.get('OAK_LDBG') else None
+                        continue
+                    A, B = sj * (P[m, j] - c0), sg * (P[m, q] - ef)      # (the corner at 0, 0; the wall's block where both are negative)
+                    best = None
+                    for r in np.arange(math.ceil(max(0.4, 0.8 * d) / 0.05) * 0.05, 4.001, 0.05):   # (sizes in steps of 0.05; the room may have run on into the rounding already)
+                        sq_ = (A > -r - 0.05) & (B > -r - 0.05)
+                        if sq_.sum() < 12:
+                            continue
+                        res_ = np.hypot(A[sq_] + r, B[sq_] + r) - r
+                        on_ = np.abs(res_) < 0.08
+                        sc_ = (float(on_.mean()), int(sq_.sum()), float(np.sqrt((res_ ** 2).mean())))
+                        if on_.mean() >= 0.7 and (best is None or sc_[2] < best[0][2]):
+                            best = (sc_, float(r))
+                    if best is None:
+                        log(f"   wall end {'xyz'[j]} {end}: no rounding fits (d {d:.2f}, {int(m.sum())} points)") if os.environ.get('OAK_LDBG') else None
+                        continue
+                    r = round(best[1], 2)
+                    (hi if end else lo)[q] = ef
+                    # 2.212: the gap's wall stands a hair turned (0.005 mm over its length). 'et': where its plane is at the
+                    # line where the rounding touches it; the rounding is set there, and its piece runs on past the wall
+                    # into the gap. Ending on the wall, a strip of the piece's face stood 0.004 mm beside it.
+                    n_, c_ = hitp
+                    et = float(c_[q] - (n_[j] * ((c0 - sj * r) - c_[j]) + n_[2] * (zm_ - c_[2])) / n_[q])
+                    ends_.setdefault(id(lo), []).append({'j': int(j), 'at': int(at), 'q': int(q), 'end': int(end), 'r': r, 'c': float(c0), 'e': float(ef), 'z0': float(z0), 'z1': float(z1),
+                                                         **({'et': et} if 'endpast' not in os.environ.get('OAK_OFF', '') else {})})
+                    log(f"a hidden wall along {'xyz'[j]} ends in a rounding of r {r:.2f} at a gap: its room runs on {d:.2f} mm to the gap ({100 * best[0][0]:.0f} % of {best[0][1]} scan points there on the rounding)")
+        except Exception as e:
+            log(f'wall ends at a gap: {str(e)[:80]}')
+            ends_ = {}
     kept, first = [], body
     thin = lambda b_: sum(1 for f_ in b_.Faces() if f_.Area() < 0.5)
 
@@ -13108,6 +13445,8 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
             g['turn'] = float(turn) if 'roomframe' not in os.environ.get('OAK_OFF', '') else round(turn, 5)
         if fls:
             g['fillets'] = fls
+        if ends_.get(id(lo)):
+            g['ends'] = ends_[id(lo)]
         st_ = [dict(fl, lo=[round(float(q), 7) for q in c2[2]], hi=[round(float(q), 7) for q in c2[3]]) for c2 in cuts if c2[2] is not lo for fl in c2[4]
                if all(c2[2][a_] < hi[a_] and lo[a_] < c2[3][a_] for a_ in range(3))]
         if st_:
@@ -13138,6 +13477,9 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
             nb = room_group(cq, body, gs)
         except Exception as e:
             log(f'rooms under a lip as one shape: {str(e)[:80]}')
+            if os.environ.get('OAK_LDBG'):
+                import traceback
+                log(traceback.format_exc()[-1500:])
         def hair(b_):                                        # (faces under 0.05 mm wide; a small face where a rounding ends on a post is no fault)
             n_ = 0
             for f_ in b_.Faces():
@@ -13174,6 +13516,8 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
                 g['turn'] = float(turn) if 'roomframe' not in os.environ.get('OAK_OFF', '') else round(turn, 5)
             if fls:
                 g['fillets'] = fls
+            if ends_.get(id(lo)):
+                g['ends'] = ends_[id(lo)]
             st_ = [dict(fl, lo=[round(float(q), 7) for q in c2[2]], hi=[round(float(q), 7) for q in c2[3]]) for c2 in cuts if c2[2] is not lo for fl in c2[4]
                    if all(c2[2][a_] < hi[a_] and lo[a_] < c2[3][a_] for a_ in range(3))]
             if st_:
@@ -13183,7 +13527,7 @@ def lip_room(body, P, Np, per, log=lambda s: None, plain=False, tight=False):
                 g['posts'] = [{k_: ([[int(h[0]), float(h[1]), int(h[2])] for h in v_] if k_ == 'in' else [float(q) for q in v_] if k_ == 'c' else int(v_) if k_ == 'a' else float(v_))
                                for k_, v_ in o.items()} for o in ps_]
             tool = room_tool(cq, g)
-            nb = cut_tidy(body, tool)                        # (a face of no area where the tool's end lies on the floor: cut again, a hair's width counted as touching)
+            nb = cut_tidy(body, tool, again=not g.get('ends'))                        # (a face of no area where the tool's end lies on the floor: cut again, a hair's width counted as touching)
             took, most = body.Volume() - nb.Volume(), float(np.prod(np.array(g['hi']) - np.array(g['lo'])))
             if (g.get('posts') or g.get('fillets')) and nb.isValid():
                 nb = room_whole(cq, nb, g)
@@ -14275,6 +14619,12 @@ def _write_design(path, rec, R, scan='', named=True):
     J10 = lambda v: json.dumps(np.round(np.asarray(v, float), 10).tolist())   # (the cut line of two planes: a wall a hair beside it leaves slivers)
     fine_ = any(sd and sd.get('facet') is not None for sd in (rec.get('tsurf') or []) + (rec.get('bsurf') or []))
     base = min(rec['bot'])
+    # 2.210: a level's height keeps what it had beyond the three decimals of its size (as the walls' places do): the
+    # script alone built levels up to 0.0005 mm off the STEP's.
+    def rest_(z, d=None):                                    # (also a round outline's radius beyond its size's decimals)
+        on_ = EXACT and 'heightrest' not in os.environ.get('OAK_OFF', '')
+        d = (d if on_ else 0.0) if d is not None else float(z) - (float(base) + float(f(z - base))) if on_ and abs(z - base) >= 1e-9 else 0.0
+        return '' if d == 0.0 else (' + ' if d > 0 else ' - ') + repr(abs(d))
     sizes, names = [], []
     for kind, zs in (('top', rec['top']), ('bottom', rec['bot'])):
         for i, z in enumerate(zs, 1):
@@ -14308,7 +14658,7 @@ def _write_design(path, rec, R, scan='', named=True):
         ps = []
         for p in ([] if c.get('strip') else c['pieces']):
             if p[0] == 'circle':
-                ps.append(f"('circle', {cen.get(ci) or J(p[1])}, {dia[ci]} / 2)")
+                ps.append(f"('circle', {cen.get(ci) or J(p[1])}, {dia[ci]} / 2{rest_(None, float(p[2]) - float(f(2 * round(float(p[2]), 3))) / 2)})")
             else:
                 ps.append('(' + repr(p[0]) + ', ' + ', '.join(ws[3](ci, len(ps), k) if ws else (J10 if fine_ else J)(v) for k, v in enumerate(p[1:], 1)) + ')')
         more = ''
@@ -14388,7 +14738,7 @@ def _write_design(path, rec, R, scan='', named=True):
             c_ = g['round']
             cuts.append("{'round': {'p': %s, 'a': %s, 'u': %s, 'r': %s, 'sweep': %s, 'len': %s}}" % (J(c_['p']), json.dumps([float(v) for v in c_['a']]), J(c_['u']), f(c_['r']), f(c_['sweep']), f(c_['len'])))
         else:
-            cuts.append("{'lo': %s, 'hi': %s%s%s%s" % (J(g['lo']), J(g['hi']), (", 'turn': %s" % (repr(float(g['turn'])) if EXACT else f(g['turn']))) if g.get('turn') else '', (", 'fillets': %s" % repr(g['fillets'])) if g.get('fillets') else '', (", 'stay': %s" % repr(g['stay'])) if g.get('stay') else '') + ((", 'posts': %s" % repr(g['posts'])) if g.get('posts') else '') + (", 'made': 'room'" if g.get('made') == 'room' else '') + (", 'low': True" if g.get('low') else '') + (", 'grp': 1}" if g.get('grp') else '}'))
+            cuts.append("{'lo': %s, 'hi': %s%s%s%s" % (J(g['lo']), J(g['hi']), (", 'turn': %s" % (repr(float(g['turn'])) if EXACT else f(g['turn']))) if g.get('turn') else '', (", 'fillets': %s" % repr(g['fillets'])) if g.get('fillets') else '', (", 'stay': %s" % repr(g['stay'])) if g.get('stay') else '') + ((", 'posts': %s" % repr(g['posts'])) if g.get('posts') else '') + (", 'made': 'room'" if g.get('made') == 'room' else '') + (", 'low': True" if g.get('low') else '') + ((", 'ends': %s" % repr(g['ends'])) if g.get('ends') else '') + (", 'grp': 1}" if g.get('grp') else '}'))
     studs = []
     stud_n = {}
     for g in [g for g in rec.get('studs') or [] if g.get('built')]:
@@ -14428,9 +14778,10 @@ def _write_design(path, rec, R, scan='', named=True):
            'import math', '', '# ---- sizes --------------------------------------------------------------------------------------------------------',
            *sizes, '',
            '# ---- the part, drawn from the sizes: levels, regions (top level, bottom level), borders between regions ------------',
-           f'BASE = {repr(round(float(base), 4))}',
-           'TOP = [' + ', '.join(f'BASE + top_{i}' for i in range(1, len(rec['top']) + 1)) + ']',
-           'BOTTOM = [' + ', '.join(f'BASE + bottom_{i}' for i in range(1, len(rec['bot']) + 1)) + ']',
+           f'BASE = {repr(float(base) if EXACT else round(float(base), 4))}',
+           *(['# (the small numbers are what the heights had beyond three decimals)'] if any(rest_(z) for z in list(rec['top']) + list(rec['bot'])) else []),
+           'TOP = [' + ', '.join(f'BASE + top_{i}' + rest_(z) for i, z in enumerate(rec['top'], 1)) + ']',
+           'BOTTOM = [' + ', '.join(f'BASE + bottom_{i}' + rest_(z) for i, z in enumerate(rec['bot'], 1)) + ']',
            f"REGIONS = {json.dumps(rec['regions'])}",
            *(["# the places of the straight walls along x (X0, X1, ...) and along y, from the sizes; the small numbers are what",
               "# the fit to the scan had beyond three decimals", *ws[2]] if ws else []),
