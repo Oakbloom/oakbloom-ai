@@ -3,6 +3,8 @@
 
 const GB = 1024 ** 3;   // the way Windows counts gigabytes
 const fmtGB = b => (b ? (b < 0.1 * GB ? `${Math.max(1, Math.round(b / 1048576))} MB` : `${(b / GB).toFixed(b >= 10 * GB ? 0 : 1)} GB`) : '?');   // 2.40: small downloads (uv) in MB
+// The computer's graphics card. A chip built into the processor (2.217) uses the computer's memory, so there is no size to name.
+const cardText = g => (!g ? 'No separate graphics card' : g.builtIn && !g.vram ? `${g.name} (built in)` : `${g.name} (${fmtGB(g.vram)})`);
 let setupInfo = null;
 let jobAbort = null;
 
@@ -196,7 +198,7 @@ async function refreshSetup() {
   else kv($('hw'), [
     ['Processor', h.cpu || '?'],
     ['Memory', fmtGB(h.ram)],
-    ['Graphics', h.gpu ? `${h.gpu.name}, ${fmtGB(h.gpu.vram)}` : 'No separate graphics card found'],
+    ['Graphics', cardText(h.gpu)],
     ['Free disk', `${fmtGB(h.freeDisk)} ${diskWhere(h)}`],
   ]);
 
@@ -257,7 +259,7 @@ const gbRound = b => `${Math.round(b / GB)} GB`;
 function upgradeText(n) {
   const parts = [];
   if (n.ram) parts.push(`${gbRound(n.now.ram)} of memory (it was ${gbRound(n.was.ram)})`);
-  if (n.gpu) parts.push(n.now.gpu ? `the graphics card ${n.now.gpu.name} with ${gbRound(n.now.gpu.vram)}` : 'no separate graphics card');
+  if (n.gpu) parts.push(n.now.gpu && !n.now.gpu.builtIn ? `the graphics card ${n.now.gpu.name} with ${gbRound(n.now.gpu.vram)}` : 'no separate graphics card');
   return `This computer now has ${parts.join(' and ')}.`;
 }
 let upgradeSeen = false;
@@ -664,7 +666,7 @@ function showWelcome(s) {
   const row = (k, v) => { const r = el('div', 'row'); r.append(el('span', 'k', k), el('span', 'v', v)); plan.append(r); return r; };
   if (!h.error && wl.pick && wl.pick.fits === false) {
     // 2.71: Oakbloom runs one model; on a computer without room for it, say so instead of offering a smaller one.
-    row('This computer', `${h.gpu ? `${h.gpu.name} (${fmtGB(h.gpu.vram)})` : 'No separate graphics card'} · ${fmtGB(h.ram)} memory`);
+    row('This computer', `${cardText(h.gpu)} · ${fmtGB(h.ram)} memory`);
     row('AI model', `${wl.pick.name} ${wl.pick.quant} needs ${wl.pick.needs}.`);
     $('wl-voice-row').hidden = true; $('wl-pics-row').hidden = true; $('wl-go').hidden = true;
     $('wl-foot').textContent = 'This computer is too small for Oakbloom\'s model.';
@@ -673,7 +675,7 @@ function showWelcome(s) {
     $('wl-voice-row').hidden = true; $('wl-pics-row').hidden = true; $('wl-go').hidden = true;
     $('wl-foot').textContent = 'Use "I\'ll set it up myself" to set it up under Setup.';
   } else {
-    row('This computer', `${h.gpu ? `${h.gpu.name} (${fmtGB(h.gpu.vram)})` : 'No separate graphics card'} · ${fmtGB(h.ram)} memory`);
+    row('This computer', `${cardText(h.gpu)} · ${fmtGB(h.ram)} memory`);
     row('AI model', `${wl.pick.name.replace(/ E?\d+B\S*$/, '')}${wl.pick.vision ? ', sees images' : ''} · ${wl.pick.installed ? 'downloaded' : fmtGB(wl.pick.bytes)}`).title = `${wl.pick.name} ${wl.pick.quant}`;
     row('Engine', LINUX ? 'llama.cpp, the official build from llama.app' : `llama.cpp, signed by Hugging Face${nvidia ? ' + Nvidia CUDA (about 3 GB; Windows asks once)' : ''}`);
     updateWelcomeSizes();
@@ -1016,7 +1018,7 @@ async function refreshPictures() {
   if (!p.supported) { note('Making pictures needs Windows or Linux on an ordinary (x64) computer for now.', 'warn-text'); return; }
   if (p.smartAppControl === 'on') note('Smart App Control is on and blocks the picture engine, because it is not signed. To make pictures, ' + SAC_OFF + (any ? '' : ' Oakbloom tries the engine first and downloads the large models only if it runs.'), 'warn-text');
   const hw = setupInfo && setupInfo.hardware;
-  if (!any && hw && !hw.error && !hw.gpu) note('This computer has no separate graphics card. Pictures may take several minutes each.', 'warn-text');
+  if (!any && hw && !hw.error && (!hw.gpu || hw.gpu.builtIn)) note('This computer has no separate graphics card. Pictures may take several minutes each.', 'warn-text');
   if (!any && hw && hw.ram && hw.ram < 12 * GB) note('This computer has little memory for picture models (16 GB or more is best).', 'warn-text');
   for (const [list, to] of [[p.models.filter(m => !m.video), box], [p.models.filter(m => m.video), films]]) for (const m of list)
     to.append(mediaCard(m, fastestOf(list), { url: '/api/pictures', choice: m.video, first: m.id === 'zimage' && !anyPic }, () => refreshPictures()));
@@ -1036,7 +1038,7 @@ function tooSmallFor(needs, hw) {
   if (!hw || hw.error) return '';
   const card = hw.gpu ? hw.gpu.vram : 0, less = [];
   if (hw.ram && hw.ram < needs.ram) less.push(`${Math.round(hw.ram / GB)} GB of memory`);
-  if (!hw.gpu || (card && card < needs.vram)) less.push(hw.gpu ? `a graphics card with ${Math.round(card / GB)} GB` : 'no separate graphics card');
+  if (!hw.gpu || (card || hw.gpu.builtIn) && card < needs.vram) less.push(hw.gpu && !hw.gpu.builtIn ? `a graphics card with ${Math.round(card / GB)} GB` : 'no separate graphics card');
   return less.length ? `Needs ${needs.say} of memory and a graphics card with 12 GB. This computer has ${less.join(' and ')}.` : '';
 }
 const picTime = s => (s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`);

@@ -7,7 +7,7 @@ function lacks(m, hw) {
   if (!m.needs || !hw || hw.error) return '';
   const card = hw.gpu ? hw.gpu.vram || 0 : 0, less = [];
   if (hw.ram && hw.ram < m.needs.ram) less.push(`${Math.round(hw.ram / 1024 ** 3)} GB of memory`);
-  if (!hw.gpu || (card && card < m.needs.vram)) less.push(hw.gpu ? `a graphics card with ${Math.round(card / 1024 ** 3)} GB` : 'no separate graphics card');
+  if (!hw.gpu || (card || hw.gpu.builtIn) && card < m.needs.vram) less.push(hw.gpu && !hw.gpu.builtIn ? `a graphics card with ${Math.round(card / 1024 ** 3)} GB` : 'no separate graphics card');
   return less.join(' and ');
 }
 function line(what, models, hw, instead = '') {

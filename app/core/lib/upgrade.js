@@ -7,13 +7,20 @@ const fs = require('fs');
 const path = require('path');
 const GiB = 1024 ** 3;
 
-const brief = h => ({ ram: h.ram || 0, gpu: h.gpu ? { name: h.gpu.name, vendor: h.gpu.vendor, vram: h.gpu.vram || 0 } : null });
+const brief = h => ({ ram: h.ram || 0, gpu: h.gpu ? { name: h.gpu.name, vendor: h.gpu.vendor, vram: h.gpu.vram || 0, builtIn: !!h.gpu.builtIn } : null });
 const vram = h => (h.gpu ? h.gpu.vram : 0);
 // Small differences are normal: the BIOS and a built-in graphics chip keep some memory for themselves.
 function changes(a, b) {
   const gpu = (a.gpu ? a.gpu.name : '') !== (b.gpu ? b.gpu.name : '') || Math.abs(vram(a) - vram(b)) > 0.5 * GiB;
   const ram = Math.abs(a.ram - b.ram) > 1.5 * GiB;
   return gpu || ram ? { gpu, ram } : null;
+}
+
+// 2.217: until then the memory a built-in graphics chip borrows could count as its own, so the chip was written down in place of the separate
+// card (cards.js). The chip is still here, only seen for what it is: nothing in the computer changed.
+function misread(was, hw) {
+  const old = was.gpu;
+  return !!(old && old.builtIn === undefined && old.vram >= vram(hw) && (hw.gpus || []).some(g => g.builtIn && g.name === old.name));
 }
 
 function make({ setup, dataDir, log = () => {} }) {
@@ -49,17 +56,18 @@ function make({ setup, dataDir, log = () => {} }) {
     if (!d || !d.hw) { save({ hw: now }); return false; } // first time
     const diff = changes(d.hw, now);
     if (!diff) { if (d.maybe) { delete d.maybe; save(d); } return false; }
+    const wrong = misread(d.hw, hw);
     // Less than before can be a card whose driver is being updated: only believed when it is the same at the next start.
-    if ((vram(now) < vram(d.hw) - 0.5 * GiB) && !(d.maybe && !changes(d.maybe, now))) { d.maybe = now; save(d); log('[hardware] looks smaller than last time; waiting for the next start'); return false; }
+    if (!wrong && (vram(now) < vram(d.hw) - 0.5 * GiB) && !(d.maybe && !changes(d.maybe, now))) { d.maybe = now; save(d); log('[hardware] looks smaller than last time; waiting for the next start'); return false; }
     // Everything is copied once before the first change (setPresetKey keeps only the step before).
     try { if (fs.existsSync(setup.INI)) fs.copyFileSync(setup.INI, setup.INI + '.old-hardware'); } catch {}
     const changed = retune(d.hw, now, ids, bytesOf, sup, mtpOf);
     const pinned = pinnedIn(ids);
     const nvidia = !!(diff.gpu && now.gpu && now.gpu.vendor === 'nvidia' && !(d.hw.gpu && d.hw.gpu.vendor === 'nvidia'));
-    const notice = pinned.length || nvidia ? { was: d.hw, now, gpu: diff.gpu, ram: diff.ram, pinned, nvidia } : null;
+    const notice = !wrong && (pinned.length || nvidia) ? { was: d.hw, now, gpu: diff.gpu, ram: diff.ram, pinned, nvidia } : null;
     save({ hw: now, ...(notice ? { notice } : {}) });
     const say = h => `${Math.round(h.ram / GiB)} GB memory, ${h.gpu ? `${h.gpu.name} ${Math.round(vram(h) / GiB)} GB` : 'no graphics card'}`;
-    log(`[hardware] changed: ${say(d.hw)} -> ${say(now)}; settings redone for ${changed.join(', ') || 'nothing'}`);
+    log(`[hardware] ${wrong ? 'read correctly now' : 'changed'}: ${say(d.hw)} -> ${say(now)}; settings redone for ${changed.join(', ') || 'nothing'}`);
     return changed.length > 0;
   }
   function notice() { const d = load(); return (d && d.notice) || null; }
