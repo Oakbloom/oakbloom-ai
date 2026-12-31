@@ -4,7 +4,21 @@
 const GB = 1024 ** 3;   // the way Windows counts gigabytes
 const fmtGB = b => (b ? (b < 0.1 * GB ? `${Math.max(1, Math.round(b / 1048576))} MB` : `${(b / GB).toFixed(b >= 10 * GB ? 0 : 1)} GB`) : '?');   // 2.40: small downloads (uv) in MB
 // The computer's graphics card. A chip built into the processor (2.217) uses the computer's memory, so there is no size to name.
-const cardText = g => (!g ? 'No separate graphics card' : g.builtIn && !g.vram ? `${g.name} (built in)` : `${g.name} (${fmtGB(g.vram)})`);
+const cardText = g => (!g ? 'No separate graphics card' : g.builtIn && !g.vram ? `${g.name} (built in)` : g.vram ? `${g.name} (${fmtGB(g.vram)})` : /^nvidia graphics \(/.test(g.name) ? 'Nvidia card' : g.name.replace(/^.*\[(.+)\]$/, '$1'));
+// 2.218: an Nvidia card whose driver is missing or not running (lib/nvidia.js): what to do, step by step. again(button): look once more.
+function gpuHelp(box, w, again, folded) {
+  box.textContent = ''; box.hidden = !w;
+  if (!w) return;
+  box.append(el('p', null, null), el('p', 'quiet', w.text)); box.firstChild.append(el('b', null, w.title));
+  const list = el('ol');
+  if (folded) { const f = el('details'); f.open = !!gpuHelp.open; f.append(el('summary', null, 'Show how'), list); f.addEventListener('toggle', () => { gpuHelp.open = f.open; }); box.append(f); } else box.append(list);   // in Setup it stays for as long as the card waits
+  for (const s of w.steps) {
+    const li = el('li', null, s.text); list.append(li);
+    if (s.copy) { const c = el('div', 'cmd'), code = el('code', null, s.copy); c.append(code, button('Copy', 'btn-quiet', e => copyFrom(e.currentTarget, code))); li.append(c); }
+  }
+  const act = el('div', 'actions-row'), b = button('Check again', 'btn-quiet', async () => { b.disabled = true; b.textContent = 'Checking…'; const same = await again(); if (same && b.isConnected) { b.textContent = 'No change yet'; setTimeout(() => { b.textContent = 'Check again'; b.disabled = false; }, 2500); } });
+  act.append(b); box.append(act);
+}
 let setupInfo = null;
 let jobAbort = null;
 
@@ -148,9 +162,9 @@ function button(text, cls, onClick) { const b = el('button', cls, text); b.type 
 
 let autoInstalled = false;
 const setupBusy = () => !!document.querySelector('#setup-job:not([hidden])') && typeof jobAbort !== 'undefined' && !!jobAbort;
-async function refreshSetup() {
+async function refreshSetup(again) {
   let s;
-  try { s = await getJson('/api/setup'); } catch (e) { kv($('engine'), [['Error', e.message, 'bad']]); return; }
+  try { s = await getJson(again === true ? '/api/setup?again' : '/api/setup'); } catch (e) { kv($('engine'), [['Error', e.message, 'bad']]); return; }
   setupInfo = s;
   // 2.75: "win" means this computer can run the setup steps: Windows, and Linux (Fedora GNOME) since 2.75.
   const linux = s.platform === 'linux';
@@ -165,7 +179,9 @@ async function refreshSetup() {
   if (eng.installed && !eng.external && linux) rows.push(['Checked', eng.verified ? `Official llama.app build ${eng.pinned || ''} (its SHA-256 is checked before every start)` : (eng.problem || 'not checked'), eng.verified ? 'good' : 'bad']);
   else if (eng.installed && !eng.external) rows.push(['Signed by', eng.verified ? 'Hugging Face (checked before every start)' : (eng.signer || 'nobody'), eng.verified ? 'good' : 'bad']);
   const nvidia = !!((s.hardware && (s.hardware.gpus || []).concat(s.hardware.gpu ? [s.hardware.gpu] : [])) || []).some(g => g && g.vendor === 'nvidia');
-  const slowNvidia = nvidia && eng.installed && eng.verified && !eng.external && eng.backend && eng.backend !== 'CUDA';
+  const waits = (s.hardware || {}).waits || null;   // 2.218: the card's driver is not there: no faster engine before that
+  gpuHelp($('gpu-help'), waits, async () => { const was = JSON.stringify(waits); await refreshSetup(true); return JSON.stringify(((setupInfo || {}).hardware || {}).waits || null) === was; }, true);
+  const slowNvidia = nvidia && !waits && eng.installed && eng.verified && !eng.external && (linux ? eng.cudaBuild === false : eng.backend && eng.backend !== 'CUDA');
   if (eng.backend) rows.push(['Runs on', eng.backend === 'CUDA' ? 'Nvidia CUDA (fastest)' : eng.backend === 'Vulkan' ? (nvidia ? 'Vulkan (works, but reads text much more slowly than CUDA)' : 'Vulkan') : eng.backend, slowNvidia ? 'warn' : 'good']);
   if (!installing) rows.push(['Running', s.llamaRunning ? 'Yes' : 'No', s.llamaRunning ? 'good' : 'bad']);
   if (s.arcangel && rows[0]) rows[0][0] = 'llama.cpp';   // 2.170: two engines
@@ -181,12 +197,12 @@ async function refreshSetup() {
   }
   else if (!s.llamaRunning) ea.append(button('Start the engine', 'btn-main', () => runJob('/api/setup/start-engine', {}, 'Starting the engine')));
   else {
-    if (slowNvidia && !linux) ea.append(button('Install the faster Nvidia engine', 'btn-main', e => installEngine({ force: true }, 'Installing the faster Nvidia engine', e.currentTarget)));
+    if (slowNvidia) ea.append(button('Install the faster Nvidia engine', 'btn-main', e => installEngine({ force: true }, 'Installing the faster Nvidia engine', e.currentTarget)));
     ea.append(button('Restart the engine', 'btn-quiet', () => runJob('/api/setup/start-engine', { restart: true }, 'Restarting the engine')));
   }
   // Why the last try did not give the fast engine (2.20.5): stays on the card until CUDA is there.
   if (slowNvidia && !linux && !installing && eng.cudaNote && $('setup-job').hidden) ea.append(el('span', 'small warn-text', `Last try: Nvidia CUDA was not installed: ${String(eng.cudaNote).replace(/\.$/, '')}.`));
-  if (slowNvidia && linux && !installing) ea.append(el('span', 'quiet small', 'The engine uses CUDA by itself when the Nvidia driver (from RPM Fusion) is installed. Install it, then click "Install again" under the engine.'));
+  if (slowNvidia && linux && !installing) ea.append(el('span', 'quiet small', 'This engine was chosen before Nvidia\u2019s driver was there. The one for Nvidia cards is many times faster.'));
   if (slowNvidia && !linux && !installing) ea.append(el('span', 'quiet small', 'Installs Nvidia CUDA (about 3 GB, Windows asks for permission once) and the CUDA engine. Reading long texts gets many times faster.'));
   if (eng.llamaApp) ea.append(el('span', 'quiet small', 'The Llama app is also running. It can keep a model in memory next to Oakbloom’s; close it from the tray if Oakbloom feels slow.'));
 
@@ -274,9 +290,11 @@ async function refreshUpgrade() {
     c.append(el('p', null, `${n.pinned.map(modelName).join(', ')} ${n.pinned.length === 1 ? 'has' : 'have'} a fixed split between the graphics card and the memory, made for the old hardware. Oakbloom can work it out again.`));
     act.append(button('Work it out again', 'btn-main', () => upgradeDo('unpin', 'Done. It is used the next time the model loads.')));
   }
-  if (n.nvidia && s.engine && s.engine.backend !== 'CUDA') {
+  const big = s.model;   // 2.218: the card's driver came after the set-up, which had picked the small model
+  if (n.gpu && big && big.fits && !big.installed && /gemma-4-E4B/i.test(s.defaultModel || '')) c.append(el('p', null, `${big.name} fits this computer now and gives better answers. Download it below (${fmtGB(big.bytes)}). Until then ${modelName(s.defaultModel)} goes on answering.`));
+  if (n.nvidia && s.engine && (LINUX ? s.engine.cudaBuild === false : s.engine.backend !== 'CUDA')) {
     c.append(el('p', null, 'The engine has a faster version for Nvidia cards.'));
-    act.append(button('Open the Engine page', 'btn-quiet', () => showSetupTab('engine')));
+    act.append(button('Install the faster engine', 'btn-main', e => installEngine({ force: true }, 'Installing the faster Nvidia engine', e.currentTarget)));   // 2.218: it led to a page that is this one
   }
   // 2.54.1: while a model downloads, the card's own Download and "Work it out again" are greyed like the model cards
   // below (there was a green Download here while the same model was downloading); "Not now" only hides the card.
@@ -636,7 +654,7 @@ window.oakbloomFirstRun = async () => {
   try {
     const s = await getJson('/api/setup');
     const eng = s.engine || {};
-    if ((s.platform === 'win32' || s.platform === 'linux') && !eng.installing && (fresh || eng.installed === false)) { wl.pics = await getJson('/api/pictures').catch(() => null); showWelcome(s); }
+    if ((s.platform === 'win32' || s.platform === 'linux') && (fresh || eng.installed === false)) { wl.pics = await getJson('/api/pictures').catch(() => null); showWelcome(s); }
   } catch { /* stay in chat */ }
 };
 if (GNOMEWIN) {   // 2.145.1: the window's header bar leaves out its buttons while the guide covers the page
@@ -661,6 +679,17 @@ function showWelcome(s) {
   const h = s.hardware || {};
   wl.pick = (s.alts || []).find(a => a.auto) || s.model || null;   // this computer's own model (2.107: Gemma 4 E4B below 8 GB)
   wl.tiny = s.listener || null;   // listening (whisper.cpp, 2.81)
+  // 2.218: an Nvidia card without its driver: say so before the small model is downloaded, and how to get the card going.
+  const waits = !h.error && h.waits;
+  gpuHelp($('wl-card'), waits, async () => {
+    const was = JSON.stringify(waits); let n; try { n = await getJson('/api/setup?again'); } catch { return true; }
+    if (wl.running) return false;
+    const same = JSON.stringify((n.hardware || {}).waits || null) === was; if (!same) showWelcome(n); return same;
+  });
+  $('wl-go').hidden = false; $('wl-voice-row').hidden = false;
+  $('wl-go').textContent = waits ? 'Go on without the card' : wl.pick && wl.pick.kept ? 'Continue' : 'Get started';
+  $('wl-go').className = waits ? 'btn-quiet wl-go' : 'btn-main wl-go';
+  if (voiceChoice() === '0') $('wl-voice').checked = false;
   const nvidia = ((h.gpus || []).concat(h.gpu ? [h.gpu] : [])).some(g => g && g.vendor === 'nvidia');
   const plan = $('wl-plan'); plan.textContent = '';
   const row = (k, v) => { const r = el('div', 'row'); r.append(el('span', 'k', k), el('span', 'v', v)); plan.append(r); return r; };
@@ -681,8 +710,9 @@ function showWelcome(s) {
     updateWelcomeSizes();
   }
   $('welcome').hidden = false;
-  $('wl-go').focus();
+  if (waits) $('welcome').scrollTop = 0; else $('wl-go').focus();   // the steps are read from the top
 }
+const voiceChoice = v => { try { if (v !== undefined) localStorage.setItem('oak-welcome-voice', v); return localStorage.getItem('oak-welcome-voice'); } catch { return null; } };   // 2.218: a guide that goes on asks for what was chosen
 function welcomeVoiceBytes() {
   let b = voiceState.installed ? 0 : 1.6 * GB;                         // the natural voice (LFM3-Audio)
   if (wl.tiny && !wl.tiny.installed) b += wl.tiny.bytes || 0;   // listening
@@ -695,18 +725,22 @@ function updateWelcomeSizes() {
   $('wl-pics-row').hidden = !pics;
   if (!pics) $('wl-pics').checked = false;
   $('wl-pics-text').textContent = `Ask for a picture in a chat, and it is drawn on this computer. About ${fmtGB(pics)} more. You can also add this later.`;
-  const total = (wl.pick.installed ? 0 : wl.pick.bytes || 0) + ($('wl-voice').checked ? extra : 0) + ($('wl-pics').checked ? pics : 0);
-  const free = wl.s.hardware && wl.s.hardware.freeDisk;
+  const kept = wl.pick.installed ? 0 : wl.pick.kept || 0, eng = wl.s.engine || {}, hw = wl.s.hardware || {};
+  // 2.218: Nvidia CUDA (Windows) counts too: 3 GB to download, and about as much again twice while it is unpacked.
+  const cuda = !LINUX && !eng.external && !eng.cuda && (hw.gpus || []).concat(hw.gpu || []).some(g => g && g.vendor === 'nvidia') ? 3 * GB : 0;
+  const total = (wl.pick.installed ? 0 : (wl.pick.bytes || 0) - kept) + ($('wl-voice').checked ? extra : 0) + ($('wl-pics').checked ? pics : 0) + cuda;
+  const free = hw.freeDisk;
   // Time at a typical 100 Mbit/s connection, so a 35 GB download does not come as a surprise.
   const mins = Math.max(1, Math.round(total * 8 / 100e6 / 60));
   if (!total) $('wl-foot').textContent = 'Everything is already downloaded.';
-  else $('wl-foot').textContent = `Downloads about ${fmtGB(total)}` + (free ? ` (${fmtGB(free)} free ${diskWhere(wl.s.hardware)})` : '') +
+  else $('wl-foot').textContent = `${kept ? `Goes on where it stopped: ${fmtGB(kept)} is already here, about ${fmtGB(total)} left` : `Downloads about ${fmtGB(total)}`}` + (free ? ` (${fmtGB(free)} free ${diskWhere(wl.s.hardware)})` : '') +
     ` · about ${mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`} at 100 Mbit/s`;
   $('wl-disk').hidden = !total || wl.running;
-  $('wl-go').disabled = !!(free && total > free - 2 * GB);
-  if ($('wl-go').disabled) $('wl-foot').textContent += ' Not enough free disk space.';
+  const room = total + 2 * GB + (hw.modelDisk ? -cuda : 2 * cuda);   // with the models on another disk, CUDA is not on that one
+  $('wl-go').disabled = !!(free && room > free);
+  if ($('wl-go').disabled) $('wl-foot').textContent = `Not enough room on the disk: Oakbloom needs about ${fmtGB(room)}, and ${fmtGB(free)} is free ${diskWhere(hw)}. Make room there, or save the models on another disk.`;
 }
-$('wl-voice').addEventListener('change', () => { if (wl.pick) updateWelcomeSizes(); });
+$('wl-voice').addEventListener('change', () => { voiceChoice($('wl-voice').checked ? '1' : '0'); if (wl.pick) updateWelcomeSizes(); });
 $('wl-pics').addEventListener('change', () => { if (wl.pick) updateWelcomeSizes(); });
 $('wl-self').addEventListener('click', () => {
   if (wl.running) { if (wl.abort) wl.abort.abort(); return; }
@@ -719,7 +753,7 @@ function closeWelcome() {
 }
 
 async function runWelcome() {
-  wl.running = true; wl.abort = new AbortController(); $('wl-disk').hidden = true;
+  wl.running = true; wl.abort = new AbortController(); $('wl-disk').hidden = $('wl-card').hidden = true;
   const signal = wl.abort.signal;
   $('wl-voice').disabled = true; $('wl-pics').disabled = true; $('wl-go').disabled = true; $('wl-go').textContent = 'Setting up…';
   $('wl-self').textContent = 'Cancel'; $('wl-msg').hidden = true;
@@ -729,7 +763,10 @@ async function runWelcome() {
   try { s = await getJson('/api/setup'); wl.s = s; wl.pick = (s.alts || []).find(a => a.auto) || s.model || wl.pick; wl.tiny = s.listener || wl.tiny; } catch {}
   const eng = s.engine || {};
   const steps = [];
-  if (!eng.installed || !eng.verified) steps.push({ title: 'Install the engine', url: '/api/setup/install-engine', body: {} });
+  const h = s.hardware || {}, slow = LINUX && !h.waits && h.gpu && h.gpu.vendor === 'nvidia' && eng.cudaBuild === false;   // 2.218: chosen before the driver was there
+  $('wl-foot').textContent = 'Keep this window open and the computer awake. If you close it, the download waits and goes on the next time you open Oakbloom.';
+  if (eng.installing) steps.push({ title: 'Install the engine', wait: true });   // the window was closed and opened again in the middle of it
+  else if (!eng.installed || !eng.verified || slow) steps.push({ title: 'Install the engine', url: '/api/setup/install-engine', body: {} });
   else if (!s.llamaRunning) steps.push({ title: 'Start the engine', url: '/api/setup/start-engine', body: {} });
   if (!wl.pick.installed) steps.push({ title: `Download ${wl.pick.name} (${wl.pick.quant})`, url: '/api/setup/model', body: { id: wl.pick.id } });
   if ($('wl-voice').checked) {
@@ -754,7 +791,10 @@ async function runWelcome() {
     }, 1000);
     let err = null;
     try {
-      await stream(st.url, st.body, ev => {
+      if (st.wait) {
+        lastText = 'Installing in the background…';
+        while (((await getJson('/api/setup')).engine || {}).installing) { if (signal.aborted) throw new Error('Cancelled.'); await new Promise(r => setTimeout(r, 1500)); }
+      } else await stream(st.url, st.body, ev => {
         if (ev.type === 'status') { lastText = ev.text; lastFrac = null; lastAt = Date.now(); st.sub.textContent = ev.text; st.bar.hidden = true; }
         if (ev.type === 'progress' && ev.total) {
           lastFrac = ev.done / ev.total;

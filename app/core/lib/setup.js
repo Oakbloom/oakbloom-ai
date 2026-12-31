@@ -30,9 +30,13 @@ const psJson = async (script, timeout) => { const t = await ps(script, timeout);
 
 // ---------- hardware ----------
 const cards = require('./cards');   // which of them is the fast one
-let hwCache = null, hwOpen = false, hwEngine = '';
+const nvidia = require('./nvidia');
+let hwCache = null, hwOpen = false, hwEngine = '', hwAt = 0;
 const engineStamp = () => { try { const { exe } = require('./engine').state, st = fs.statSync(exe); return `${st.size}:${st.mtimeMs}`; } catch { return ''; } };
-async function hardware() {
+// again: the user asks for a new look (2.218). A driver that arrives while Oakbloom is open was not seen before Oakbloom was started anew.
+async function hardware({ again = false } = {}) {
+  if (hwCache && !hwCache.waits) again = false;            // nothing is missing: the computer stays the same while Oakbloom runs
+  if (again && Date.now() - hwAt > 2000) hwCache = null;
   const h = await lookAtHardware();
   // 2.180.1: the free disk is looked at each time (the rest stays the same while Oakbloom runs): after the user had made room,
   // Setup still said that a model does not fit.
@@ -44,12 +48,12 @@ async function lookAtHardware() {
   if (process.platform === 'linux') {
     // 2.158: a card whose memory nobody could say is asked about again once the engine is there (or another build of it).
     const eng = engineStamp();
-    if (!hwCache || (hwOpen && eng !== hwEngine)) { const r = await hardwareLinux(); hwEngine = eng; hwOpen = r.open; hwCache = r.hw; }
+    if (!hwCache || (hwOpen && eng !== hwEngine)) { const r = await hardwareLinux(); hwAt = Date.now(); hwEngine = eng; hwOpen = r.open; hwCache = r.hw; }
     return hwCache;
   }
   if (hwCache) return hwCache;
-  const raw = await psJson(LOOK_WINDOWS), gpus = cards.fromWindows(raw);
-  hwCache = { ram: raw.ram, cpu: raw.cpu, cores: raw.cores || 0, logical: raw.logical || 0, fast: raw.fast || 0, gpus, gpu: gpus[0] || null, freeDisk: raw.freeDisk, diskName: raw.diskName };
+  const raw = await psJson(LOOK_WINDOWS), gpus = cards.fromWindows(raw); hwAt = Date.now();
+  hwCache = { ram: raw.ram, cpu: raw.cpu, cores: raw.cores || 0, logical: raw.logical || 0, fast: raw.fast || 0, gpus, gpu: gpus[0] || null, ...(raw.bare && !gpus.some(g => g.vendor === 'nvidia') ? { waits: nvidia.windows() } : {}), freeDisk: raw.freeDisk, diskName: raw.diskName };
   return hwCache;
 }
 const LOOK_WINDOWS = String.raw`
@@ -85,8 +89,10 @@ const LOOK_WINDOWS = String.raw`
       $e = Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Enum\' + $_.PNPDeviceID) -ErrorAction SilentlyContinue
       if ($e) { [pscustomobject]@{ key = [string]$e.Driver; at = [string]$e.LocationInformation } }
     })
+    # 2.218: an Nvidia card (class 03: display) without a driver: Windows shows it as a basic adapter, or as a device it knows nothing about.
+    $bare = @(Get-CimInstance Win32_PnPEntity -Filter "PNPDeviceID LIKE 'PCI\\VEN[_]10DE%'" -ErrorAction SilentlyContinue | Where-Object { @($_.HardwareID) + @($_.CompatibleID) -match 'CC_03' }).Count -gt 0
     $drive = (Get-Item $env:USERPROFILE).PSDrive
-    [pscustomobject]@{ ram = [uint64]$cs.TotalPhysicalMemory; cpu = [string]$cpu; cores = [int]$cores; logical = [int]$logical; fast = [int]$fast; gpus = $gpus; present = $present; places = $places; freeDisk = [uint64]$drive.Free; diskName = $drive.Name } | ConvertTo-Json -Depth 4 -Compress`;
+    [pscustomobject]@{ ram = [uint64]$cs.TotalPhysicalMemory; cpu = [string]$cpu; cores = [int]$cores; logical = [int]$logical; fast = [int]$fast; gpus = $gpus; present = $present; places = $places; bare = [bool]$bare; freeDisk = [uint64]$drive.Free; diskName = $drive.Name } | ConvertTo-Json -Depth 4 -Compress`;
 
 // Linux (2.75): the same facts from the kernel. Graphics cards from /sys/class/drm (vendor, PCI slot), their memory from
 // the driver (amdgpu: mem_info_vram_total; Intel, 2.158: gpumem.py), nvidia-smi for Nvidia, and else from the engine itself
@@ -121,7 +127,8 @@ async function hardwareLinux() {
   }
   // Nvidia: its own tool knows the memory (and the proper name).
   if (gpus.some(g => g.vendor === 'nvidia')) {
-    const rows = (await run('nvidia-smi', ['--query-gpu=name,memory.total,pci.bus_id', '--format=csv,noheader,nounits'])).trim().split('\n').filter(Boolean);
+    const smi = (await run('nvidia-smi', ['--query-gpu=name,memory.total,pci.bus_id', '--format=csv,noheader,nounits'])).trim();
+    const rows = (smi || (await run('python3', ['-I', path.join(__dirname, 'gpumem.py'), 'nvidia'])).trim()).split('\n').filter(Boolean);   // 2.218: the driver without nvidia-smi
     for (const r of rows) {
       const [n, mib, bus] = r.split(',').map(x => x.trim());
       const g = gpus.find(x => x.vendor === 'nvidia' && bus && bus.toLowerCase().endsWith(x.slot.toLowerCase())) || gpus.find(x => x.vendor === 'nvidia' && !x.vram);
@@ -146,8 +153,10 @@ async function hardwareLinux() {
   const open = gpus.some(g => !g.vram && !g.shared);
   gpus.forEach(g => { delete g.shared; });
   cards.sort(gpus);
+  // 2.218: an Nvidia card that still has no memory: its driver is missing or not running. Why, and what to do.
+  const bare = gpus.find(g => g.vendor === 'nvidia' && !g.vram), waits = bare ? await nvidia.lookLinux(bare) : null;
   let freeDisk = 0; try { const st = fs.statfsSync(os.homedir()); freeDisk = st.bavail * st.bsize; } catch {}
-  return { open, hw: { ram: os.totalmem(), cpu: ((os.cpus()[0] || {}).model || '').trim(), gpus, gpu: gpus[0] || null, freeDisk, diskName: 'home' } };
+  return { open, hw: { ram: os.totalmem(), cpu: ((os.cpus()[0] || {}).model || '').trim(), gpus, gpu: gpus[0] || null, ...(waits ? { waits } : {}), freeDisk, diskName: 'home' } };
 }
 
 // ---------- the model, its size and presets ----------
