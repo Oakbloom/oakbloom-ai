@@ -21,5 +21,5 @@ const engine = http.createServer((q, r) => {
     n = 0; assert.strictEqual((await said())[0].context_length, 65536, 'what it said last time');
     fs.appendFileSync(path.join(data, 'models.ini'), `\r\n[${m.id}]\r\nctx-size = 32768\r\n`); assert.strictEqual((await said())[0].context_length, 32768, 'the settings, before an earlier number');
     console.log('t243_share_context_unit: 4 passed');
-  } finally { core.kill('SIGKILL'); engine.closeAllConnections(); engine.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { core.kill('SIGKILL'); engine.closeAllConnections(); engine.close(); await wait(200); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
 })().catch(e => { console.error(e); process.exit(1); });

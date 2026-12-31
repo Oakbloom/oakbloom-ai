@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.216.0';
+const VERSION = '2.217.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -463,6 +463,7 @@ function writeSettings(patch) {
   if (Array.isArray(patch.tuneSet)) s.tuneSet = patch.tuneSet.filter(x => typeof x === 'string').slice(-200);   // 2.85: models moved to MTP 3 / 65k once
   if (Array.isArray(patch.roomSet)) s.roomSet = patch.roomSet.filter(x => typeof x === 'string').slice(-200);   // 2.107.1: models given fit-target once
   if (typeof patch.arcangel === 'boolean') s.arcangel = patch.arcangel;   // 2.170: Qwen 4 with ArcAngel (Setup → Model)
+  if (Array.isArray(patch.cardSet)) s.cardSet = patch.cardSet.filter(x => typeof x === 'string').slice(-200);   // 2.217: models checked once against the right graphics card
   if (Array.isArray(patch.hostSet)) s.hostSet = patch.hostSet.filter(x => typeof x === 'string').slice(-200);   // 2.158: models given op-offload once
   if (typeof patch.memory === 'boolean') s.memory = patch.memory;
   if (typeof patch.chatSearch === 'boolean') s.chatSearch = patch.chatSearch;
@@ -1439,6 +1440,16 @@ async function prepareEngineSettings() {
         if (did.length) { changed = true; console.log(`[setup] ${id}: ${did.join(', ')} (measured on the test PC 2026-12-18; backup: models.ini.bak)`); }
       } catch (e) { console.log(`[setup] ${id}: ${e.message}`); }
     }
+    // 2.217 (once per model, settings.cardSet): set up while a chip built into the processor was taken for a large graphics card (cards.js), Qwen 4 got no
+    // context of its own, because it seemed to fit the card whole. upgrade.check puts that right too, but only when it knows what was there before.
+    for (const id of modelsOnDisk()) {
+      try {
+        if (!hw.ram || !setup.tierOf(id) || (readSettings().cardSet || []).includes(id)) continue;
+        writeSettings({ cardSet: [...(readSettings().cardSet || []), id] });
+        if (setup.fitOf(hw, modelBytes(id)) === 'gpu' || (setup.iniSections(setup.readIni())[id] || {})['ctx-size'] !== undefined) continue;
+        if (setup.setPresetKey(id, 'ctx-size', String(setup.BIG_CTX))) { changed = true; console.log(`[setup] ${id}: ctx-size = ${setup.BIG_CTX} (it is bigger than the graphics card; backup: models.ini.bak)`); }
+      } catch (e) { console.log(`[setup] ${id}: ${e.message}`); }
+    }
     // 2.107.1 (once per model, settings.roomSet): room on an Intel card for what a newer engine does not count itself. A value
     // the user typed (for the model or for all) stays.
     for (const id of modelsOnDisk()) {
@@ -2067,7 +2078,7 @@ async function api(req, res, url) {
   // 2.44: hidden tool pages (ScanRuler): which are open, a live picture stream, and the user's mouse and keys.
   if (M === 'GET' && p === '/api/live') return sendJson(res, 200, { pages: livepages.list() });
   // 2.69: the address other programs use (Setup → Tools & programs).
-  if (M === 'GET' && p === '/api/share') { const st = readSettings(); return sendJson(res, 200, { on: !!st.shareModel, url: `http://127.0.0.1:${PORT}/v1`, key: st.shareModel ? st.shareKey : '', model: st.model || '', busy: shareBusy }); }
+  if (M === 'GET' && p === '/api/share') { const st = readSettings(); return sendJson(res, 200, { on: !!st.shareModel, url: `http://127.0.0.1:${PORT}/v1`, key: st.shareModel ? st.shareKey : '', model: st.model || '', context: await roomOf(st.model), busy: shareBusy }); }
   {
     const lm = /^\/api\/live\/([a-z0-9]+)\/(stream|input)$/i.exec(p);
     if (lm) {
@@ -2746,7 +2757,7 @@ const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self
 // The engine answers one request at a time: a chat and another program take turns.
 const SHARE_PATHS = new Set(['/v1/models', '/v1/chat/completions', '/v1/completions']);
 let shareBusy = 0, lastShared = 0;
-// 2.216: how many tokens the model has room for, for the programs that use it: what the running engine says, else what the
+// 2.216: how many tokens the model has room for, for the programs that use it and "How to connect" in Setup: what the running engine says, else what the
 // engine's settings say, else what the engine said last time. 0: not known yet.
 async function roomOf(model) {
   if (!model) return 0;

@@ -1,4 +1,5 @@
-# The one-line installs from the README, run as a new user would: against the public repository, on a throwaway computer.
+# The one-line installs from the README, run as a new user would: against the public repository, on a throwaway computer. For a
+# pull request the scripts are the ones in it.
 # By hand (Actions tab), after a release, or when an install script or this file changes.
 name: Install check
 
@@ -15,10 +16,17 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - name: Install from the pasted line
         shell: powershell
         run: |
-          irm https://raw.githubusercontent.com/oakbloom/oakbloom-ai/main/install/install.ps1 | iex
+          $line = if ('${{ github.event_name }}' -eq 'pull_request') { Get-Content -Raw install\install.ps1 } else { irm https://raw.githubusercontent.com/oakbloom/oakbloom-ai/main/install/install.ps1 }
+          $was = (Get-Location).Path
+          Start-Transcript "$env:RUNNER_TEMP\said.txt" | Out-Null
+          $line | iex
+          Stop-Transcript | Out-Null
+          if ((Get-Location).Path -ne $was) { throw "The window was left in $((Get-Location).Path)." }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\said.txt" -Pattern 'Oakbloom is installed\. You can close' -Quiet)) { throw 'Nothing says that it is finished.' }
       - name: Oakbloom is there and answers
         shell: powershell
         run: |
@@ -32,8 +40,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - name: Install from the pasted line (terminal only)
-        run: curl -fsSL https://raw.githubusercontent.com/oakbloom/oakbloom-ai/main/install/install.sh | sh -s -- --terminal
+        shell: bash
+        run: |
+          if [ '${{ github.event_name }}' = pull_request ]; then cat install/install.sh; else curl -fsSL https://raw.githubusercontent.com/oakbloom/oakbloom-ai/main/install/install.sh; fi | sh -s -- --terminal | tee /tmp/said
+          tail -1 /tmp/said | grep 'Oakbloom is installed'
       - name: Oakbloom is there and answers
         run: |
           ~/.local/bin/oakbloom --version

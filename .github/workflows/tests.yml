@@ -12,6 +12,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push to a pull request takes the place of the run before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -270,6 +275,8 @@ jobs:
           node test-setup/t243_share_context_unit.js
           node test-setup/t244_days_note_unit.js
           node test-setup/t245_said_no_unit.js
+          node test-setup/t246_two_cards_unit.js
+          node test-setup/t247_after_wrong_card_unit.js
           node test-setup/t105_drafter_unit.js
           node test-setup/t74_cadquery_unit.js
           node test-setup/t81_listen_unit.js

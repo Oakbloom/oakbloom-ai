@@ -219,11 +219,18 @@ async function verifyLinux(key) {
   return { key, ok: true, status: 'Valid', subject, sha256: sum };
 }
 
+// What the engine program says about itself. 2.217: right after Nvidia CUDA was installed, Oakbloom's own PATH does not have CUDA's folder yet and
+// the CUDA build cannot even start (it needs cublas64_*.dll from there): then it is asked again with the PATH as Windows has it now.
+async function say(args, timeout) {
+  const once = env => new Promise(resolve => execFile(state.exe, args, { windowsHide: true, timeout, maxBuffer: 4 * 1024 * 1024, ...(env ? { env } : {}) },
+    (err, out, errOut) => resolve(`${out || ''}\n${errOut || ''}`)));
+  const text = await once();
+  return text.trim() || !platform.WIN ? text : once(await freshEnv());
+}
 function version() {
   return new Promise(resolve => {
     if (!exists()) return resolve(null);
-    execFile(state.exe, [platform.WIN ? '--version' : 'version'], { windowsHide: true, timeout: 15000 }, (err, out, errOut) => {
-      const text = `${out || ''}\n${errOut || ''}`;
+    say([platform.WIN ? '--version' : 'version'], 15000).then(text => {
       // e.g. "version: 1.1.0-dev (build 12970, commit 2d4f84836)" or "version: 12970 (2d4f84836)"
       const m = /\bbuild\s+(\d+)/i.exec(text) || /version:\s*(\d{4,})\b/i.exec(text) || /\bb(\d{4,})\b/.exec(text);
       resolve(m ? `b${m[1]}` : (text.replace(/^\s*version:\s*/i, '').trim().split(/\r?\n/)[0] || null));
@@ -246,10 +253,11 @@ async function supports() {
   const v = await verify();
   if (!v.ok) return none;
   if (state.options && state.options.key === v.key) return state.options.sup;
-  const help = args => new Promise(resolve => execFile(state.exe, args, { windowsHide: true, timeout: 20000, maxBuffer: 4 * 1024 * 1024 },
-    (err, out, errOut) => resolve(`${out || ''}\n${errOut || ''}`)));
-  let text = await help(['serve', '--help']);
-  if (!text.includes('--ctx-size')) text += await help(['--help']);
+  let text = await say(['serve', '--help'], 20000);
+  if (!text.includes('--ctx-size')) text += await say(['--help'], 20000);
+  // 2.217: no answer is not "knows no options": kept for as long as Oakbloom ran, that left Qwen 4 with 4,096 tokens of chat (the engine's own
+  // smallest) and without guessing ahead. Asked again the next time.
+  if (!text.includes('--ctx-size')) { console.log('[engine] did not say which options it knows; asked again at the next start'); return none; }
   const sup = Object.fromEntries(Object.entries(OPTIONS).map(([k, flag]) => [k, text.includes(flag)]));
   const build = Number((/^b(\d+)$/.exec(await version() || '') || [])[1]) || 0;
   sup.fitTarget = sup.fitTarget && build > FIT_COUNTS_ALL;

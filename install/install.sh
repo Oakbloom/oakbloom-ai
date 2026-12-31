@@ -51,3 +51,4 @@ sh "$START" $TERMINAL || { printf "    Oakbloom's setup stopped; the line above 
 if [ -n "$TERMINAL" ]; then
   if ( : < /dev/tty ) 2>/dev/null; then "$HOME/.local/bin/oakbloom" setup < /dev/tty; else echo '    Next: type oakbloom setup in a terminal.'; fi
 fi
+echo; if [ -n "$TERMINAL" ]; then say 'Oakbloom is installed.'; else say 'Oakbloom is installed. You can close this window.'; fi

@@ -3,6 +3,8 @@
 
 const GB = 1024 ** 3;   // the way Windows counts gigabytes
 const fmtGB = b => (b ? (b < 0.1 * GB ? `${Math.max(1, Math.round(b / 1048576))} MB` : `${(b / GB).toFixed(b >= 10 * GB ? 0 : 1)} GB`) : '?');   // 2.40: small downloads (uv) in MB
+// The computer's graphics card. A chip built into the processor (2.217) uses the computer's memory, so there is no size to name.
+const cardText = g => (!g ? 'No separate graphics card' : g.builtIn && !g.vram ? `${g.name} (built in)` : `${g.name} (${fmtGB(g.vram)})`);
 let setupInfo = null;
 let jobAbort = null;
 
@@ -196,7 +198,7 @@ async function refreshSetup() {
   else kv($('hw'), [
     ['Processor', h.cpu || '?'],
     ['Memory', fmtGB(h.ram)],
-    ['Graphics', h.gpu ? `${h.gpu.name}, ${fmtGB(h.gpu.vram)}` : 'No separate graphics card found'],
+    ['Graphics', cardText(h.gpu)],
     ['Free disk', `${fmtGB(h.freeDisk)} ${diskWhere(h)}`],
   ]);
 
@@ -257,7 +259,7 @@ const gbRound = b => `${Math.round(b / GB)} GB`;
 function upgradeText(n) {
   const parts = [];
   if (n.ram) parts.push(`${gbRound(n.now.ram)} of memory (it was ${gbRound(n.was.ram)})`);
-  if (n.gpu) parts.push(n.now.gpu ? `the graphics card ${n.now.gpu.name} with ${gbRound(n.now.gpu.vram)}` : 'no separate graphics card');
+  if (n.gpu) parts.push(n.now.gpu && !n.now.gpu.builtIn ? `the graphics card ${n.now.gpu.name} with ${gbRound(n.now.gpu.vram)}` : 'no separate graphics card');
   return `This computer now has ${parts.join(' and ')}.`;
 }
 let upgradeSeen = false;
@@ -664,7 +666,7 @@ function showWelcome(s) {
   const row = (k, v) => { const r = el('div', 'row'); r.append(el('span', 'k', k), el('span', 'v', v)); plan.append(r); return r; };
   if (!h.error && wl.pick && wl.pick.fits === false) {
     // 2.71: Oakbloom runs one model; on a computer without room for it, say so instead of offering a smaller one.
-    row('This computer', `${h.gpu ? `${h.gpu.name} (${fmtGB(h.gpu.vram)})` : 'No separate graphics card'} · ${fmtGB(h.ram)} memory`);
+    row('This computer', `${cardText(h.gpu)} · ${fmtGB(h.ram)} memory`);
     row('AI model', `${wl.pick.name} ${wl.pick.quant} needs ${wl.pick.needs}.`);
     $('wl-voice-row').hidden = true; $('wl-pics-row').hidden = true; $('wl-go').hidden = true;
     $('wl-foot').textContent = 'This computer is too small for Oakbloom\'s model.';
@@ -673,7 +675,7 @@ function showWelcome(s) {
     $('wl-voice-row').hidden = true; $('wl-pics-row').hidden = true; $('wl-go').hidden = true;
     $('wl-foot').textContent = 'Use "I\'ll set it up myself" to set it up under Setup.';
   } else {
-    row('This computer', `${h.gpu ? `${h.gpu.name} (${fmtGB(h.gpu.vram)})` : 'No separate graphics card'} · ${fmtGB(h.ram)} memory`);
+    row('This computer', `${cardText(h.gpu)} · ${fmtGB(h.ram)} memory`);
     row('AI model', `${wl.pick.name.replace(/ E?\d+B\S*$/, '')}${wl.pick.vision ? ', sees images' : ''} · ${wl.pick.installed ? 'downloaded' : fmtGB(wl.pick.bytes)}`).title = `${wl.pick.name} ${wl.pick.quant}`;
     row('Engine', LINUX ? 'llama.cpp, the official build from llama.app' : `llama.cpp, signed by Hugging Face${nvidia ? ' + Nvidia CUDA (about 3 GB; Windows asks once)' : ''}`);
     updateWelcomeSizes();
@@ -1016,7 +1018,7 @@ async function refreshPictures() {
   if (!p.supported) { note('Making pictures needs Windows or Linux on an ordinary (x64) computer for now.', 'warn-text'); return; }
   if (p.smartAppControl === 'on') note('Smart App Control is on and blocks the picture engine, because it is not signed. To make pictures, ' + SAC_OFF + (any ? '' : ' Oakbloom tries the engine first and downloads the large models only if it runs.'), 'warn-text');
   const hw = setupInfo && setupInfo.hardware;
-  if (!any && hw && !hw.error && !hw.gpu) note('This computer has no separate graphics card. Pictures may take several minutes each.', 'warn-text');
+  if (!any && hw && !hw.error && (!hw.gpu || hw.gpu.builtIn)) note('This computer has no separate graphics card. Pictures may take several minutes each.', 'warn-text');
   if (!any && hw && hw.ram && hw.ram < 12 * GB) note('This computer has little memory for picture models (16 GB or more is best).', 'warn-text');
   for (const [list, to] of [[p.models.filter(m => !m.video), box], [p.models.filter(m => m.video), films]]) for (const m of list)
     to.append(mediaCard(m, fastestOf(list), { url: '/api/pictures', choice: m.video, first: m.id === 'zimage' && !anyPic }, () => refreshPictures()));
@@ -1036,7 +1038,7 @@ function tooSmallFor(needs, hw) {
   if (!hw || hw.error) return '';
   const card = hw.gpu ? hw.gpu.vram : 0, less = [];
   if (hw.ram && hw.ram < needs.ram) less.push(`${Math.round(hw.ram / GB)} GB of memory`);
-  if (!hw.gpu || (card && card < needs.vram)) less.push(hw.gpu ? `a graphics card with ${Math.round(card / GB)} GB` : 'no separate graphics card');
+  if (!hw.gpu || (card || hw.gpu.builtIn) && card < needs.vram) less.push(hw.gpu && !hw.gpu.builtIn ? `a graphics card with ${Math.round(card / GB)} GB` : 'no separate graphics card');
   return less.length ? `Needs ${needs.say} of memory and a graphics card with 12 GB. This computer has ${less.join(' and ')}.` : '';
 }
 const picTime = s => (s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`);
@@ -1681,7 +1683,46 @@ $('share-new').addEventListener('click', async () => {
   if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'Sure? Programs need the new key'; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'New key'; }, 3000); return; }
   b.disabled = true; await api('/api/settings', { method: 'PUT', body: JSON.stringify({ newShareKey: true }) }).catch(() => {}); b.disabled = false; b.classList.remove('confirm'); b.textContent = 'New key'; refreshLinks();
 });
-document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText($(b.dataset.copy).textContent); b.textContent = 'Copied'; } catch { b.textContent = 'Select and copy'; }
+async function copyFrom(b, code) {
+  try { await navigator.clipboard.writeText(code.textContent); b.textContent = 'Copied'; } catch { b.textContent = 'Select and copy'; }
   setTimeout(() => { b.textContent = 'Copy'; }, 1500);
-}));
+}
+document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => copyFrom(b, $(b.dataset.copy))));
+
+// 2.217: "How to connect": the steps in another program, with Hermes Agent as the example. Nothing here is sent to a model, and Oakbloom
+// neither installs Hermes nor changes its settings. Tried with Hermes 1.1.2 in a terminal on Linux; it refuses a model with room for less than 64,000 tokens.
+const HERMES_ROOM = 64000;
+async function howToConnect() {
+  let sh; try { sh = await getJson('/api/share'); } catch { return; }
+  const was = document.activeElement, back = el('div', 'dialog-back'), d = el('div', 'dialog how-dialog'), head = el('div', 'dialog-head'), title = el('h3', null, 'How to connect another program'), body = el('div');
+  const shut = () => { back.remove(); document.removeEventListener('keydown', key, true); if (was && was.isConnected) was.focus(); }, key = e => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
+  title.id = 'how-title'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', title.id);
+  const close = button('Close', 'pv-btn', shut); head.append(title, close);
+  const row = (name, text) => { const r = el('div', 'share-row'), code = el('code', null, text), b = button('Copy', 'btn-quiet small-btn', () => copyFrom(b, code)); b.setAttribute('aria-label', `Copy ${name || text}`); if (name) r.append(el('span', 'share-k', name)); r.append(code, b); return r; };
+  const step = (text, ...more) => { const li = el('li'); li.append(...[].concat(text), ...more); return li; }, small = text => el('p', 'quiet small', text);
+  const draw = () => {
+    const list = el('ol', 'how-steps'), page = el('a', null, "Hermes' own page"), room = sh.context || 0;
+    page.href = 'https://hermesagent.com/docs/getting-started/installation'; page.target = '_blank'; page.rel = 'noopener noreferrer';
+    const on = button('Turn on', 'btn-main small-btn', async () => {
+      on.disabled = true; on.textContent = 'Turning on…';
+      try { await getJson('/api/settings', { method: 'PUT', body: JSON.stringify({ shareModel: true }) }); sh = await getJson('/api/share'); refreshLinks(); draw(); close.focus(); }
+      catch { on.disabled = false; on.textContent = 'Try again'; }
+    });
+    list.append(
+      step("Let other programs on this computer use Oakbloom's model.", sh.on ? el('div', 'how-on', '✓ On') : on),
+      step(['Install Hermes from ', page, '.']),
+      step('Run this in a terminal, and choose “Custom endpoint”:', row('', 'hermes model')),
+      step('Paste the address and the key when Hermes asks, and say yes to the model it finds:', ...(sh.on ? [row('Address', sh.url), row('Key', sh.key), row('Model', sh.model || '(choose a model first)')] : [small('They show here when step 1 is on.')])),
+      room ? step('At “Context length”, type this number. Left empty, Hermes may guess too high, and a long chat then breaks off.', row('', String(room)))
+        : step('At “Context length”, type how many tokens the model has room for. Oakbloom knows the number once the model has answered in a chat: open this again then.'),
+      step('Start Hermes, and keep Oakbloom running:', row('', 'hermes')));
+    body.replaceChildren(el('p', 'quiet how-lead', 'Many programs with an AI chat can use the model you run in Oakbloom. These steps are for Hermes Agent, an AI agent from Nous Research. Other programs ask for much the same.'));
+    if (room && room < HERMES_ROOM) body.append(el('p', 'how-warn', `Hermes needs a model with room for at least ${HERMES_ROOM.toLocaleString('en-US')} tokens. The one you use now has ${room.toLocaleString('en-US')} on this computer, so choose another under Model first. Other programs may work with it.`));
+    const tips = el('ul', 'gd-tips');
+    for (const t of ['Hermes can change files and run commands on your computer. It asks first only when it finds a command dangerous.', 'After you choose another model in Oakbloom, do steps 3 to 5 again: it may have room for fewer tokens.', 'These steps are tested in a terminal on Linux, not yet on Windows or in Hermes’ desktop app.']) tips.append(el('li', null, t));
+    body.append(list, el('h4', null, 'Good to know'), tips, el('h4', null, 'Other programs'), small('Look for “OpenAI-compatible” or “Custom URL” in the program’s settings, and paste the same address, key and model.'));
+  };
+  draw(); d.append(head, body); back.append(d); back.addEventListener('click', e => { if (e.target === back) shut(); });
+  document.addEventListener('keydown', key, true); document.body.append(back); close.focus();
+}
+$('share-how').addEventListener('click', howToConnect);
