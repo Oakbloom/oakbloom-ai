@@ -59,7 +59,8 @@ function moment(ev, key) {                                   // { at, day }: tha
 // When the user asked to be reminded: minutes before the event (0: at that time), null when the words do not say it plainly.
 const NUM = { a: 1, an: 1, one: 1, en: 1, ett: 1, two: 2, två: 2, three: 3, tre: 3, half: 0.5, halv: 0.5 }, UNIT = [[/^(m|min)/, 1], [/^(h|t)/, 60], [/^d/, 1440], [/^(w|v)/, 10080]];
 function ahead(words) {
-  const t = String(words || '').toLowerCase(); if (!/\b(?:remind|reminder|alarm)|påminn/u.test(t)) return null;
+  const t = String(words || '').toLowerCase().replace(/(?<!\p{L})(?:en )?kvart(?= (?:innan|före|tidigare|i förväg))|\b(?:a )?quarter (?:of an |-)?hour\b/gu, '15 minutes').replace(/(?<!\p{L})(?:en )?halvtimme(?!\p{L})|\bhalf(?: |-)hour\b/gu, '30 minutes');
+  if (!/\b(?:remind|reminder|alarm)|påminn/u.test(t)) return null;
   const all = [...t.matchAll(/(?<![\p{L}\d])(\d+|an?|one|two|three|half an?|en halv|ett|en|två|tre)\s*(minutes?|mins?|minuter|minut|hours?|h|timmar|timme|days?|dagar|dag|dygn|weeks?|veckor|vecka)\s+(?:before|earlier|ahead|in advance|innan|före|i förväg|tidigare)(?!\p{L})/gu)];
   if (all.length === 1) { const n = /^(half|en halv)/.test(all[0][1]) ? 0.5 : NUM[all[0][1]] || +all[0][1]; return n * UNIT.find(u => u[0].test(all[0][2]))[1]; }
   if (all.length || /\b(?:before|earlier|ahead|advance|innan|före|förväg|tidigare)\b/u.test(t)) return /\b(?:the day before|dagen innan|dagen före)\b/u.test(t) && !all.length ? 1440 : null;

@@ -13,6 +13,7 @@ for (const l of one({ title: 'å'.repeat(200), start: '2027-01-07' }).content.sp
 for (const [e, re] of [[{ start: '2027-01-07' }, /title/], [{ title: 'a', start: 'tomorrow' }, /"start" is "tomorrow"/], [{ title: 'a', start: '2027-02-30' }, /start/], [{ title: 'a', start: '2027-01-07 10:00', end: '2027-01-07 09:00' }, /not after/], [{ title: 'a', start: '2027-01-07', repeat: 'FREQ=WEEKLY\nX:1' }, /repeat/], [{ title: 'a', start: '2027-01-07 09:00', alarm: -5 }, /alarm/]]) assert.match(one(e).error, re);
 assert.equal(one({ title: '../../Ring Åsa!', start: '2027-01-07' }).path, 'ring-åsa.ics'); assert.equal(ics.made({ events: [{ title: 'A b', start: '2027-01-07' }, { title: 'C', start: '2027-01-08' }] }).path, 'a-b-and-1-more.ics');
 assert.equal(one({ title: 'a', start: '2027-01-07' }).content, one({ title: 'a', start: '2027-01-07' }, new Date(2026, 11, 31, 11)).content, 'the same call is the same step');
+for (const [t, n] of [['Påminn mig varje måndag kl 7.30, en kvart innan.', 15], ['Remind me a quarter of an hour before', 15], ['Remind me half an hour before', 30], ['påminn mig en halvtimme före', 30], ['Påminn mig en timme innan', 60], ['Påminn mig kvart över nio', null]]) assert.equal(ics.ahead(t), n, t);
 // a whole answer
 async function go(said, calls, folder) {
   const rows = [{ id: 1, role: 'user', content: said, data: {} }], asked = [], steps = []; let id = 1, step = 0;
