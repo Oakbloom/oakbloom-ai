@@ -101,7 +101,7 @@ const DEF = { type: 'function', function: { name: 'make_reminder',
   description: 'Make a calendar file (.ics) of reminders or events. The user opens it and their calendar rings; you cannot.',
   parameters: { type: 'object', properties: { events: { type: 'array', items: { type: 'object', properties: {
     title: { type: 'string' }, start: { type: 'string', description: '"2027-01-31 09:00", local time; a whole day: only the date' }, end: { type: 'string' },
-    alarm: { type: 'integer', description: 'Minutes before' },
+    alarm: { type: 'integer', description: 'Minutes before, if asked; else 0' },
     repeat: { type: 'string', description: '"FREQ=WEEKLY;BYDAY=MO"' }, place: { type: 'string' }, notes: { type: 'string' } }, required: ['title', 'start'] } } }, required: ['events'] } } };
 function when(v) {                                           // { d, day } or null
   const m = /^\s*(\d{4})-(\d\d?)-(\d\d?)(?:[T ]+(\d\d?)[:.](\d\d)(?::\d\d(?:\.\d+)?)?\s*(Z|[-+]\d\d:?\d\d)?)?\s*$/i.exec(String(v ?? '')); if (!m) return null;
