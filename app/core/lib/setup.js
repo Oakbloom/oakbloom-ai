@@ -683,11 +683,20 @@ async function downloadModel(base, id, signal, onProgress, file = INI, sidecars)
 }
 
 // ---------- self-test ----------
+// 2.217: what the engine refused, in plain words instead of its raw answer.
+function plainError(status, text) {
+  let e = null; try { e = JSON.parse(text).error; } catch { /* no JSON */ }
+  if (require('./ctx').isOverflow(e)) {
+    const n = Number(e.n_ctx) || 0;
+    return `The model has too little room for a long text${n ? `: ${n.toLocaleString('en-US')} tokens, about ${(Math.round(n * 0.075) * 10).toLocaleString('en-US')} words` : ''}. Restart the computer, open Oakbloom and run the test again.`;
+  }
+  return e && e.message ? `The engine answered: ${String(e.message).slice(0, 200)}` : `HTTP ${status}: ${text.slice(0, 200)}`;
+}
 async function chatOnce(base, body, signal) {
   const t0 = Date.now();
   const r = await fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, stream: false }), signal });
   const text = await r.text();
-  if (!r.ok) throw new Error(`HTTP ${r.status}: ${text.slice(0, 200)}`);
+  if (!r.ok) throw new Error(plainError(r.status, text));
   const j = JSON.parse(text);
   return { j, msg: j.choices && j.choices[0] && j.choices[0].message || {}, t: j.timings || {}, seconds: (Date.now() - t0) / 1000 };
 }
@@ -729,4 +738,4 @@ async function selfTest(base, model, signal, report) {
   return results;
 }
 
-module.exports = { LOOK_WINDOWS, HOST_KEYS, readsOnHost, FIT_TARGET, needsRoom, BIG_CTX, MTP_AHEAD, isSidecar, fixUdSections, noUd, dropOldMoeRule, dropOldArcRules, dropPresetKey, setPresetKey, canChat, globalPresetFor, ensureGlobal, reloadPresets, migrateFromLlama, removePreset, deleteModel, hfSize, hardware, fitOf, presetFor, ensurePreset, readIni, iniSections, downloadModel, selfTest, MODEL, SMALL, MODELS, pickFor, GLIMMER, ALTS, altOf, identityOf, buildNo, tierOf, isModel, GEMMA, GEMMA_SMALL, GEMMAS, gemmaFor, altsFor, autoFor, speedOf, presetOf, choiceOf, INI };
+module.exports = { plainError, LOOK_WINDOWS, HOST_KEYS, readsOnHost, FIT_TARGET, needsRoom, BIG_CTX, MTP_AHEAD, isSidecar, fixUdSections, noUd, dropOldMoeRule, dropOldArcRules, dropPresetKey, setPresetKey, canChat, globalPresetFor, ensureGlobal, reloadPresets, migrateFromLlama, removePreset, deleteModel, hfSize, hardware, fitOf, presetFor, ensurePreset, readIni, iniSections, downloadModel, selfTest, MODEL, SMALL, MODELS, pickFor, GLIMMER, ALTS, altOf, identityOf, buildNo, tierOf, isModel, GEMMA, GEMMA_SMALL, GEMMAS, gemmaFor, altsFor, autoFor, speedOf, presetOf, choiceOf, INI };
