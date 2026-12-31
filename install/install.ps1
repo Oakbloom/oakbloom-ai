@@ -10,7 +10,7 @@
 # What it does: finds the newest Oakbloom release on GitHub, downloads oakbloom-<version>.zip, checks it against
 # the SHA-256 checksum GitHub reports for it, unpacks it into a temporary folder and runs its start.ps1, which
 # installs Oakbloom into %LOCALAPPDATA%\Oakbloom2 (no admin rights) and opens the window. The temporary folder is
-# removed afterwards. Read it before running it: https://github.com/oakbloom/oakbloom-ai/blob/main/install/install.ps1
+# removed afterwards, and the window stays in the folder it was in. Read it before running it: https://github.com/oakbloom/oakbloom-ai/blob/main/install/install.ps1
 
 & {
     $ErrorActionPreference = 'Stop'
@@ -72,7 +72,8 @@
         & $ps -NoProfile -ExecutionPolicy Bypass -File $start.FullName
         if ($LASTEXITCODE -ne 0) { throw "Oakbloom's setup stopped (exit code $LASTEXITCODE). Its messages are above." }
     } finally {
-        Set-Location ([IO.Path]::GetTempPath())
         Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
+    Write-Host ''
+    Say 'Oakbloom is installed. You can close this window.'
 }
