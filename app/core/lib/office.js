@@ -369,17 +369,27 @@ function counted(list) {
     const f = v && typeof v === 'object' ? v.formula : typeof v === 'string' && /^=./.test(v) ? v : null; if (!f) return v;
     const x = at(si, ri, ci); if (x === null) return v;
     if (r !== list[si].rows[ri] && numOf((list[si].rows[ri] || [])[ci]) != null) return { ...v, value: x };       // a total Oakbloom made a formula of: its number is known
-    found.push({ cell: (list.length > 1 ? `${list[si].name}!` : '') + colName(ci) + (ri + 1), ...(typeof x === 'number' ? { value: x } : x), total: isTotal(r) });
+    found.push({ cell: (list.length > 1 ? `${list[si].name}!` : '') + colName(ci) + (ri + 1), ...(typeof x === 'number' ? { value: x } : x), total: isTotal(r), says: inNames(f, rows[si], ri) });
     return typeof x === 'number' ? { ...(typeof v === 'object' ? v : {}), formula: f, value: x } : v;
   })));
   return { rows: out, found };
+}
+// 2.216: a formula with the names of the rows it takes in place of the cells, "0.1*[Rent]": a row counted wrong is seen at once. Null when it says nothing more.
+function inNames(f, rows, at) {
+  if (rows.length > 40 || /[!"\[]/.test(f)) return null;
+  const name = n => { const r = rows[n - 1], t = Array.isArray(r) ? r.find(x => typeof x === 'string' && x.trim() && !/^=/.test(x)) : null; return t ? t.trim().slice(0, 30) : 'an empty row'; }, own = rows[at] && name(at + 1);
+  let n = 0; const text = f.replace(/^=/, '').replace(/\$?\b([A-Z]{1,2})\$?(\d{1,3})(?::\$?([A-Z]{1,2})\$?(\d{1,3}))?\b/g, (m, c, r, c2, r2) => { if (+r === at + 1) return m; n++; return r2 && r2 !== r ? `[${name(+r)} … ${name(+r2)}]` : `[${name(+r)}]`; });
+  // a sum that stops one row early: the number right below its last row is in no part of the formula
+  const out = []; for (const [, c, , r2] of f.matchAll(/\bSUM\(\$?([A-Z]{1,2})\$?(\d{1,3}):\$?\1\$?(\d{1,3})\)/gi)) { const b = +r2 + 1, col = [...c.toUpperCase()].reduce((x, k) => x * 26 + k.charCodeAt(0) - 64, 0) - 1; if (b < at + 1 && typeof (rows[b - 1] || [])[col] === 'number' && !new RegExp(`\\b\\$?${c}\\$?${b}\\b`, 'i').test(f)) out.push(`${name(b)} ${rows[b - 1][col]}`); }
+  return n ? `${own} = ${text}${out.length ? `, WITHOUT ${out.join(' and ')} in the next row` : ''}` : null;
 }
 // The same in words, for the model.
 function valuesNote(all, mend) {
   const bad = all.filter(x => x.error), good = all.filter(x => !x.error), sums = good.filter(x => x.total).slice(0, 8), rest = good.filter(x => !x.total), room = 12 - sums.length;
   // 2.209: of a long table the first and the last: a balance that does not end where it should is seen in its last row.
   const said = [...sums, ...(rest.length <= room ? rest : [...rest.slice(0, Math.ceil(room / 2)), ...rest.slice(-Math.floor(room / 2))])];
-  return [said.length ? `The formulas give ${said.map(x => `${x.cell} = ${+x.value.toFixed(4)}`).join(', ')}${good.length > said.length ? ' and so on' : ''}.` : '',
+  const told = new Set();       // the same row in the next column is said once
+  return [said.length ? `The formulas give ${said.map(x => `${x.cell} = ${+x.value.toFixed(4)}${x.says && !told.has(x.says) ? ` (${told.add(x.says) && x.says})` : ''}`).join(', ')}${good.length > said.length ? ' and so on' : ''}.${said.some(x => x.says) ? ' Check that each formula takes the rows it should; if one is wrong, make the file again.' : ''}` : '',
     bad.length ? `Excel will show an error: ${bad.slice(0, 5).map(x => `${x.cell}, ${x.error}`).join('; ')}. ${mend}` : ''].filter(Boolean).join(' ');
 }
 // 2.206: where the numbers stand, by name, when a formula must be written again: the model counted the rows wrong once already.
