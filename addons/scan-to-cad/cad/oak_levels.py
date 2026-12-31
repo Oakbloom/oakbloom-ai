@@ -14816,9 +14816,11 @@ def _write_design(path, rec, R, scan='', named=True):
             bsaid_[i] = f'{bname_(j_)} {sg_} {dn_}'
         left_ = [i for i in range(1, len(tops_) + 1) if i not in tch_]
         bleft_ = [i for i in range(1, len(bots_) + 1) if i not in bch_ and i not in {q[0] for q in bpar_.values()}]
+        block_ = ("the plate's own thickness, without the raised block" if any(q[1].endswith('height') for q in list(tch_.values()) + list(bch_.values()) + list(bpar_.values())) else
+                  "the part's height, above the level it stands on")   # (the plate and its block together are higher than "thickness")
         if ((tch_ or bch_ or bpar_) and len(left_) == 1 and len(bleft_) == 1 and (abs(bots_[bleft_[0] - 1] - base) < 1e-9 or bleft_[0] in bpar_)
                 and float(tops_[left_[0] - 1] - bots_[bleft_[0] - 1]) < 0.8 * float(min(ext_)) and not rec.get('sheet') and 'platename' not in os.environ.get('OAK_OFF', '')):
-            if swap_(f'top_{left_[0]}', f"thickness = {f(tops_[left_[0] - 1] - bots_[bleft_[0] - 1])}   # the part's height, " + ('above the level it stands on' if bleft_[0] not in bpar_ else 'from its underside up')):
+            if swap_(f'top_{left_[0]}', f"thickness = {f(tops_[left_[0] - 1] - bots_[bleft_[0] - 1])}   # " + block_):
                 said_[left_[0]] = 'thickness' if bleft_[0] not in bpar_ else f'{bname_(bleft_[0])} + thickness'
         for i, (to, dn_, sg_) in tch_.items():
             said_[i] = f'{said_.get(to) or f"top_{to}"} {sg_} {dn_}'

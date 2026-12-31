@@ -45,7 +45,8 @@ assert.strictEqual(r.pocket.list.pocket_1_depth, "from the face round it at z 12
 assert.deepStrictEqual(r.thick.unchanged, ['pocket_1_depth is still 8 mm, its floor moved along'], JSON.stringify(r.thick)); assert(!r.both.unchanged && !r.size.unchanged && !r.pocket.change.unchanged, JSON.stringify(r.both));
 // add-on 1.4: a block on the underside is told as such, and a thicker plate leaves it where it stood
 assert.strictEqual(r.under.list.boss_1_height, "from the face round it at z 5 down to the block's face at z 0", JSON.stringify(r.under.list));
-assert(/^flat face at z 13, looking \+z/.test(r.under.list.thickness), JSON.stringify(r.under.list));
+assert.strictEqual(r.under.list.thickness, 'the plate from z 5 to z 13, without the raised block under it', JSON.stringify(r.under.list));   // 2.219: "13 mm of material behind it" was read as another thickness
+assert(/the plate's own thickness, without the raised block/.test(fs.readFileSync(path.join(dir, 'under_p.py'), 'utf8')) && /the part's height, above/.test(fs.readFileSync(path.join(dir, 'pocket_p.py'), 'utf8')));
 assert.deepStrictEqual(r.under.thick.unchanged, ['boss_1_height is still 5 mm, and it stands where it stood'], JSON.stringify(r.under.thick));
 assert(r.under.thick.moved.some(t => /z 13, looking \+z, is now at z 15/.test(t)), JSON.stringify(r.under.thick));
 console.log('t240_size_words_unit: ok');

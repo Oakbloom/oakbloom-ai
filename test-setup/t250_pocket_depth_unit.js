@@ -101,7 +101,7 @@ if (process.env.OAK_TEST_DUMP) console.log(JSON.stringify(r));
 { const g = r.under, f = r.under_off, hole = 2 * Math.PI * 9;
   ok(!g.err && g.valid && Math.abs(g.sizes.boss_1_height - 5) < 0.01 && Math.abs(g.sizes.thickness - 8) < 0.01 && 'boss_1_x' in g.sizes && !('pocket_1_x' in g.sizes),
     'a plate lying on its raised block: the block is a block with its height, the plate has its thickness: ' + JSON.stringify(g.sizes));
-  ok(g.lines.some(l => /^boss_1_height.*on the underside/.test(l)) && g.lines.some(l => /^thickness.*from its underside up/.test(l)), 'the size lines say where they are counted from: ' + JSON.stringify(g.lines));
+  ok(g.lines.some(l => /^boss_1_height.*on the underside/.test(l)) && g.lines.some(l => /^thickness.*own thickness, without the raised block/.test(l)), 'the size lines say where they are counted from: ' + JSON.stringify(g.lines));
   ok(g.list && g.list.same, 'its feature list gives the same part: ' + JSON.stringify(g.list));
   ok(!r.under_thicker.err && r.under_thicker.valid && Math.abs(r.under_thicker.volume - (g.volume + 2 * (64 * 44 - hole))) < 0.5 && Math.abs(r.under_thicker.box[2] - 15) < 0.01, 'thickness = 10: the plate 2 mm thicker, the block still 5: ' + JSON.stringify([r.under_thicker, g.volume]));
   ok(!r.under_higher.err && r.under_higher.valid && Math.abs(r.under_higher.volume - (g.volume + 2 * 30 * 20)) < 0.5 && Math.abs(r.under_higher.box[2] - 15) < 0.01, 'boss_1_height = 7: the block 2 mm higher, the plate still 8: ' + JSON.stringify([r.under_higher, g.volume]));

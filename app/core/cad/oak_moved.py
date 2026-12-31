@@ -189,6 +189,12 @@ def stands_for(shape, text, sizes, most=16):
             if t not in out.setdefault(k, []):
                 out[k].append(t)
             continue
+        if k == 'thickness' and f['back'] is not None and f['back'] - sizes[k][1] > 0.02:
+            # 2.219: a plate lying on its block: "13 mm of material behind it" beside a thickness of 8 was read as another thickness
+            t = f"the plate from {x} {_num(f['at'] - f['s'] * sizes[k][1])} to {x} {_num(f['at'])}, without the raised block under it"
+            if t not in out.setdefault(k, []):
+                out[k].append(t)
+            continue
         t += f", {_num(f['back'])} mm of material behind it" if f['back'] is not None else ''
         t += f", an opening of {_num(f['front'])} mm in front of it" if f['front'] is not None else ''
         if t not in out.setdefault(k, []):
