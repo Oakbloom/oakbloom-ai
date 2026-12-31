@@ -114,16 +114,28 @@ def places(text, sizes):
         for k in re.findall(r'\b(?:[a-z]\w*_in_\d+|(?:pocket|opening|boss)_\d+_[xy])\b', ex):   # (add-on 1.2: a pocket's own sizes)
             if k in sizes and name[0] in 'XY':
                 out.setdefault(k, []).append(('XY'.index(name[0]), env[name]))
-    m = re.search(r'^TOP = \[(.*)\]$', head, re.M)            # (add-on 1.3: a pocket's floor, said from the face round it)
-    for ex in (m.group(1).split(', ') if m else []):
-        for k in re.findall(r'\b(?:pocket|boss)_\d+_(?:depth|height)\b', ex):
+    # (add-on 1.3: a pocket's floor, said from the face round it; add-on 1.4: also in the underside, where a block the part
+    # stands on is said the other way round: the underside is "bottom_1 + boss_1_height", and the height's own face is bottom_1)
+    own = {}
+    for row in ('TOP', 'BOTTOM'):
+        m = re.search(r'^%s = \[(.*)\]$' % row, head, re.M)
+        for ex in (m.group(1).split(', ') if m else []):
+            terms = re.findall(r'([-+]) ([a-z]\w*)', ex)
+            if not terms:
+                continue
+            sg, k = terms[-1]
             try:
-                if k in sizes:
-                    out.setdefault(k, []).append((2, float(eval(compile(ex, '<level>', 'eval'), {'__builtins__': {}}, dict(env)))))
+                at = float(eval(compile(ex, '<level>', 'eval'), {'__builtins__': {}}, dict(env)))
             except Exception:
-                pass
+                continue
+            if k in sizes and re.match(r'(pocket|boss)_\d+_(depth|height)$', k):
+                own.setdefault(k, (2, at - sizes[k][1] if row == 'BOTTOM' and sg == '+' and k.endswith('height') else at))
+            elif k in sizes and re.match(r'^((top|bottom)_\d+|thickness)$', k):
+                own.setdefault(k, (2, at))
     for k in sizes:
-        if re.match(r'^((top|bottom)_\d+|thickness)$', k):     # (add-on 1.2: a plate's one level)
+        if k in own:
+            out.setdefault(k, []).append(own[k])
+        elif re.match(r'^((top|bottom)_\d+|thickness)$', k):   # (add-on 1.2: a plate's one level)
             out.setdefault(k, []).append((2, env.get('BASE', 0.0) + sizes[k][1]))
     return out
 
@@ -169,8 +181,11 @@ def stands_for(shape, text, sizes, most=16):
         if deep:                                              # 2.218: "6 mm of material behind it" beside pocket_1_depth was read as the depth
             up = deep.group(2) == 'height'
             d = sizes[k][1]
-            t = (f"from the face round it at {x} {_num(f['at'] - f['s'] * d)} up to the block's top at {x} {_num(f['at'])}" if up else
-                 f"from the face round it at {x} {_num(f['at'] + f['s'] * d)} down to the pocket's floor at {x} {_num(f['at'])}" + (f"; {_num(f['back'])} mm of material under the floor" if f['back'] is not None else ''))
+            # (add-on 1.4: a face that looks down, or sideways in the file, is not "up to its top")
+            to_ = (('up' if f['s'] > 0 else 'down') if up else ('down' if f['s'] > 0 else 'up')) if f['a'] == 2 else ('out' if up else 'in')
+            what_ = ("the block's top" if f['s'] > 0 and f['a'] == 2 else "the block's face") if up else "the pocket's floor"
+            t = (f"from the face round it at {x} {_num(f['at'] - f['s'] * d)} {to_} to {what_} at {x} {_num(f['at'])}" if up else
+                 f"from the face round it at {x} {_num(f['at'] + f['s'] * d)} {to_} to {what_} at {x} {_num(f['at'])}" + (f"; {_num(f['back'])} mm of material {'under' if f['s'] > 0 and f['a'] == 2 else 'behind'} the floor" if f['back'] is not None else ''))
             if t not in out.setdefault(k, []):
                 out[k].append(t)
             continue

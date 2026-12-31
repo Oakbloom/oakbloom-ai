@@ -823,23 +823,37 @@ def _levels(g, sizes, pfx='', plain=False):
                 return list(new)
         return [round(x, 4), round(y, 4)]
     tn = [f'{pfx}top_{i + 1}' for i in range(len(top))]
-    if len(tn) == 1 and tn[0] not in g and 'thickness' in g:   # (add-on 1.2: a plate's one height is its "thickness" in the script)
+    if len(tn) == 1 and tn[0] not in g and 'thickness' in g and abs(float(top[0]) - float(g['thickness'])) < 1e-3:   # (add-on 1.2: a plate's one height is its "thickness" in the script)
         tn = ['thickness']
-    if pfx == '' and any(n not in g for n in tn):            # (add-on 1.3: a pocket's floor is said from the face round it)
-        b0_ = float(g.get('BASE', 0.0))
-        for i, n in enumerate(tn):
-            if n not in g and 'thickness' in g and abs(float(top[i]) - float(g['thickness'])) < 1e-3:
-                tn[i] = 'thickness'
-        for i, n in enumerate(tn):
-            if n in g:
-                continue
-            for k_ in sorted(k_ for k_ in g if re.match(r'(pocket|boss)_\d+_(depth|height)$', k_)):
-                sg_ = -1.0 if k_.endswith('depth') else 1.0
-                j = next((j for j, m in enumerate(tn) if m in g and abs(float(top[j]) + sg_ * float(g[k_]) - float(top[i])) < 1e-3), None)
-                if j is not None:
-                    tn[i] = f"({tn[j]} {'-' if sg_ < 0 else '+'} {k_})"
-                    break
     bn = [f'{pfx}bottom_{i + 1}' for i in range(len(bot))]
+    if pfx == '' and any(n not in g for n in tn + bn):       # (add-on 1.3, 1.4: levels said from the face round a pocket or a block, and a thickness)
+        lv_ = [['t', i, float(top[i])] for i in range(len(tn))] + [['b', j, float(bot[j])] for j in range(len(bn))]
+        nm_ = lambda q: (tn if q[0] == 't' else bn)[q[1]]
+        known_ = lambda q: nm_(q) in g or nm_(q).startswith('(') or nm_(q) in ('thickness', '0')
+        said_ = lambda q: '0' if abs(q[2]) < 1e-9 and q[0] == 'b' else nm_(q)
+        def put_(q, ex):
+            (tn if q[0] == 't' else bn)[q[1]] = ex
+        dn_ = sorted(k_ for k_ in g if re.match(r'(pocket|boss)_\d+_(depth|height)$', k_))
+        for _ in range(4):
+            for q in lv_:
+                if known_(q):
+                    continue
+                for o in [o for o in lv_ if o[0] == 'b' and known_(o)] + [o for o in lv_ if o[0] == 't' and known_(o)]:
+                    hit = None
+                    if q[0] == 't' and o[0] == 'b' and 'thickness' in g and abs(o[2] + float(g['thickness']) - q[2]) < 1e-3:
+                        hit = 'thickness' if said_(o) == '0' else f'({said_(o)} + thickness)'
+                    for k_ in ([] if hit else dn_):
+                        if o[0] != q[0]:
+                            continue
+                        for sg_ in ('+', '-'):
+                            if abs(o[2] + (1 if sg_ == '+' else -1) * float(g[k_]) - q[2]) < 1e-3:
+                                hit = k_ if said_(o) == '0' and sg_ == '+' else f'({said_(o)} {sg_} {k_})'
+                                break
+                        if hit:
+                            break
+                    if hit:
+                        put_(q, hit)
+                        break
     if fct:
         gone = {tn[i] for i in fct['tops']} | {bn[j] for j in fct['bots']}
         sizes = [n for n in sizes if n not in gone]
@@ -1059,10 +1073,10 @@ def _levels(g, sizes, pfx='', plain=False):
         a_, b_ = hname[round(z0, 6)], hname[round(z1, 6)]
         if a_ == '0':
             return b_
-        m_ = re.match(r'\((.+) ([-+]) ((?:pocket|boss)_\d+_(?:depth|height))\)$', a_)
-        if m_ and m_.group(1) == b_ and m_.group(2) == '-':   # (add-on 1.3: from a pocket's floor up to the face round it: its depth)
+        m_ = re.match(r'\((.+) ([-+]) (\w+)\)$', a_)        # (add-on 1.3: from a pocket's floor up to the face round it: its depth)
+        if m_ and m_.group(1) == b_ and m_.group(2) == '-':
             return m_.group(3)
-        m_ = re.match(r'\((.+) ([-+]) ((?:pocket|boss)_\d+_(?:depth|height))\)$', b_)
+        m_ = re.match(r'\((.+) ([-+]) (\w+)\)$', b_)
         if m_ and m_.group(1) == a_ and m_.group(2) == '+':
             return m_.group(3)
         return f'{b_} - {a_}'
