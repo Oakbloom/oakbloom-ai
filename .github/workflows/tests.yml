@@ -267,6 +267,7 @@ jobs:
           node test-setup/t240_size_words_unit.js
           node test-setup/t241_row_names_unit.js
           node test-setup/t242_make_reminder_unit.js
+          node test-setup/t243_share_context_unit.js
           node test-setup/t105_drafter_unit.js
           node test-setup/t74_cadquery_unit.js
           node test-setup/t81_listen_unit.js

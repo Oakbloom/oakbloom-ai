@@ -25,6 +25,9 @@ function info(model) {
   return { nCtx: k.nCtx || DEFAULT_CTX, cpt: k.cpt || DEFAULT_CPT, learned: !!(k.nCtx && k.cpt) };
 }
 
+// The size the engine has told, 0 when it never has.
+const told = model => (known[model] || {}).nCtx || 0;
+
 // After a request: chars sent vs the prompt tokens the engine counted. Smoothed, and leaning to the denser
 // side so one airy chat does not make the next dense one overflow.
 function learnUsage(model, chars, promptTokens) {
@@ -45,8 +48,8 @@ function learnOverflow(model, chars, promptTokens, nCtx) {
 async function learnProps(llama, model) {
   const p = await llama.props(model).catch(() => null);
   const n = p && ((p.default_generation_settings && p.default_generation_settings.n_ctx) || p.n_ctx);
-  if (n > 0 && entry(model).nCtx !== n) { entry(model).nCtx = n; save(); return true; }
-  return false;
+  if (n > 0 && entry(model).nCtx !== n) { entry(model).nCtx = n; save(); }
+  return n > 0;
 }
 
 // How many characters of chat history fit, after the instructions and tool descriptions (overheadChars),
@@ -64,4 +67,4 @@ function isOverflow(e) {
   return !!e && (e.type === 'exceed_context_size_error' || /exceed_context_size|exceeds the available context size|context size has been exceeded|context length/i.test(String(e.message)));
 }
 
-module.exports = { configure, info, learnUsage, learnOverflow, learnProps, historyChars, isOverflow, DEFAULT_CTX };
+module.exports = { configure, info, told, learnUsage, learnOverflow, learnProps, historyChars, isOverflow, DEFAULT_CTX };
