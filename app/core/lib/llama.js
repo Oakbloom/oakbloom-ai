@@ -115,7 +115,7 @@ function makeClient(baseUrl) {
           break;
         } catch (e) { if (both.aborted || !(e && e.cause && e.cause.code === 'UND_ERR_HEADERS_TIMEOUT')) throw e; console.log('[engine] no answer for 5 minutes (a slow disk?): asked again'); }
       }
-    } catch (e) { over = true; clearTimeout(stallTimer); throw stalled ? Object.assign(stalledError(), { stalled: true }) : e; }
+    } catch (e) { over = true; clearTimeout(stallTimer); throw stalled ? stalledError() : e; }
     if (!r.ok || !r.body) {
       over = true; clearTimeout(stallTimer);
       const text = await r.text().catch(() => '');
@@ -182,7 +182,7 @@ function makeClient(baseUrl) {
         }
       }
     }
-    } catch (e) { throw stalled ? Object.assign(stalledError(), { stalled: true }) : e; }
+    } catch (e) { throw stalled ? stalledError() : e; }
     finally { over = true; clearTimeout(stallTimer); }
 
     // 2.38: the engine died in the middle (e.g. the graphics driver reset): the stream just ends. Not a finished answer.
