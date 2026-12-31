@@ -417,7 +417,7 @@ async function previewId(spec) {
   return { ...r, src: `/preview/${r.id}/${encodeURIComponent(r.name)}` };
 }
 const isPage = name => /\.html?$/i.test(name);
-const officeKind = f => /\.docx$/i.test(f) ? ['word', 'W', 'Word', 'Word document'] : /\.xlsx$/i.test(f) ? ['excel', 'X', 'Excel', 'Excel workbook'] : /\.pptx$/i.test(f) ? ['powerpoint', 'P', 'PowerPoint', 'PowerPoint presentation'] : /\.pdf$/i.test(f) ? ['pdf', 'PDF', 'the PDF reader', 'PDF document'] : /\.ics$/i.test(f) ? ['calendar', String(new Date().getDate()), 'your calendar', 'Calendar file'] : null;
+const officeKind = f => /\.docx$/i.test(f) ? ['word', 'W', 'Word', 'Word document'] : /\.xlsx$/i.test(f) ? ['excel', 'X', 'Excel', 'Excel workbook'] : /\.pptx$/i.test(f) ? ['powerpoint', 'P', 'PowerPoint', 'PowerPoint presentation'] : /\.pdf$/i.test(f) ? ['pdf', 'PDF', 'the PDF reader', 'PDF document'] : /\.ics$/i.test(f) ? ['calendar', 'CAL', 'your calendar', 'Calendar file'] : null;
 // A Word, Excel, PowerPoint or PDF file the model made (2.22): name, what is in it, and buttons to open it.
 function docCard(file, summary) {
   const [cls, letter, program, what] = officeKind(file) || ['word', 'W', 'Word', 'Document'];
