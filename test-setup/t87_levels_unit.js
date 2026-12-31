@@ -63,7 +63,8 @@ ok(info.round_holes.some(d => Math.abs(d - 9) < 0.15), 'the hole from the top ke
 ok(info.side_holes.length === 1 && Math.abs(info.side_holes[0].d - 7) < 0.15 && info.side_holes[0].through, 'the cross hole: ' + JSON.stringify(info.side_holes));
 ok(info.rounds.some(r => Math.abs(r.r - 3) < 0.4), 'the rounded edge is a real round: ' + JSON.stringify(info.rounds));
 ok(Math.abs(info.volume - info.true_volume) / info.true_volume < 0.02, `volume ${info.volume} within 2 % of the true ${info.true_volume.toFixed(0)}`);
-ok(['top_1', 'top_2', 'top_3', 'side_hole_1_d'].every(x => info.names.includes(x)) && info.names.some(x => /^round_\d+_r$/.test(x)) && info.names.some(x => /^(circle|hole)_\d+_d$/.test(x)), 'sizes are named: ' + info.names.join(', '));
+// (add-on 1.3: the pocket's floor, top_1 before, is its depth below the face round it)
+ok(['pocket_1_depth', 'top_2', 'top_3', 'side_hole_1_d'].every(x => info.names.includes(x)) && info.names.some(x => /^round_\d+_r$/.test(x)) && info.names.some(x => /^(circle|hole)_\d+_d$/.test(x)), 'sizes are named: ' + info.names.join(', '));
 ok(fs.statSync(path.join(dir, 'block-levels.step')).size < 1.5e6, 'a small STEP file');
 
 // the design script alone rebuilds the part, and a changed size changes it

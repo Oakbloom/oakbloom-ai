@@ -114,6 +114,14 @@ def places(text, sizes):
         for k in re.findall(r'\b(?:[a-z]\w*_in_\d+|(?:pocket|opening|boss)_\d+_[xy])\b', ex):   # (add-on 1.2: a pocket's own sizes)
             if k in sizes and name[0] in 'XY':
                 out.setdefault(k, []).append(('XY'.index(name[0]), env[name]))
+    m = re.search(r'^TOP = \[(.*)\]$', head, re.M)            # (add-on 1.3: a pocket's floor, said from the face round it)
+    for ex in (m.group(1).split(', ') if m else []):
+        for k in re.findall(r'\b(?:pocket|boss)_\d+_(?:depth|height)\b', ex):
+            try:
+                if k in sizes:
+                    out.setdefault(k, []).append((2, float(eval(compile(ex, '<level>', 'eval'), {'__builtins__': {}}, dict(env)))))
+            except Exception:
+                pass
     for k in sizes:
         if re.match(r'^((top|bottom)_\d+|thickness)$', k):     # (add-on 1.2: a plate's one level)
             out.setdefault(k, []).append((2, env.get('BASE', 0.0) + sizes[k][1]))

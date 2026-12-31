@@ -242,6 +242,7 @@ jobs:
           node test-setup/t232_arc_bend_unit.js
           node test-setup/t233_plate_way_unit.js
           node test-setup/t241_named_sizes_unit.js
+          node test-setup/t250_pocket_depth_unit.js
           node test-setup/t206_ball_boss_unit.js
           node test-setup/t206_scan_say_unit.js
           node test-setup/t206_outline_sizes_unit.js
