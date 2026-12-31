@@ -5,6 +5,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { builtIn } = require('./cards');
 const GiB = 1024 ** 3;
 
 const brief = h => ({ ram: h.ram || 0, gpu: h.gpu ? { name: h.gpu.name, vendor: h.gpu.vendor, vram: h.gpu.vram || 0, builtIn: !!h.gpu.builtIn } : null });
@@ -17,10 +18,10 @@ function changes(a, b) {
 }
 
 // 2.217: until then the memory a built-in graphics chip borrows could count as its own, so the chip was written down in place of the separate
-// card (cards.js). The chip is still here, only seen for what it is: nothing in the computer changed.
+// card (cards.js). The chip is still here (a new driver may name it a little differently), only seen for what it is: nothing in the computer changed.
 function misread(was, hw) {
   const old = was.gpu;
-  return !!(old && old.builtIn === undefined && old.vram >= vram(hw) && (hw.gpus || []).some(g => g.builtIn && g.name === old.name));
+  return !!(old && old.builtIn === undefined && old.vram >= vram(hw) && builtIn({ name: old.name, vendor: old.vendor }) && (hw.gpus || []).some(g => g.builtIn && g.vendor === old.vendor));
 }
 
 function make({ setup, dataDir, log = () => {} }) {

@@ -463,6 +463,7 @@ function writeSettings(patch) {
   if (Array.isArray(patch.tuneSet)) s.tuneSet = patch.tuneSet.filter(x => typeof x === 'string').slice(-200);   // 2.85: models moved to MTP 3 / 65k once
   if (Array.isArray(patch.roomSet)) s.roomSet = patch.roomSet.filter(x => typeof x === 'string').slice(-200);   // 2.107.1: models given fit-target once
   if (typeof patch.arcangel === 'boolean') s.arcangel = patch.arcangel;   // 2.170: Qwen 4 with ArcAngel (Setup → Model)
+  if (Array.isArray(patch.cardSet)) s.cardSet = patch.cardSet.filter(x => typeof x === 'string').slice(-200);   // 2.217: models checked once against the right graphics card
   if (Array.isArray(patch.hostSet)) s.hostSet = patch.hostSet.filter(x => typeof x === 'string').slice(-200);   // 2.158: models given op-offload once
   if (typeof patch.memory === 'boolean') s.memory = patch.memory;
   if (typeof patch.chatSearch === 'boolean') s.chatSearch = patch.chatSearch;
@@ -1437,6 +1438,16 @@ async function prepareEngineSettings() {
         if (sec['spec-type'] === 'draft-mtp' && sec['spec-draft-n-max'] === '2' && setup.setPresetKey(id, 'spec-draft-n-max', String(setup.MTP_AHEAD))) did.push(`spec-draft-n-max = ${setup.MTP_AHEAD}`);
         if (setup.fitOf(hw, modelBytes(id)) !== 'gpu' && (sec['ctx-size'] === '32768' || (sec['ctx-size'] === undefined && setup.isModel(id))) && setup.setPresetKey(id, 'ctx-size', String(setup.BIG_CTX))) did.push(`ctx-size = ${setup.BIG_CTX}`);
         if (did.length) { changed = true; console.log(`[setup] ${id}: ${did.join(', ')} (measured on the test PC 2026-12-18; backup: models.ini.bak)`); }
+      } catch (e) { console.log(`[setup] ${id}: ${e.message}`); }
+    }
+    // 2.217 (once per model, settings.cardSet): set up while a chip built into the processor was taken for a large graphics card (cards.js), Qwen 4 got no
+    // context of its own, because it seemed to fit the card whole. upgrade.check puts that right too, but only when it knows what was there before.
+    for (const id of modelsOnDisk()) {
+      try {
+        if (!hw.ram || !setup.tierOf(id) || (readSettings().cardSet || []).includes(id)) continue;
+        writeSettings({ cardSet: [...(readSettings().cardSet || []), id] });
+        if (setup.fitOf(hw, modelBytes(id)) === 'gpu' || (setup.iniSections(setup.readIni())[id] || {})['ctx-size'] !== undefined) continue;
+        if (setup.setPresetKey(id, 'ctx-size', String(setup.BIG_CTX))) { changed = true; console.log(`[setup] ${id}: ctx-size = ${setup.BIG_CTX} (it is bigger than the graphics card; backup: models.ini.bak)`); }
       } catch (e) { console.log(`[setup] ${id}: ${e.message}`); }
     }
     // 2.107.1 (once per model, settings.roomSet): room on an Intel card for what a newer engine does not count itself. A value
