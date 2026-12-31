@@ -14,6 +14,9 @@ for (const [e, re] of [[{ start: '2027-01-07' }, /title/], [{ title: 'a', start:
 assert.equal(one({ title: '../../Ring Åsa!', start: '2027-01-07' }).path, 'ring-åsa.ics'); assert.equal(ics.made({ events: [{ title: 'A b', start: '2027-01-07' }, { title: 'C', start: '2027-01-08' }] }).path, 'a-b-and-1-more.ics');
 assert.equal(one({ title: 'a', start: '2027-01-07' }).content, one({ title: 'a', start: '2027-01-07' }, new Date(2026, 11, 31, 11)).content, 'the same call is the same step');
 for (const [t, n] of [['Påminn mig varje måndag kl 7.30, en kvart innan.', 15], ['Remind me a quarter of an hour before', 15], ['Remind me half an hour before', 30], ['påminn mig en halvtimme före', 30], ['Påminn mig en timme innan', 60], ['Påminn mig kvart över nio', null]]) assert.equal(ics.ahead(t), n, t);
+// the same event is the same; anything changed is another (GNOME Calendar refuses a known one without a word, and the old alarm goes on)
+const id = e => ics.made({ events: [e] }).content.match(/UID:\S+/)[0], ev = { title: 'Laundry', start: '2027-01-02 15:00', alarm: 30, notes: 'Rings 14:30' };
+assert.equal(id(ev), id({ ...ev })); for (const x of [{ alarm: 10 }, { notes: 'x' }, { title: 'Laundry 2' }, { start: '2027-01-03 15:00' }, { repeat: 'WEEKLY' }]) assert.notEqual(id(ev), id({ ...ev, ...x }));
 // the zone of this computer stands in the file, with its rules (GNOME Calendar shows a time without one an hour off)
 const week = one({ title: 'a', start: '2027-01-07 09:00', repeat: 'FREQ=WEEKLY;UNTIL=20270601' });
 has({ title: 'a', start: '2027-01-07 09:00' }, /BEGIN:VTIMEZONE\r\nTZID:Europe\/Stockholm\r\nBEGIN:DAYLIGHT\r\nDTSTART:20260329T020000\r\nTZOFFSETFROM:\+0100\r\nTZOFFSETTO:\+0200\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nDTSTART:20261025T030000\r\n[\s\S]*BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT/);
@@ -57,6 +60,9 @@ async function go(said, calls, folder, past = []) {
   for (const k of Object.keys(disk)) delete disk[k];
   const again = await go('Make it 10 minutes instead.', [{ events: [{ title: 'Laundry soon', start: '2099-01-07 15:00', alarm: 10 }] }], { files }, [{ id: -2, role: 'user', content: 'x', data: {} }, { id: -1, role: 'tool', content: 'Created laundry.ics (Calendar file, 1 event).', data: { name: 'make_reminder' } }]);
   assert.match(again.told.pop(), /made earlier in this chat: laundry\.ics\. If the new file takes its place, tell the user to open only laundry-soon\.ics/);
+  for (const k of Object.keys(disk)) delete disk[k];
+  const kept = await go('Make it 10 minutes instead.', [{ events: [{ title: 'Laundry', start: '2099-01-07 15:00', alarm: 10 }] }], { files }, [{ id: -2, role: 'user', content: 'x', data: {} }, { id: -1, role: 'tool', content: 'Created laundry.ics (Calendar file, 1 event).', data: { name: 'make_reminder' } }]);
+  assert.match(kept.told.pop(), /takes the place of the laundry\.ics made earlier in this chat\. If the user had opened that file, the old event stays/);
   // on the computer itself: offered when it is spoken of
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't242-')), comp = said => L('computer').make({ dataDir: path.join(dir, 'data') }).forChat('c', { base: dir, said });
   const names = said => makeTools({ web: false, workspace: comp(said) }).definitions().map(d => d.function.name);

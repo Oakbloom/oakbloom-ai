@@ -180,7 +180,9 @@ function made(args, now = new Date()) {                      // { path, content 
     if (plain && !RULE.test(plain)) return { error: `${at}: "repeat" is not a rule a calendar knows; write it like "FREQ=WEEKLY;BYDAY=MO"` };
     const kind = start.day ? ';VALUE=DATE' : '', ring = start.day ? 540 - alarm : -alarm, m = Math.abs(ring);     // a whole day rings at nine that morning, or so long before that
     const body = [`DTSTART${kind}:${flat(start)}`, `DTEND${kind}:${flat(end)}`, ...(plain ? [`RRULE:${plain}`] : []), `SUMMARY:${inText(title)}`, ...(e.place ? [`LOCATION:${inText(e.place)}`] : []), ...(e.notes ? [`DESCRIPTION:${inText(e.notes)}`] : [])];
-    const uid = crypto.createHash('sha1').update(body.join('\n')).digest('hex').slice(0, 32);         // the same event opened twice is one event
+    // The same file opened twice is one event. Anything changed, the alarm too, makes another: GNOME Calendar refuses a known UID without a word, and
+    // the old alarm would go on ringing. The model is told to have the old event deleted (agent.js).
+    const uid = crypto.createHash('sha1').update([...body, ring].join('\n')).digest('hex').slice(0, 32);
     out.push('BEGIN:VEVENT', `UID:${uid}@oakbloom`, `DTSTAMP:${stamp}`, ...body, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${inText(title)}`, `TRIGGER:${ring < 0 ? '-' : ''}${m % 1440 === 0 && m ? `P${m / 1440}D` : m % 60 === 0 && m ? `PT${m / 60}H` : `PT${m}M`}`, 'END:VALARM', 'END:VEVENT');
   }
   const name = String(list[0].title).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-$/, '') || 'reminder';
