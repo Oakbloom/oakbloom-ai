@@ -1165,7 +1165,7 @@ async function run(opts) {
   const seen = new Map();                  // 2.39.2: tool call + arguments → its result, to notice repeated steps
   // 2.203: how many new steps have changed something so far. A step is only "the same again" when nothing changed since (seen: a part saved
   // again under the same name after it was mended was held back as already done). A change made twice counts once, so a loop is still noticed.
-  let changes = 0;
+  let changes = 0, redo = null;                              // redo: the reminder that was just told wrong
   const changing = name => /^(write_file|edit_file|create_document|run_\w+)$/.test(name) || !!(connectors && connectors.has(name) && !(connectors.looksOnly && connectors.looksOnly(name)));
   // 2.47: Oakbloom's own part tools too (seen on a test PC: the same feature search 7 times in a row, each with its picture).
   // 2.204: and a command that only looks, unless it may be waiting for something.
@@ -1588,7 +1588,9 @@ async function run(opts) {
       // 2.216: make_reminder: from here on it is the calendar file it makes; the model's own call stays short in the chat.
       let reminder = false;
       if (call.name === 'make_reminder' && toolNames.includes('make_reminder') && args !== null) {
-        const c = ics.made(args); if (c.error) noSuch = { ok: false, notWritten: true, summary: 'not made', text: `Error: ${c.error}.` }; else { call = { ...call, name: 'create_document' }; args = { path: c.path, content: c.content }; reminder = true; }
+        const c = ics.made(args); if (c.error) noSuch = { ok: false, notWritten: true, summary: 'not made', text: `Error: ${c.error}.` }; else { call = { ...call, name: 'create_document' }; args = { path: c.path, content: c.content }; reminder = true;
+          // The one that was just called wrong is replaced, not joined by a second file (seen: two cards, and the first would ring an hour early).
+          const w = ics.words(c.content); if (redo && redo.words.some(x => w.includes(x))) args.path = redo.path; }
       }
       // 2.201: a JSON file's content is often given as the list or object itself; written as text it was "[object Object]".
       if (args && call.name === 'write_file' && args.content && typeof args.content === 'object') args = { ...args, content: `${JSON.stringify(args.content, null, 2)}\n` };
@@ -1784,6 +1786,10 @@ async function run(opts) {
           if (kept) calendar += `\nOakbloom put right in ${path.basename(f)}: ${c.said.join('; ')}.`;
           if (at) calendar += `\n[Oakbloom note, ${path.basename(f)}: ${at}]`;
         } catch { /* it could not be read: nothing to say */ }
+        // 2.216: "make it 10 minutes instead" gave a second file, and nothing said that the first would still ring
+        if (reminder && result.ok !== false) redo = /The user's event is at|The user asked for the alarm|The user said \w+day, and|on a day that has passed/.test(calendar) ? { path: args.path, words: ics.words(args.content) } : null;
+        if (reminder && result.ok !== false) { const rows = store.messages(chatId), q = rows.map(m => m.role).lastIndexOf('user'), now = path.basename(String(result.file || (args && args.path) || '')), old = [...new Set(rows.slice(0, q).filter(m => m.role === 'tool').flatMap(m => [...String(m.content || '').matchAll(/^(?:Created|Saved|Wrote) ([^\n]+?\.ics)\b/gm)].map(x => path.basename(x[1]))))].filter(f => f !== now);
+          if (old.length) calendar += `\n[Oakbloom note: made earlier in this chat: ${old.slice(-3).join(', ')}. If the new file takes its place, tell the user to open only ${now}, and to delete the old event if they had opened that file.]`; }
         if (calendar && result.ok !== false) result = { ...result, text: String(result.text || '') + calendar };
         const raw = String(result.text || '').replace(/^(Exit code: \S+) \(\d[\d.]* ?s\)/, '$1') + (result.image ? require('node:crypto').createHash('sha1').update(result.image).digest('hex') : ''), same = !!prev && prev.at === changes && prev.text === raw;
         // 2.45: a long result that is exactly the same as before is not sent again in full (seen: a CAD tool's command list

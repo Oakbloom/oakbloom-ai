@@ -60,7 +60,7 @@ s = sheet({ sheets: [{ name: 'S', rows: [['M', 'Sum'], ['Jan', 1]] }], markdown:
 for (const rows of [[[null, null], [null]], [[{ name: null, hours: null }]], [['', { value: null }]]]) assert.match(office.build({ path: 'a.xlsx', rows }).error, /no cell|could not be read/);
 // calendar files
 const ics = require(path.join(LIB, 'ics')), cal = 'BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nDTSTART:20270114T093000\nSUMMARY:Dentist\nBEGIN:VALARM\nTRIGGER:-PT1D\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR\n';
-let c = ics.mend(cal, new Date('2027-01-01T10:00:00Z')); assert.match(c.text, /BEGIN:VEVENT\nUID:[\w-]+@oakbloom\nDTSTAMP:20270101T100000Z\nDTSTART/); assert.match(c.text, /^TRIGGER:-P1D$/m); assert.equal(c.said.length, 2);
+let c = ics.mend(cal, new Date('2027-01-01T10:00:00Z')); assert.match(c.text, /BEGIN:VEVENT\nUID:[\w-]+@oakbloom\nDTSTAMP:20270101T100000Z\nDTSTART/); assert.match(c.text, /^TRIGGER:-P1D$/m); assert.equal(c.said.filter(x => !/no time zone/.test(x)).length, 2);
 { // 2.215: the model is told when each event starts and rings on the user's own clock, and when its day has passed
   const zone = process.env.TZ; process.env.TZ = 'Europe/Stockholm';
   const E = (d, s = 'Dentist', x = '') => `BEGIN:VEVENT\nSUMMARY:${s}\nDTSTART${d}\n${x}END:VEVENT\n`, C = (...e) => `BEGIN:VCALENDAR\nVERSION:2.0\n${e.join('')}END:VCALENDAR\n`, now = new Date(2026, 11, 30, 22), P = (...e) => ics.times(C(...e), now), A = t => `BEGIN:VALARM\nACTION:DISPLAY\n${t}\nEND:VALARM\n`;
@@ -72,7 +72,7 @@ let c = ics.mend(cal, new Date('2027-01-01T10:00:00Z')); assert.match(c.text, /B
   assert(!/passed/.test(P(E(';VALUE=DATE:19800501', 'Birthday', 'RRULE:FREQ=YEARLY\n')))); assert.equal(ics.times('text', now), ''); assert.equal(P(), '');
   assert.match(P(...'abcdef'.split('').map(s => E(':20260101T090000', s))), /; and 1 more\. "a", "b", "c" and 3 more are on a day/);
   // an alarm after its event goes into it
-  const out = C(E(':20270114T093000') + A('TRIGGER:-P1D')), m = ics.mend(out, now); assert.match(m.text, /DTSTART:20270114T093000\nBEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:-P1D\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR/); assert.match(m.said.join(), /alarm stood outside its event/);
+  const out = C(E(':20270114T093000') + A('TRIGGER:-P1D')), m = ics.mend(out, now); assert.match(m.text, /DTSTART;TZID=[^:]+:20270114T093000\nBEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:-P1D\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR/); assert.match(m.said.join(), /alarm stood outside its event/);
   const two = ics.mend(C(E(':20270114T093000', 'a') + A('TRIGGER:-P1D') + E(':20270115T093000', 'b')).replace(/\n/g, '\r\n'), now).text; assert(two.indexOf('END:VALARM') < two.indexOf('END:VEVENT') && !/END:VEVENT\r\nBEGIN:VALARM/.test(two)); const fine = C(E(':20270114T093000', 'a', A('TRIGGER:-P1D'))); assert(!/outside/.test(ics.mend(fine, now).said.join()));
   // the alarm that was asked for in plain words
   for (const [w, m] of [['Påminn mig om tandläkaren den 14 januari kl 9.30, en dag innan.', 1440], ['Remind me to call the bank on 7 January at 10, one hour before.', 60], ['Remind me tomorrow at 9 to call the dentist.', 0], ['Hej, kan du påminna mig? påminn mig 30 minuter innan', 30],
@@ -152,11 +152,12 @@ for (const t of ['Month,Amount\nJan,1250.00\nMar,310.50\n', 'Month;Amount\nJan;1
 { const f = (to, zone = 'Europe/Stockholm', more = '') => `BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VTIMEZONE\nTZID:${zone}\nBEGIN:STANDARD\nDTSTART:19701025T030000\nTZOFFSETFROM:+0300\nTZOFFSETTO:${to[0]}\nTZNAME:X\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:19700329T020000\nTZOFFSETFROM:+0200\nTZOFFSETTO:${to[1]}\nEND:DAYLIGHT\nEND:VTIMEZONE\nBEGIN:VEVENT\nUID:a\nDTSTAMP:20270101T000000Z\nDTSTART;TZID=${zone}:20270114T093000\nDTEND;TZID=${zone}:20270714T101500\n${more}SUMMARY:Dentist\nEND:VEVENT\nEND:VCALENDAR\n`;
   let m = ics.mend(f(['+0200', '+0300'])); assert(/^DTSTART:20270114T083000Z$/m.test(m.text) && /^DTEND:20270714T081500Z$/m.test(m.text) && !/VTIMEZONE|TZID/.test(m.text) && m.said.length === 1, m.text);
   const good = f(['+0100', '+0200']); assert.equal(ics.mend(good).text, good, 'a right one stays'); const own = f(['+0200', '+0300'], 'My zone'); assert.equal(ics.mend(own).text, own, 'a zone nobody knows stays');
-  m = ics.mend(f(['+0200', '+0300'], undefined, 'RRULE:FREQ=WEEKLY\n')); assert(/DTSTART;TZID=Europe\/Stockholm:20270114T093000/.test(m.text) && !/VTIMEZONE/.test(m.text), 'every week at 9:30, also in summer time');
+  m = ics.mend(f(['+0200', '+0300'], undefined, 'RRULE:FREQ=WEEKLY\n')); assert(/DTSTART;TZID=Europe\/Stockholm:20270114T093000/.test(m.text) && /TZOFFSETTO:\+0100/.test(m.text) && !/TZOFFSETTO:\+0300/.test(m.text) && m.text.match(/BEGIN:VTIMEZONE/g).length === 1, 'every week at 9:30, also in summer time');
   // named, but not in the file
   const g = (zone, more = '') => f(['+0100', '+0200'], zone, more).replace(/BEGIN:VTIMEZONE[^]*END:VTIMEZONE\n/, '');
   m = ics.mend(g()); assert(/^DTSTART:20270114T083000Z$/m.test(m.text) && /^DTEND:20270714T081500Z$/m.test(m.text) && m.said.length === 1 && /not in the file/.test(m.said[0]), m.text);
-  for (const t of [g(undefined, 'RRULE:FREQ=WEEKLY\n'), g('My own zone'), f(['+0100', '+0200'])]) { m = ics.mend(t); assert.equal(m.text, t); assert.equal(m.said.length, 0); } }
+  m = ics.mend(g(undefined, 'RRULE:FREQ=WEEKLY\n')); assert(/END:VTIMEZONE\nBEGIN:VEVENT/.test(m.text) && /DTSTART;TZID=Europe\/Stockholm:/.test(m.text), 'a repeated event keeps its zone, and the zone comes in');
+  for (const t of [g('My own zone'), f(['+0100', '+0200'])]) { m = ics.mend(t); assert.equal(m.text, t); assert.equal(m.said.length, 0); } }
 // 2.209: loan formulas, against the examples in Excel's own help; and the end of a long table is told
 { const { calculator } = require(path.join(LIB, 'formulas')), v = f => calculator([{ name: 'a', rows: [[{ formula: f }]] }], () => null)(0, 0, 0), is = (f, x) => assert(Math.abs(v(f) - x) < 0.005, `${f} = ${v(f)}`);
   is('PMT(0.08/12,10,10000)', -1037.03); is('PMT(0.06/12,18*12,0,50000)', -129.08); is('IPMT(0.1/12,1,36,8000)', -66.67); is('IPMT(0.1,3,3,8000)', -292.45); is('PPMT(0.1/12,1,24,2000)', -75.62); is('PPMT(0.08,10,10,200000)', -27598.05);

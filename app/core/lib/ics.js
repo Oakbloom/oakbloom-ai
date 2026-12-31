@@ -4,14 +4,51 @@
 const crypto = require('node:crypto');
 // 2.209: the model wrote the time zone out from memory (seen: Europe/Stockholm at +0200, one hour off for a calendar that trusts it). When its
 // numbers are not that zone's, the times are written in UTC, which every calendar shows in the user's own time, and the block goes.
+const clocks = new Map();
 function away(zone, ms) {                                    // minutes from UTC in that zone at that moment; null: no such zone
-  try { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(ms).map(x => [x.type, x.value]));
+  try { if (!clocks.has(zone)) clocks.set(zone, new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }));
+    const p = Object.fromEntries(clocks.get(zone).formatToParts(ms).map(x => [x.type, x.value]));
     return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ms) / 60000); } catch { return null; }
+}
+// 2.216: a zone written out as calendars want it, from the rules this computer knows, from the year before the event on.
+const pad = n => String(n).padStart(2, '0'), wall = d => d.toISOString().slice(0, 19).replace(/[-:]/g, ''), offset = m => `${m < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(m) / 60))}${pad(Math.abs(m) % 60)}`;
+function zoneBlock(zone, year) {
+  const DAY = 864e5, YEARS = 7, turns = [], first = Date.UTC(year - 1, 0, 1), start = away(zone, first);
+  for (let a = first, o = start; a < Date.UTC(year - 1 + YEARS, 0, 1); a += DAY) {
+    const next = away(zone, a + DAY); if (next === o) continue;
+    let lo = a, hi = a + DAY; while (hi - lo > 60000) { const mid = lo + Math.floor((hi - lo) / 120000) * 60000; if (away(zone, mid) === o) lo = mid; else hi = mid; }
+    turns.push({ from: o, to: next, d: new Date(hi + o * 60000) }); o = next;
+  }
+  const part = (from, to, at, rule) => { const k = to > from ? 'DAYLIGHT' : 'STANDARD'; return [`BEGIN:${k}`, `DTSTART:${at}`, `TZOFFSETFROM:${offset(from)}`, `TZOFFSETTO:${offset(to)}`, ...(rule ? [`RRULE:${rule}`] : []), `END:${k}`]; };
+  const rule = list => {                                     // "the last Sunday of March", when it holds every year
+    const [f] = list, same = g => list.every(x => g(x) === g(f)), nth = x => Math.ceil(x.d.getUTCDate() / 7), last = x => new Date(+x.d + 7 * DAY).getUTCMonth() !== x.d.getUTCMonth();
+    if (list.length !== YEARS || !same(x => x.d.getUTCMonth()) || !same(x => x.d.getUTCDay()) || !same(x => x.d.toISOString().slice(11)) || !same(x => `${x.from} ${x.to}`)) return '';
+    const n = list.every(last) ? -1 : same(nth) ? nth(f) : 0; return n && `FREQ=YEARLY;BYMONTH=${f.d.getUTCMonth() + 1};BYDAY=${n}${['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][f.d.getUTCDay()]}`;
+  };
+  const up = turns.filter(x => x.to > x.from), down = turns.filter(x => x.to < x.from), rules = [up, down].map(l => l.length && rule(l));
+  const body = turns.length && rules.every(Boolean) ? [up, down].flatMap((l, i) => part(l[0].from, l[0].to, wall(l[0].d), rules[i])) : [...part(start, start, '19700101T000000'), ...turns.flatMap(x => part(x.from, x.to, wall(x.d)))];
+  return ['BEGIN:VTIMEZONE', `TZID:${zone}`, ...body, 'END:VTIMEZONE'];
+}
+// 2.216: times without a zone are the user's own clock, but GNOME Calendar shows such a time an hour off (seen on Fedora). They get the zone of this
+// computer. A computer set to UTC tells nothing about where the user is: left as it is.
+const here = () => { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; return z && !/^(?:Etc\/.*|UTC|GMT)$/.test(z) ? z : null; };
+const inUtc = (z, s) => { const m = /^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d))?/.exec(s), at = Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] ?? 23), +(m[5] ?? 59), +(m[6] ?? 59)); let ms = at - away(z, at) * 60000; ms = at - away(z, ms) * 60000; return `${wall(new Date(ms))}Z`; };
+function zoned(t) {
+  const z = here(); if (!z) return t;
+  return t.replace(/^BEGIN:VEVENT\r?\n[\s\S]*?^END:VEVENT[ \t]*$/gm, ev => (!/^DTSTART(?:;VALUE=DATE-TIME)?:\d{8}T\d{6}[ \t]*\r?$/m.test(ev) ? ev : ev
+    .replace(/^(DTSTART|DTEND|EXDATE|RDATE|RECURRENCE-ID)(?:;VALUE=DATE-TIME)?:(\d{8}T\d{6}(?:,\d{8}T\d{6})*)(?=[ \t]*\r?$)/gm, `$1;TZID=${z}:$2`)
+    .replace(/^(RRULE:[^\r\n]*\bUNTIL=)(\d{8}(?:T\d{6})?)(?![\dTZ])/gm, (m, a, d) => a + inUtc(z, d))));             // with a zone, "until" is in UTC (RFC 5545)
+}
+const NAMED = /^(?:DTSTART|DTEND);TZID="?([^":;\r\n]+)"?:/gm;
+function withBlocks(t) {                                     // every zone an event names stands in the file
+  const there = new Set([...t.matchAll(/^BEGIN:VTIMEZONE\r?\n[\s\S]*?^TZID:([^\r\n]+?)\s*$/gm)].map(m => m[1])), year = +((/^DTSTART;TZID[^:\r\n]*:(\d{4})/m.exec(t) || [])[1] || 2027), nl = /\r\n/.test(t) ? '\r\n' : '\n';
+  const add = [...new Set([...t.matchAll(NAMED)].map(m => m[1]))].filter(z => !there.has(z) && away(z, Date.UTC(year, 0, 10)) !== null);
+  return add.length ? t.replace(/^BEGIN:VEVENT/m, () => add.flatMap(z => zoneBlock(z, year)).join(nl) + nl + 'BEGIN:VEVENT') : t;
 }
 function zones(t, said) {
   const BLOCK = /^BEGIN:VTIMEZONE\r?\n[\s\S]*?^END:VTIMEZONE[ \t]*\r?\n?/gm, wrong = new Set(), year = +((/^DTSTART[^:\r\n]*:(\d{4})/m.exec(t.replace(BLOCK, '')) || [])[1] || 2027);
   for (const b of t.match(BLOCK) || []) {
-    const zone = (/^TZID:([^\r\n]+?)\s*$/m.exec(b) || [])[1], real = [0, 6].map(m => zone && away(zone, Date.UTC(year, m, 10))); if (real.includes(null) || !zone) continue;
+    const zone = (/^TZID:([^\r\n]+?)\s*$/m.exec(b) || [])[1], real = Array.from({ length: 12 }, (_, m) => zone && away(zone, Date.UTC(year, m, 10))); if (real.includes(null) || !zone) continue;
     const told = [...b.matchAll(/^TZOFFSETTO:([-+])(\d\d)(\d\d)/gm)].map(m => (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]));
     if (told.some(x => !real.includes(x))) wrong.add(zone);
   }
@@ -24,9 +61,10 @@ function zones(t, said) {
   t = t.replace(/^BEGIN:VEVENT\r?\n[\s\S]*?^END:VEVENT[ \t]*$/gm, ev => (/^RRULE/m.test(ev) ? ev : ev.replace(/^(DTSTART|DTEND);TZID="?([^":;\r\n]+)"?:(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)[ \t]*$/gm, (m, k, z, ...d) => {
     if (!wrong.has(z)) return m; const at = Date.UTC(+d[0], d[1] - 1, +d[2], +d[3], +d[4], +d[5]); let ms = at - away(z, at) * 60000; ms = at - away(z, ms) * 60000;
     return `${k}:${new Date(ms).toISOString().replace(/[-:]|\.\d+/g, '')}`; })));
+  t = withBlocks(t);                                         // a repeated event keeps its zone, and the right hours of it
   if (t === before) return t;
-  if (bad.length) said.push(`the hours of the time zone ${bad.join(', ')} were wrong and are taken out; the times are in UTC now and show right in the user's calendar`);
-  if (missing.size) said.push(`the time zone ${[...missing].join(', ')} was named but not in the file; the times are in UTC now and show right in the user's calendar`);
+  if (bad.length) said.push(`the hours of the time zone ${bad.join(', ')} were wrong and are put right; the times show right in the user's calendar`);
+  if (missing.size) said.push(`the time zone ${[...missing].join(', ')} was named but not in the file; that is mended, and the times show right in the user's calendar`);
   return t;
 }
 function mend(text, now = new Date()) {
@@ -42,6 +80,7 @@ function mend(text, now = new Date()) {
   // 2.215: an alarm that stands after its event instead of in it is dropped by calendars (seen: "remind me a day before", and it would never have rung)
   t = t.replace(/^END:VEVENT[ \t]*\r?\n((?:\s*BEGIN:VALARM[ \t]*\r?\n(?:(?!END:VALARM|BEGIN:)[^\n]*\n)*END:VALARM[ \t]*\r?\n)+)/gm, (m, alarms) => { said.push('the alarm stood outside its event and is in it now'); return alarms + m.slice(0, m.length - alarms.length); });
   t = zones(t, said);
+  const own = zoned(t); if (own !== t) { t = withBlocks(own); said.push(`the times had no time zone and are in the user's own now, ${here()}`); }
   return { text: t, said: [...new Set(said)] };
 }
 // 2.215: when each event starts and rings, on the user's own clock: said to the model after it wrote the file, so that a wrong hour or day shows itself
@@ -66,6 +105,11 @@ function ahead(words) {
   if (all.length || /\b(?:before|earlier|ahead|advance|innan|före|förväg|tidigare)\b/u.test(t)) return /\b(?:the day before|dagen innan|dagen före)\b/u.test(t) && !all.length ? 1440 : null;
   return /^\s*(?:(?:hi|hey|hej|please|can you|could you|kan du)[ ,]+)*(?:remind me|påminn mig)\b/u.test(t) && /\d|\bnoon\b/.test(t) ? 0 : null;
 }
+// Is that hour of the day in the words? "10", "10:00", "9.30", "2 pm"; a number up to 12 can be meant for the afternoon.
+const clock = (words, d) => [...String(words || '').matchAll(/(?<![\d.:,])(\d{1,2})(?:[:.](\d\d))?(?![\d:])(?!\s*(?:min|h\b|hour|tim|day|dag|week|veck))\s*(am|pm)?/gi)].some(m => { const h = +m[1], min = +(m[2] || 0), p = (m[3] || '').toLowerCase(); return min === d.getMinutes() && (p ? h % 12 + (p === 'pm' ? 12 : 0) === d.getHours() : h === d.getHours() || (h <= 12 && h % 12 === d.getHours() % 12)); });
+// The one day of the week the user named (0: Sunday), else null. Seen: "on Tuesday" put on a Wednesday and called Tuesday in the answer.
+const DAYS = ['sunday|söndag', 'monday|måndag', 'tuesday|tisdag', 'wednesday|onsdag', 'thursday|torsdag', 'friday|fredag', 'saturday|lördag'].map(d => new RegExp(`(?<!\\p{L})(?:${d})(?:s|en|ar)?(?!\\p{L})`, 'iu'));
+const weekday = words => { const w = String(words || ''), hit = DAYS.flatMap((re, i) => (re.test(w) ? [i] : [])); return hit.length === 1 && !/(?<!\p{L})(?:before|after|innan|före|efter)\s+(?:next |nästa )?\p{L}*day\b|(?<!\p{L})(?:före|efter|innan)\s+\p{L}+dag/iu.test(w) ? hit[0] : null; };
 const trigger = m => (!m ? 'PT0S' : m % 1440 === 0 ? `-P${m / 1440}D` : m % 60 === 0 ? `-PT${m / 60}H` : `-PT${m}M`);
 function times(text, now = new Date(), words = '', tool = false) {   // tool: made by make_reminder, and put right with it
   if (typeof text !== 'string' || !/^BEGIN:VCALENDAR\s*$/m.test(text)) return '';
@@ -84,8 +128,13 @@ function times(text, now = new Date(), words = '', tool = false) {   // tool: ma
   if (!out.length) return '';
   // the alarm that was asked for in plain words, held against the one in the file (seen: a day before at 08:00 for an event at 9.30; 15 minutes before for "at 9")
   const want = all.length === 1 && first && !first.start.day ? ahead(words) : null, right = want === null ? null : new Date(+first.start.at - want * 60000);
-  const alarm = right && !first.rings.some(r => +r === +right) ? `The user asked for the alarm at ${said(right)}: if the event's own time is right, that is ${tool ? `"alarm": ${want}. Call make_reminder again` : `TRIGGER:${trigger(want)} in the event. Put it right`}. ` : '';
-  return `Once the user opens the file, their calendar has: ${out.slice(0, 5).join('; ')}${out.length > 5 ? `; and ${out.length - 5} more` : ''}. ${alarm}` + (old.length
+  // 2.216: the event put at the hour of its alarm (seen: "15 minutes before the meeting at 10" as an event at 09:45)
+  const meant = want ? new Date(+first.start.at + want * 60000) : null, moved = meant && clock(words, meant) && !clock(words, first.start.at) ? `The user's event is at ${said(meant).slice(-5)}, not ${said(first.start.at).slice(-5)}, which is when it should ring: ${tool ? `call make_reminder again with "start": "${said(meant).slice(4)}" and "alarm": ${want}` : `put the event at ${said(meant)} with TRIGGER:${trigger(want)}`}. ` : '';
+  const alarm = moved || (right && !first.rings.some(r => +r === +right) ? `The user asked for the alarm at ${said(right)}: if the event's own time is right, that is ${tool ? `"alarm": ${want}. Call make_reminder again` : `TRIGGER:${trigger(want)} in the event. Put it right`}. ` : '');
+  const named = all.length === 1 && first ? weekday(words) : null, off = named === null ? 0 : (named - first.start.at.getDay() + 7) % 7, near = !!off && new Date(first.start.at.getFullYear(), first.start.at.getMonth(), first.start.at.getDate() + (off > 3 ? off - 7 : off));
+  if (near && dayOf(near) < dayOf(now)) near.setDate(near.getDate() + 7);
+  const day = off ? `The user said ${near.toLocaleDateString('en-GB', { weekday: 'long' })}, and ${dayOf(first.start.at)} is a ${first.start.at.toLocaleDateString('en-GB', { weekday: 'long' })}: the ${near.toLocaleDateString('en-GB', { weekday: 'long' })} is ${dayOf(near)}. ${tool ? 'Call make_reminder again' : 'Write the file again'} with that day. ` : '';
+  return `Once the user opens the file, their calendar has: ${out.slice(0, 5).join('; ')}${out.length > 5 ? `; and ${out.length - 5} more` : ''}. ${day}${alarm}` + (old.length
     ? `${old.slice(0, 3).join(', ')}${old.length > 3 ? ` and ${old.length - 3} more` : ''} ${old.length > 1 ? 'are' : 'is'} on a day that has passed: today is ${dayOf(now)}. Unless the user meant a past day, ${tool ? 'call make_reminder again' : 'write the file again'} with the right date.`
     : `If a day or time is not what the user asked for, ${tool ? 'call make_reminder again' : 'write the file again'}.`);
 }
@@ -96,11 +145,11 @@ function instead(said, file) {
   return 'Not made: the user asked for a calendar file, which no calendar can read from a document. Make it with make_reminder.';
 }
 // 2.216: make_reminder. The model gives what and when, Oakbloom writes the file (by hand it cost 1,200 to 1,900 written tokens, and hours and alarms came
-// out wrong). The times stand without a zone: every calendar then takes them as the user's own clock, also after the clocks change.
+// out wrong). The times stand in this computer's own zone, so a repeated event stays at its hour when the clocks change.
 const DEF = { type: 'function', function: { name: 'make_reminder',
-  description: 'Make a calendar file (.ics) of reminders or events. The user opens it and their calendar rings; you cannot.',
+  description: 'Make a calendar file (.ics) of events. The user opens it and their calendar rings; you cannot.',
   parameters: { type: 'object', properties: { events: { type: 'array', items: { type: 'object', properties: {
-    title: { type: 'string' }, start: { type: 'string', description: '"2027-01-31 09:00", local time; a whole day: only the date' }, end: { type: 'string' },
+    title: { type: 'string' }, start: { type: 'string', description: 'Of the event itself, local: "2027-01-31 09:00"; whole day: the date' }, end: { type: 'string' },
     alarm: { type: 'integer', description: 'Minutes before, if asked; else 0' },
     repeat: { type: 'string', description: '"FREQ=WEEKLY;BYDAY=MO"' }, place: { type: 'string' }, notes: { type: 'string' } }, required: ['title', 'start'] } } }, required: ['events'] } } };
 function when(v) {                                           // { d, day } or null
@@ -135,6 +184,7 @@ function made(args, now = new Date()) {                      // { path, content 
     out.push('BEGIN:VEVENT', `UID:${uid}@oakbloom`, `DTSTAMP:${stamp}`, ...body, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${inText(title)}`, `TRIGGER:${ring < 0 ? '-' : ''}${m % 1440 === 0 && m ? `P${m / 1440}D` : m % 60 === 0 && m ? `PT${m / 60}H` : `PT${m}M`}`, 'END:VALARM', 'END:VEVENT');
   }
   const name = String(list[0].title).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-$/, '') || 'reminder';
-  return { path: `${list.length > 1 ? `${name}-and-${list.length - 1}-more` : name}.ics`, content: [...out, 'END:VCALENDAR'].map(folded).join('\r\n') + '\r\n', n: list.length };
+  return { path: `${list.length > 1 ? `${name}-and-${list.length - 1}-more` : name}.ics`, content: withBlocks(zoned([...out, 'END:VCALENDAR'].join('\r\n'))).split('\r\n').map(folded).join('\r\n') + '\r\n', n: list.length };
 }
-module.exports = { DEF, made, times, ahead, mend, instead };
+const words = t => (String(t).match(/^SUMMARY:[^\r\n]*/gm) || []).flatMap(l => l.slice(8).toLowerCase().match(/\p{L}{3,}/gu) || []);   // of the titles
+module.exports = { DEF, made, words, times, ahead, mend, instead };

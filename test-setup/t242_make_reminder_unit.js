@@ -5,8 +5,8 @@ const assert = require('assert'), fs = require('fs'), os = require('os'), path =
 const ics = L('ics'), agent = L('agent'), { makeTools } = L('tools'), now = new Date(2026, 11, 31, 10);
 const one = (e, n) => ics.made({ events: [e] }, n || now), has = (e, re) => assert.match(one(e).content, re);
 // times, alarms, whole days, repeats
-has({ title: 'Call Eva; now, please', start: '2027-01-07 09:00', alarm: 60 }, /DTSTART:20270107T090000\r\nDTEND:20270107T093000\r\nSUMMARY:Call Eva\\; now\\, please\r\n[\s\S]*TRIGGER:-PT1H\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n$/);
-has({ title: 'a', start: '2027-01-07T09:00' }, /TRIGGER:PT0M/); has({ title: 'a', start: '2027-01-07 09:00', alarm: 1440 }, /TRIGGER:-P1D/); has({ title: 'a', start: '2027-01-07 23:50' }, /DTEND:20270108T002000/);
+has({ title: 'Call Eva; now, please', start: '2027-01-07 09:00', alarm: 60 }, /DTSTART;TZID=Europe\/Stockholm:20270107T090000\r\nDTEND;TZID=Europe\/Stockholm:20270107T093000\r\nSUMMARY:Call Eva\\; now\\, please\r\n[\s\S]*TRIGGER:-PT1H\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n$/);
+has({ title: 'a', start: '2027-01-07T09:00' }, /TRIGGER:PT0M/); has({ title: 'a', start: '2027-01-07 09:00', alarm: 1440 }, /TRIGGER:-P1D/); has({ title: 'a', start: '2027-01-07 23:50' }, /DTEND;TZID=Europe\/Stockholm:20270108T002000/);
 has({ title: 'Bins', start: '2027-12-31', repeat: 'weekly' }, /DTSTART;VALUE=DATE:20271231\r\nDTEND;VALUE=DATE:20280101\r\nRRULE:FREQ=WEEKLY\r\n[\s\S]*TRIGGER:PT9H/);
 has({ title: 'a', start: '2027-01-07', alarm: 1440 }, /TRIGGER:-PT15H/); has({ title: 'a', start: '2027-01-07', repeat: 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=6' }, /RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=6\r\n/);
 for (const l of one({ title: 'å'.repeat(200), start: '2027-01-07' }).content.split('\r\n')) assert(Buffer.byteLength(l) <= 75 && !l.includes('\ufffd'), l);
@@ -14,9 +14,25 @@ for (const [e, re] of [[{ start: '2027-01-07' }, /title/], [{ title: 'a', start:
 assert.equal(one({ title: '../../Ring Åsa!', start: '2027-01-07' }).path, 'ring-åsa.ics'); assert.equal(ics.made({ events: [{ title: 'A b', start: '2027-01-07' }, { title: 'C', start: '2027-01-08' }] }).path, 'a-b-and-1-more.ics');
 assert.equal(one({ title: 'a', start: '2027-01-07' }).content, one({ title: 'a', start: '2027-01-07' }, new Date(2026, 11, 31, 11)).content, 'the same call is the same step');
 for (const [t, n] of [['Påminn mig varje måndag kl 7.30, en kvart innan.', 15], ['Remind me a quarter of an hour before', 15], ['Remind me half an hour before', 30], ['påminn mig en halvtimme före', 30], ['Påminn mig en timme innan', 60], ['Påminn mig kvart över nio', null]]) assert.equal(ics.ahead(t), n, t);
+// the zone of this computer stands in the file, with its rules (GNOME Calendar shows a time without one an hour off)
+const week = one({ title: 'a', start: '2027-01-07 09:00', repeat: 'FREQ=WEEKLY;UNTIL=20270601' });
+has({ title: 'a', start: '2027-01-07 09:00' }, /BEGIN:VTIMEZONE\r\nTZID:Europe\/Stockholm\r\nBEGIN:DAYLIGHT\r\nDTSTART:20260329T020000\r\nTZOFFSETFROM:\+0100\r\nTZOFFSETTO:\+0200\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nDTSTART:20261025T030000\r\n[\s\S]*BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT/);
+assert.match(week.content, /UNTIL=20270601T215959Z/); assert(!/VTIMEZONE/.test(one({ title: 'a', start: '2027-01-07' }).content), 'a whole day has no zone');
+assert.deepEqual(ics.mend(week.content), { text: week.content, said: [] });
+const loose = ics.mend('BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nDTSTAMP:20260101T000000Z\nDTSTART:20270107T090000\nRRULE:FREQ=DAILY\nEXDATE:20270108T090000\nEND:VEVENT\nEND:VCALENDAR\n');
+assert.match(loose.text, /END:VTIMEZONE\nBEGIN:VEVENT[\s\S]*DTSTART;TZID=Europe\/Stockholm:20270107T090000\n[\s\S]*EXDATE;TZID=Europe\/Stockholm:/); assert.match(loose.said[0], /no time zone/);
+for (const [z, re] of [['America/New_York', /BYMONTH=3;BYDAY=2SU[\s\S]*BYMONTH=11;BYDAY=1SU/], ['Asia/Kolkata', /TZOFFSETTO:\+0530\nEND:STANDARD\nEND:VTIMEZONE/], ['Asia/Jerusalem', /DTSTART:20270326T020000/]]) assert.match(ics.mend(`BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nDTSTAMP:20260101T000000Z\nDTSTART;TZID=${z}:20270107T090000\nRRULE:FREQ=DAILY\nEND:VEVENT\nEND:VCALENDAR\n`).text, re, z);
+// the event put at the hour of its alarm: the note names the event's own time (three questions of a real test round)
+for (const [q, start, re] of [['Påminn mig en kvart innan mötet med banken på måndag kl 10.', '2027-01-04 09:45', /is at 10:00, not 09:45.*"start": "2027-01-04 10:00" and "alarm": 15/], ['I have a job interview on Tuesday at 1 pm. Remind me half an hour before.', '2027-01-05 12:30', /"start": "2027-01-05 13:00" and "alarm": 30/], ['Påminn mig 30 minuter innan tvättiden på lördag kl 15.', '2027-01-02 14:30', /"start": "2027-01-02 15:00" and "alarm": 30/]]) {
+  assert.match(ics.times(one({ title: 'a', start }).content, now, q, true), re); assert(!/user's event|asked for the alarm/.test(ics.times(one({ title: 'a', start: /"start": "([^"]+)/.exec(re.source)?.[1] || start, alarm: +/(\d+)\/?$/.exec(re.source)[1] }).content, now, q, true)), q);
+}
+// the day of the week the user named
+const on = (q, start) => ics.times(one({ title: 'a', start }).content, now, q, true);
+assert.match(on('I have a job interview on Tuesday at 1 pm.', '2027-01-06 13:00'), /said Tuesday, and 2027-01-06 is a Wednesday: the Tuesday is 2027-01-05\. Call make_reminder again/); assert.match(on('Tvättid på lördag kl 15', '2027-01-03 15:00'), /the Saturday is 2027-01-02/); assert.match(on('on Tuesday at 9', '2027-01-01 09:00'), /the Tuesday is 2027-01-05/);
+for (const [q, s] of [['on Tuesday at 1 pm', '2027-01-05 13:00'], ['remind me on Monday about the dinner on Friday', '2027-01-06 13:00'], ['the day before Tuesday', '2027-01-04 09:00'], ['dagen före tisdag', '2027-01-04 09:00'], ['tomorrow at 9', '2027-01-01 09:00'], ['varje fredag', '2027-01-01']]) assert(!/The user said/.test(on(q, s)), q);
 // a whole answer
-async function go(said, calls, folder) {
-  const rows = [{ id: 1, role: 'user', content: said, data: {} }], asked = [], steps = []; let id = 1, step = 0;
+async function go(said, calls, folder, past = []) {
+  const rows = [...past, { id: 1, role: 'user', content: said, data: {} }], asked = [], steps = []; let id = 1, step = 0;
   const store = { messages: () => rows, addMessage: (c, role, content, data) => { rows.push({ id: ++id, role, content, data: data || {} }); return id; }, getChat: () => null };
   const tools = makeTools({ web: false, chatId: 'c', ...folder });
   const llama = { streamChat: async () => { const c = calls[step++]; return { content: c ? '' : 'Ready. Open the file.', thinking: '', toolCalls: c ? [{ id: 'c' + step, name: 'make_reminder', arguments: JSON.stringify(c) }] : [], finishReason: c ? 'tool_calls' : 'stop', stats: {} }; } };
@@ -34,6 +50,13 @@ async function go(said, calls, folder) {
     assert.equal(r.steps.filter(s => s.status === 'done').pop().file, 'call-the-bank.ics'); assert(r.rows.some(x => x.role === 'assistant' && /make_reminder/.test(JSON.stringify(x.data)) && !/VCALENDAR/.test(JSON.stringify(x.data))), 'the model keeps its own short call');
   }
   assert.equal(woke, 0);
+  // told wrong, then right under another title: one file, the right one
+  for (const k of Object.keys(disk)) delete disk[k];
+  const fix = await go('Remind me 30 minutes before the laundry on Saturday at 15.', [{ events: [{ title: 'Laundry soon', start: '2099-01-03 14:30', alarm: 30 }] }, { events: [{ title: 'Laundry', start: '2099-01-03 15:00', alarm: 30 }] }, { events: [{ title: 'Laundry money', start: '2099-01-03 16:00' }] }], { files });
+  assert.match(fix.told[0], /is at 15:00, not 14:30/); assert.deepEqual(Object.keys(disk).sort(), ['laundry-money.ics', 'laundry-soon.ics']); assert.match(disk['laundry-soon.ics'], /T150000/);
+  for (const k of Object.keys(disk)) delete disk[k];
+  const again = await go('Make it 10 minutes instead.', [{ events: [{ title: 'Laundry soon', start: '2099-01-07 15:00', alarm: 10 }] }], { files }, [{ id: -2, role: 'user', content: 'x', data: {} }, { id: -1, role: 'tool', content: 'Created laundry.ics (Calendar file, 1 event).', data: { name: 'make_reminder' } }]);
+  assert.match(again.told.pop(), /made earlier in this chat: laundry\.ics\. If the new file takes its place, tell the user to open only laundry-soon\.ics/);
   // on the computer itself: offered when it is spoken of
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't242-')), comp = said => L('computer').make({ dataDir: path.join(dir, 'data') }).forChat('c', { base: dir, said });
   const names = said => makeTools({ web: false, workspace: comp(said) }).definitions().map(d => d.function.name);
