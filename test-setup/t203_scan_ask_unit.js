@@ -181,5 +181,11 @@ async function job(words, script, { attached = true, before = false, named = fal
   ok(/partsList: partsNow/.test(core), 'core.js hands the Parts folder list to the answer');
   const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'core', 'lib', 'agent.js'), 'utf8');
   ok(!/scanask|plain words/i.test(src.slice(src.indexOf('function systemPrompt'), src.indexOf('function continuesText'))), 'nothing new in the fixed text for the model');
+// 2.215: a page or a document asked for in a chat with a 3D file: all tools are offered, for CAD work only the few
+{ const S = require('../app/core/lib/scanask'), a = require('assert'), u = (...t) => t.map(content => ({ role: 'user', content, data: null }));
+  for (const t of ['Make a web page that shows the sizes', 'Look at the page and tell me what is wrong', 'Gör ett litet spel', 'Skriv måtten i ett kalkylark', 'Save it as a PDF']) a(S.otherJob(u('Make a CAD part from this scan', t, 'bigger button')), t);
+  for (const t of ['Make a CAD part from this scan', 'Make the foot 3 mm thicker', 'Gör hålen 5 mm', 'Hur stor är delen?', 'Save it as STEP and STL', 'Make the page-turner arm 3 mm wider']) a(!S.otherJob(u(t)), t);
+  a(!S.otherJob(u('Make a game', 'a', 'b', 'c'))); a(!S.otherJob([{ role: 'user', content: 'open the page', data: { hidden: true } }])); }
+
   console.log('t203_scan_ask_unit: ' + n + ' passed');
 })().catch(e => { console.error(e); process.exit(1); });

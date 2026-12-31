@@ -112,13 +112,13 @@ print(abs(D._swept(b, 'round', 2, e).Volume() - b.fillet(2, [e]).Volume()) < 1e-
   q = await batch([...box, ...drill('hx', 'YZ', 25).slice(0, 2), ['sketch.circle.center', { sketch: 'hx', center: [0, 80], diameter: 3 }], ['solid.extrude', { sketch: 'hx', operation: 'cut', through_all: true, direction: 'symmetric' }]]); ok(q.ok && /1 of the 2 outlines of this cut miss/.test(q.text), q.text);
   const lump = (x, z, d) => [['sketch.create', { name: 'l', plane: 'XY', offset: z }], ['sketch.circle.center', { sketch: 'l', center: [x, 0], diameter: 4 }], ['solid.extrude', { sketch: 'l', distance: d, operation: 'join' }]];
   q = await batch([...box, ...lump(30, 0, 5)]); ok(q.ok && /does not touch the part/.test(q.text), q.text);
-  q = await batch([...box, ...lump(0, 50, 5)]); ok(q.ok && !/notes/.test(q.text), 'a boss on the top face is one part: ' + q.text);
+  q = await batch([...box, ...lump(0, 50, 5)]); ok(q.ok && !/step \d+ \(solid/.test(q.text), 'a boss on the top face is one part: ' + q.text);
   q = await batch([...box, ...lump(0, 10, 5)]); ok(!q.ok && /adds nothing/.test(q.text), q.text);
   // 2.204: a cut that ends inside the part says how deep it is; one that comes out does not. Several named sizes at once.
   const pit = (distance, direction) => [['sketch.create', { name: 'pit', plane: 'XY' }], ['sketch.circle.center', { sketch: 'pit', center: [0, 0], diameter: 3 }], ['solid.extrude', { sketch: 'pit', operation: 'cut', distance, ...(direction ? { direction } : {}) }]];
   q = await batch([...box, ...pit(50, 'symmetric')]); ok(q.ok && /this cut is 25 mm deep and does not go through the part/.test(q.text), q.text);
   q = await batch([...box, ...pit(10)]); ok(q.ok && /this cut is 10 mm deep and does not go/.test(q.text), q.text);
-  for (const [d, w] of [[50], [60], [100, 'symmetric']]) { q = await batch([...box, ...pit(d, w)]); ok(q.ok && !/notes/.test(q.text), `${d} ${w}: ${q.text}`); }
+  for (const [d, w] of [[50], [60], [100, 'symmetric']]) { q = await batch([...box, ...pit(d, w)]); ok(q.ok && !/step \d+ \(solid/.test(q.text), `${d} ${w}: ${q.text}`); }
   q = await batch([...box, ...drill('low', 'YZ', 0)]); ok(q.ok && /hangs over the side of the part, .*z -1\.5 to 1\.5/.test(q.text), q.text);
   q = await batch([...box, ...drill('in', 'YZ', 1.5)]); ok(q.ok && !/hangs over/.test(q.text), q.text);
   q = await batch([...box, ['parameters.add', { changes: { a: '10 mm', b: 'a / 2' } }]]); ok(q.ok, q.text); ok(/"b"[^}]*5/.test((await call('parameters.list', {})).text), 'both are there');

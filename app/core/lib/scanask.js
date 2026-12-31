@@ -93,4 +93,9 @@ function job({ text = '', attached = [], earlier = [], parts = [], before = '' }
   return old.length === 1 && !said.length ? { file: old[0], where: 'attached' } : null;
 }
 
-module.exports = { named, ask, job, next, too, apart };
+// 2.215: a chat with a 3D file leaves out the tools that CAD work never needs (makeTools, lean). Asked for a page, a game or a document in
+// such a chat, the model then said that it cannot open a page at all. One of the user's last three messages names such a thing: all tools.
+const OTHER = /(?<![\p{L}\d])(?:web ?(?:pages?|sites?|sida[n]?|sidor)|webb?(?:sid(?:a|an|or)|plats(?:en)?)|hemsida[n]?|home ?page|html|(?:the|a|this|that|my) page(?!-)|sidan|games?|spel(?:et)?|excel|xlsx|spreadsheets?|kalkylark(?:et)?|word(?:-| )?(?:document|dokument|fil|file)|docx|pptx|powerpoint|presentation(?:en)?|pdf|python|javascript)(?![\p{L}\d])/iu;
+const otherJob = rows => rows.filter(m => m.role === 'user' && !(m.data && m.data.hidden)).slice(-3).some(m => OTHER.test(String(m.content || '')));
+
+module.exports = { otherJob, named, ask, job, next, too, apart };
