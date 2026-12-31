@@ -66,7 +66,7 @@ function ahead(words) {
   return /^\s*(?:(?:hi|hey|hej|please|can you|could you|kan du)[ ,]+)*(?:remind me|påminn mig)\b/u.test(t) && /\d|\bnoon\b/.test(t) ? 0 : null;
 }
 const trigger = m => (!m ? 'PT0S' : m % 1440 === 0 ? `-P${m / 1440}D` : m % 60 === 0 ? `-PT${m / 60}H` : `-PT${m}M`);
-function times(text, now = new Date(), words = '') {
+function times(text, now = new Date(), words = '', tool = false) {   // tool: made by make_reminder, and put right with it
   if (typeof text !== 'string' || !/^BEGIN:VCALENDAR\s*$/m.test(text)) return '';
   const all = text.match(/^BEGIN:VEVENT\r?\n[\s\S]*?^END:VEVENT/gm) || [], out = [], old = []; let first = null;
   for (const ev of all) {
@@ -83,15 +83,57 @@ function times(text, now = new Date(), words = '') {
   if (!out.length) return '';
   // the alarm that was asked for in plain words, held against the one in the file (seen: a day before at 08:00 for an event at 9.30; 15 minutes before for "at 9")
   const want = all.length === 1 && first && !first.start.day ? ahead(words) : null, right = want === null ? null : new Date(+first.start.at - want * 60000);
-  const alarm = right && !first.rings.some(r => +r === +right) ? `The user asked for the alarm at ${said(right)}: if the event's own time is right, that is TRIGGER:${trigger(want)} in the event. Put it right. ` : '';
+  const alarm = right && !first.rings.some(r => +r === +right) ? `The user asked for the alarm at ${said(right)}: if the event's own time is right, that is ${tool ? `"alarm": ${want}. Call make_reminder again` : `TRIGGER:${trigger(want)} in the event. Put it right`}. ` : '';
   return `Once the user opens the file, their calendar has: ${out.slice(0, 5).join('; ')}${out.length > 5 ? `; and ${out.length - 5} more` : ''}. ${alarm}` + (old.length
-    ? `${old.slice(0, 3).join(', ')}${old.length > 3 ? ` and ${old.length - 3} more` : ''} ${old.length > 1 ? 'are' : 'is'} on a day that has passed: today is ${dayOf(now)}. Unless the user meant a past day, write the file again with the right date.`
-    : 'If a day or time is not what the user asked for, write the file again.');
+    ? `${old.slice(0, 3).join(', ')}${old.length > 3 ? ` and ${old.length - 3} more` : ''} ${old.length > 1 ? 'are' : 'is'} on a day that has passed: today is ${dayOf(now)}. Unless the user meant a past day, ${tool ? 'call make_reminder again' : 'write the file again'} with the right date.`
+    : `If a day or time is not what the user asked for, ${tool ? 'call make_reminder again' : 'write the file again'}.`);
 }
 // A calendar file was asked for, and a document is about to be made: what to do instead, else ''.
 const ASKS = /\b(?:calendar (?:file|invite|entry|event)|\.?ics\b|ical(?:endar)?)|kalender(?:fil|händelse|inbjudan)/i;
 function instead(said, file) {
   if (!/\.(pdf|docx|xlsx|pptx)$/i.test(String(file || '').trim()) || !ASKS.test(said) || /\b(?:pdf|word|excel|powerpoint|docx|xlsx|pptx|document|dokument)\b/i.test(said)) return '';
-  return 'Not made: the user asked for a calendar file, which no calendar can read from a document. Write a text file that ends in .ics with write_file: BEGIN:VCALENDAR, VERSION:2.0, PRODID, BEGIN:VEVENT, UID, DTSTAMP, DTSTART, DTEND, SUMMARY; for a reminder the day before BEGIN:VALARM, ACTION:DISPLAY, DESCRIPTION, TRIGGER:-P1D, END:VALARM; then END:VEVENT, END:VCALENDAR.';
+  return 'Not made: the user asked for a calendar file, which no calendar can read from a document. Make it with make_reminder.';
 }
-module.exports = { times, ahead, mend, instead };
+// 2.216: make_reminder. The model gives what and when, Oakbloom writes the file (by hand it cost 1,200 to 1,900 written tokens, and hours and alarms came
+// out wrong). The times stand without a zone: every calendar then takes them as the user's own clock, also after the clocks change.
+const DEF = { type: 'function', function: { name: 'make_reminder',
+  description: 'Make a calendar file (.ics) of reminders or events. The user opens it and their calendar rings; you cannot.',
+  parameters: { type: 'object', properties: { events: { type: 'array', items: { type: 'object', properties: {
+    title: { type: 'string' }, start: { type: 'string', description: '"2027-01-31 09:00", local time; a whole day: only the date' }, end: { type: 'string' },
+    alarm: { type: 'integer', description: 'Minutes before' },
+    repeat: { type: 'string', description: '"FREQ=WEEKLY;BYDAY=MO"' }, place: { type: 'string' }, notes: { type: 'string' } }, required: ['title', 'start'] } } }, required: ['events'] } } };
+function when(v) {                                           // { d, day } or null
+  const m = /^\s*(\d{4})-(\d\d?)-(\d\d?)(?:[T ]+(\d\d?)[:.](\d\d)(?::\d\d(?:\.\d+)?)?\s*(Z|[-+]\d\d:?\d\d)?)?\s*$/i.exec(String(v ?? '')); if (!m) return null;
+  const n = [+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)], d = new Date(...n);
+  if (d.getMonth() !== n[1] || d.getDate() !== n[2] || n[3] > 23 || n[4] > 59) return null;
+  return { d, day: m[4] === undefined, n };
+}
+const flat = w => `${w.n[0]}${two(w.n[1] + 1)}${two(w.n[2])}` + (w.day ? '' : `T${two(w.n[3])}${two(w.n[4])}00`), later = (w, days, min) => { const d = new Date(Date.UTC(...w.n) + (days * 1440 + min) * 60000); return { day: w.day, n: [d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes()] }; };
+const inText = s => String(s).trim().replace(/\\/g, '\\\\').replace(/([;,])/g, '\\$1').replace(/\r?\n/g, '\\n');
+// No line over 75 bytes (RFC 5545); a letter is never cut in two.
+const folded = l => { const out = []; let row = '', n = 0; for (const c of l) { const b = Buffer.byteLength(c); if (n + b > 74) { out.push(row); row = ' '; n = 1; } row += c; n += b; } return [...out, row].join('\r\n'); };
+const RULE = /^(?=[^\n]*\bFREQ=(?:HOURLY|DAILY|WEEKLY|MONTHLY|YEARLY)\b)[A-Z]+=[\w,+-]+(?:;[A-Z]+=[\w,+-]+)*$/;
+function made(args, now = new Date()) {                      // { path, content } or { error }
+  const list = Array.isArray(args && args.events) ? args.events : args && args.events && typeof args.events === 'object' ? [args.events] : args && args.title ? [args] : [];
+  if (!list.length) return { error: 'give "events": a list with "title" and "start" for each' };
+  if (list.length > 200) return { error: 'at most 200 events in one file' };
+  const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Oakbloom AI//EN', 'CALSCALE:GREGORIAN'], stamp = now.toISOString().slice(0, 10).replace(/-/g, '') + 'T000000Z';
+  for (const [i, e] of list.entries()) {
+    const at = `event ${i + 1}`, title = String((e && e.title) || '').trim(); if (!title) return { error: `${at} has no "title"` };
+    const start = when(e.start); if (!start) return { error: `${at}: "start" is ${JSON.stringify(e.start ?? null)}; write it as "2027-01-31 09:00", or "2027-01-31" for a whole day` };
+    let end = e.end == null || e.end === '' ? null : when(e.end); if (!end && e.end) return { error: `${at}: "end" is ${JSON.stringify(e.end)}; write it like "start"` };
+    if (end && end.day !== start.day) return { error: `${at}: give "start" and "end" both with a time, or both without` };
+    if (end && (start.day ? end.d < start.d : end.d <= start.d)) return { error: `${at}: "end" is not after "start"` };
+    end = start.day ? later(end || start, 1, 0) : end || later(start, 0, 30);                        // the day after the last one, as the format wants it
+    const alarm = e.alarm == null || e.alarm === '' ? 0 : Number(e.alarm); if (!Number.isInteger(alarm) || alarm < 0) return { error: `${at}: "alarm" is a whole number of minutes before the start, 0 or more` };
+    const rule = String(e.repeat || '').trim().replace(/^RRULE:/i, '').toUpperCase().replace(/;$/, ''), plain = /^(DAILY|WEEKLY|MONTHLY|YEARLY)$/.test(rule) ? `FREQ=${rule}` : rule;
+    if (plain && !RULE.test(plain)) return { error: `${at}: "repeat" is not a rule a calendar knows; write it like "FREQ=WEEKLY;BYDAY=MO"` };
+    const kind = start.day ? ';VALUE=DATE' : '', ring = start.day ? 540 - alarm : -alarm, m = Math.abs(ring);     // a whole day rings at nine that morning, or so long before that
+    const body = [`DTSTART${kind}:${flat(start)}`, `DTEND${kind}:${flat(end)}`, ...(plain ? [`RRULE:${plain}`] : []), `SUMMARY:${inText(title)}`, ...(e.place ? [`LOCATION:${inText(e.place)}`] : []), ...(e.notes ? [`DESCRIPTION:${inText(e.notes)}`] : [])];
+    const uid = crypto.createHash('sha1').update(body.join('\n')).digest('hex').slice(0, 32);         // the same event opened twice is one event
+    out.push('BEGIN:VEVENT', `UID:${uid}@oakbloom`, `DTSTAMP:${stamp}`, ...body, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${inText(title)}`, `TRIGGER:${ring < 0 ? '-' : ''}${m % 1440 === 0 && m ? `P${m / 1440}D` : m % 60 === 0 && m ? `PT${m / 60}H` : `PT${m}M`}`, 'END:VALARM', 'END:VEVENT');
+  }
+  const name = String(list[0].title).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-$/, '') || 'reminder';
+  return { path: `${list.length > 1 ? `${name}-and-${list.length - 1}-more` : name}.ics`, content: [...out, 'END:VCALENDAR'].map(folded).join('\r\n') + '\r\n', n: list.length };
+}
+module.exports = { DEF, made, times, ahead, mend, instead };

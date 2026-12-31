@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.215.0';
+const VERSION = '2.216.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -277,7 +277,7 @@ const workspace = require('./lib/workspace');
 // The workspace is offered to the model only when it exists and is sealed (checked at most once a minute).
 let wsCache = { at: 0, st: null }, nodeTried = false;
 const WSL_PENDING = path.join(DATA, 'wsl-pending.json');
-const VIEWABLE = /\.(html?|svg|png|jpe?g|gif|webp|bmp|pdf|txt|md|csv|json|docx|xlsx|pptx|mp3|wav|ogg|flac|m4a|mp4|webm|mkv|mov|avi)$/i;   // never .docm/.xlsm/.pptm (macros)
+const VIEWABLE = /\.(html?|svg|png|jpe?g|gif|webp|bmp|pdf|txt|md|csv|json|ics|docx|xlsx|pptx|mp3|wav|ogg|flac|m4a|mp4|webm|mkv|mov|avi)$/i;   // never .docm/.xlsm/.pptm (macros)
 async function fullStatus(fresh) {
   if (fresh || !wsCache.st || Date.now() - wsCache.at > 60000) {
     const st = await workspace.status().catch(e => ({ wsl: false, distro: false, error: e.message }));

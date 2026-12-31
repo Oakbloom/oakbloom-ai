@@ -638,6 +638,7 @@ header .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; 
 .doc-icon.excel { background: #217346; }
 .doc-icon.powerpoint { background: #b7472a; }
 .doc-icon.pdf { background: #a12b2b; font-size: .68em; }
+.doc-icon.calendar { background: #5b4a9c; }
 .doc-info { flex: 1 1 140px; min-width: 0; }
 .doc-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-sub { font-size: 12.5px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

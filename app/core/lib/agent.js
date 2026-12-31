@@ -240,7 +240,7 @@ function systemPrompt(tools, now = new Date(), files = null, memories = null, re
   }
   // 2.49 workspace on demand: without this line the model pasted pages and games into the chat instead of switching it on.
   if (names.has('use_workspace')) lines.push(
-    'To make a program, game, web page, chart, calendar (.ics) or data file, or to run code, first call use_workspace and then write the file there: do not paste a whole program or page into the chat. Charts of numbers are drawn by a Python script, not by hand.');
+    'To make a program, game, web page, chart or data file, or to run code, first call use_workspace and then write the file there: do not paste a whole program or page into the chat. Charts of numbers are drawn by a Python script, not by hand.');
   if (names.has('list_folder')) lines.push(
     'The user has connected some of their own folders (listed in the list_folder tool). You can look at them with list_folder, search_folders and read_local_file when the user asks about ' +
       'their files, notes, documents or projects there. They are read only: you cannot change, move or delete anything in them. To make a changed version, write a new file in the workspace ' +
@@ -1585,16 +1585,21 @@ async function run(opts) {
         if (real) { call = { ...call, name: real }; args = inner; }
         else noSuch = { ok: false, summary: 'closest names given', text: `Error: there is no tool called ${want.slice(0, 80) || '(no name)'}. The closest tools are:\n${closestTools(want, hiddenDefs.length ? hiddenDefs : fullDefs).join('\n')}\nRun one of these with call_tool and its exact name.` };
       }
+      // 2.216: make_reminder: from here on it is the calendar file it makes; the model's own call stays short in the chat.
+      let reminder = false;
+      if (call.name === 'make_reminder' && toolNames.includes('make_reminder') && args !== null) {
+        const c = ics.made(args); if (c.error) noSuch = { ok: false, notWritten: true, summary: 'not made', text: `Error: ${c.error}.` }; else { call = { ...call, name: 'create_document' }; args = { path: c.path, content: c.content }; reminder = true; }
+      }
       // 2.201: a JSON file's content is often given as the list or object itself; written as text it was "[object Object]".
       if (args && call.name === 'write_file' && args.content && typeof args.content === 'object') args = { ...args, content: `${JSON.stringify(args.content, null, 2)}\n` };
-      const known = n => toolNames.includes(n) || hiddenNames.includes(n);
+      const known = n => reminder || toolNames.includes(n) || hiddenNames.includes(n);
       // 2.72: a terminal command where the workspace has none (the standard one) runs into the "needs the Full
       // workspace" answer and its card, instead of a list of the closest tool names.
       const shellCall = !known(call.name) && SHELL_NAMES.test(call.name) && (toolNames.includes('run_python') || toolNames.includes('use_workspace'));
       const stepName = shellCall ? 'Running a command' : known(call.name) || (early && call.name === 'find_tool') ? tools.label(call.name, args || {}) : `No tool called ${String(call.name).slice(0, 60)}`;
       emit({ type: 'step', id: call.id, name: call.name, args: args || {}, status: 'running', label: stepName });
       let result, wanted = null, calendar = '';
-      if (args && /\.ics$/i.test(String(args.path || '').trim()) && typeof args.content === 'string') { const c = ics.mend(args.content); if (c.said.length) { args = { ...args, content: c.text }; calendar = `\nOakbloom put right in the calendar file: ${c.said.join('; ')}.`; } const old = ics.times(args.content, new Date(), asked()); if (old) calendar += `\n[Oakbloom note: ${old}]`; }
+      if (args && /\.ics$/i.test(String(args.path || '').trim()) && typeof args.content === 'string') { const c = ics.mend(args.content); if (c.said.length) { args = { ...args, content: c.text }; calendar = `\nOakbloom put right in the calendar file: ${c.said.join('; ')}.`; } const old = ics.times(args.content, new Date(), asked(), reminder); if (old) calendar += `\n[Oakbloom note: ${old}]`; }
       // 2.33: a Word, Excel or PowerPoint file whose name is taken by another chat gets the next free name, so the
       // model need not write it all again (and small models do not say it is done when it was not written).
       if (args && (call.name === 'create_document' || call.name === 'write_file') && typeof args.path === 'string' && tools.fileExists && !touchedHere(store.messages(chatId), args.path) && (await tools.fileExists(args.path)) === true) {
@@ -1682,7 +1687,7 @@ async function run(opts) {
         }
       }
       if (!refused && args && call.name === 'remember') { const t = callfix.notAFact(asked()) || callfix.onlyThisAnswer(args.fact, store.messages(chatId).filter(m => m.role === 'user').map(m => String(m.content || '')).join('\n')); if (t) refused = { ok: true, notWritten: true, summary: 'not a lasting fact', text: t }; }
-      if (!refused && args && call.name === 'create_document') { const t = ics.instead(String((store.messages(chatId).filter(m => m.role === 'user').pop() || {}).content || ''), args.path); if (t) refused = { ok: false, notWritten: true, summary: 'a calendar file was asked for', text: t }; }
+      if (!refused && !reminder && args && call.name === 'create_document') { const t = ics.instead(String((store.messages(chatId).filter(m => m.role === 'user').pop() || {}).content || ''), args.path); if (t) refused = { ok: false, notWritten: true, summary: 'a calendar file was asked for', text: t }; }
       // 2.209: one asked-for change of a picture, made a second time on its own result (seen: twice the time, "I called it twice by mistake").
       if (!refused && args && call.name === 'edit_picture') {
         if (toolNames.some(n => n === 'run_python' || n === 'use_workspace') && plainEdit(args.instruction, asked())) refused = { ok: true, notWritten: true, summary: 'done on the photo itself', text: 'Not run: the picture model draws the whole photo anew, in another size. This change is made on the photo itself: with run_python and Pillow (convert("L"); ImageEnhance for light, contrast, colour and sharpness; warmer is a little more red and a little less blue; crop, resize; to straighten, rotate by a few degrees and crop the empty corners; if it is already straight, say so). Keep its size unless the user asked for another, save it under a clear name, and look at it with look_at_page before you say how it came out.' };

@@ -1,6 +1,7 @@
 // 2.47: the fixed text every chat starts with (instructions + tool list) must stay inside its budget.  node t47_budget_unit.js
 // Every token of fixed text is read by the model before it can do anything, and leaves less room for the chat itself.
 // When this test fails: shorten the text you added (or something else), or raise the budget in the same PR and say why.
+// 2.216: +190 in chats that can save files, for make_reminder: a yes of the user; each reminder saves 1,200 to 1,900 written tokens.
 // Tokens here are chars / 3.5 (English prose and JSON on Qwen/Gemma tokenizers come out between 3.3 and 3.8).
 'use strict';
 const assert = require('assert');

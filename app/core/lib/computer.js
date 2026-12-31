@@ -37,7 +37,7 @@ const preview = require('./preview');
 const WIN = platform.WIN ? require('./computerwin') : null;
 
 const OUT_CAP = 16000, LOOK_SECS = 120, CHANGE_SECS = 1800, MAX_SECS = 7200, COPY_MAX = 5 * 1024 * 1024, COPY_ONE = 200 * 1024 * 1024, READ_CHARS = 16000, NOTES_CHARS = 8000, PICTURE_MAX = 8 * 1024 * 1024;
-const DOCUMENT = /\.(docx|xlsx|pptx|pdf)$/i, READS = /\.(pdf|docx|docm|xlsx|xlsm|pptx|pptm|doc|xls|ppt)$/i, PICTURE = /\.(png|jpe?g|gif|webp)$/i, TEXTS = /\.(html?|svg|css|js|mjs|py|txt|md|json|csv)$/i;
+const DOCUMENT = /\.(docx|xlsx|pptx|pdf)$/i, READS = /\.(pdf|docx|docm|xlsx|xlsm|pptx|pptm|doc|xls|ppt)$/i, PICTURE = /\.(png|jpe?g|gif|webp)$/i, TEXTS = /\.(html?|svg|css|js|mjs|py|txt|md|json|csv|ics)$/i;
 
 // "sudo" for commands started from Oakbloom's window, which have no terminal to type a password in: the system's own window.
 const SUDO = `#!/bin/bash
@@ -136,6 +136,8 @@ function inside(a) {
   return (Array.isArray(sheets) ? sheets : [{ rows: a.rows || [] }]).map(x => `${x.name ? `## ${x.name}\n` : ''}${(x.rows || []).map(r => (Array.isArray(r) ? r : [r]).map(cell).join('  |  ')).join('\n')}`).join('\n\n');
 }
 // The user wrote about a document, so the tool that makes them is offered from the start (its text costs about 330 tokens).
+// 2.216: make_reminder is there when a reminder or a calendar is spoken of.
+const ABOUT_REMINDERS = /remind|calend|\.ics\b|\balarms?\b|appointment|påminn|påminnelse|kalender|erinner|termin(?!al)|rappel|recu[eé]rda|recordatorio/iu;
 const ABOUT_DOCUMENTS = /(?<!\p{L})(word|excel|power ?point|docx|xlsx|pptx|pdf|documents?|dokument\p{L}*|doc|spread ?sheets?|kalkyl\p{L}*|kalkulation\p{L}*|tabelle\p{L}*|workbook|arbetsbok\p{L}*|slides?|slide ?show|presentation\p{L}*|präsentation\p{L}*|bildspel\p{L}*|\p{L}*rapport\p{L}*|reports?|\p{L}*bericht\p{L}*|letters?|brev\p{L}*|brief|cv|resume|résumé|budget\p{L}*|invoices?|faktur\p{L}*|rechnung\p{L}*|informe|carta|lettre)(?!\p{L})/iu;
 
 // The user wrote about a page or a game, so the tool that looks at one is there from the start (about 180 tokens).
@@ -704,7 +706,7 @@ function make({ dataDir, log = () => {}, hint = async () => '' }) {
       // At the end of an answer: what is still wrong with the page. One that nobody looked at is opened now.
       async pageFaults(signal) { if (dirty && page) { const r = await lookAt({ file: page }, signal); if (!r.ok) return null; } return page && faults.length ? { page, faults } : null; },
       terminal: !!terminal, rules: () => RULES, question, allow, allowAll, execute, label, unread, writeBytes, readBytes, copied: () => copied,
-      get documents() { return documents; }, get version() { return version; }, wantDocuments() { if (!documents) { documents = true; version++; } } };
+      get documents() { return documents; }, get reminders() { return ABOUT_REMINDERS.test(said); }, get version() { return version; }, wantDocuments() { if (!documents) { documents = true; version++; } } };
   }
 
   return { forChat, LOG, COPIES, dir, prepare, mine, expect: (id, command) => { if (command) expected.set(id, command); else expected.delete(id); }, forget: id => { places.delete(id); trusted.delete(id); expected.delete(id); chats.delete(id); } };

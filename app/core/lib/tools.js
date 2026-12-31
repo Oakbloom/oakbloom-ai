@@ -296,7 +296,7 @@ async function readWebPage({ url }, signal, PAGE_CHARS = 12000) {
 function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return String(u || '').slice(0, 60); } }
 
 // 2.22: Word and Excel files (2.33: PowerPoint, 2.178: PDF too), written into a workspace folder (the light one also when no code can run).
-const office = require('./office');
+const office = require('./office'), ics = require('./ics');
 const dirs = require('./projectdirs');
 async function createDocument(args, folder, signal) {
   let pics; try { pics = await office.picturesFor(args, folder.readBytes); } catch (e) { return { ok: false, text: `Error: ${e.message}.`, summary: e.message, sources: [] }; }
@@ -312,7 +312,7 @@ async function createDocument(args, folder, signal) {
 
 // (run_python and the file-writing tools too: on a test PC the model spent 7 of 15 minutes measuring a scan again in Python
 // after find_features had already given every size.)
-const LEAN_DROP = new Set(['create_document', 'look_at_page', 'find_tool', 'make_picture', 'edit_picture', 'make_video', 'make_speech', 'make_music', 'run_python', 'run_javascript', 'run_command', 'write_file', 'edit_file', 'list_files', 'use_workspace']);
+const LEAN_DROP = new Set(['create_document', 'make_reminder', 'look_at_page', 'find_tool', 'make_picture', 'edit_picture', 'make_video', 'make_speech', 'make_music', 'run_python', 'run_javascript', 'run_command', 'write_file', 'edit_file', 'list_files', 'use_workspace']);
 // 2.49: with "workspace on demand" a chat that has not used the workspace gets this one small tool instead of the workspace's
 // seven tools and its rules. The model switches it on when the task needs files or running code; it then stays on in that chat.
 const WS_NAMES = new Set(['run_python', 'run_javascript', 'run_command', 'write_file', 'edit_file', 'read_file', 'list_files', 'look_at_page']);
@@ -330,7 +330,7 @@ function makeTools({ web = true, wsAsleep = false, workspace = null, memory = nu
   const keep = defs => (lean ? defs.filter(d => !LEAN_DROP.has(d.function.name)) : defs);
   return {
     round: () => { if (pictures && pictures.round) pictures.round(); },     // a new round of the model's steps begins
-    definitions: () => keep([...(web ? DEFS : []), ...(withDocs ? docs.DEFS : []), ...(withPics ? docs.PIC_DEFS : []), ...(workspace && !asleep ? workspace.definitions() : []), ...(asleep ? [USE_WORKSPACE] : []), ...(folder && folder.writeBytes && folder.documents !== false ? [office.DEF] : []), ...(memory ? memory.DEFS : []), ...(past ? past.DEFS : []), ...(folders ? folders.DEFS : []), ...(pictures ? pictures.definitions() : []), ...(connectors ? connectors.DEFS : []), ...(parts ? parts.DEFS : []), ...(suggest ? suggest.DEFS : []), ...(browser ? browser.DEFS : [])]),
+    definitions: () => keep([...(web ? DEFS : []), ...(withDocs ? docs.DEFS : []), ...(withPics ? docs.PIC_DEFS : []), ...(workspace && !asleep ? workspace.definitions() : []), ...(asleep ? [USE_WORKSPACE] : []), ...(folder && folder.writeBytes && folder.documents !== false ? [office.DEF] : []), ...(folder && folder.writeBytes && folder.reminders !== false ? [ics.DEF] : []), ...(memory ? memory.DEFS : []), ...(past ? past.DEFS : []), ...(folders ? folders.DEFS : []), ...(pictures ? pictures.definitions() : []), ...(connectors ? connectors.DEFS : []), ...(parts ? parts.DEFS : []), ...(suggest ? suggest.DEFS : []), ...(browser ? browser.DEFS : [])]),
     // Saved facts about the user, read once per answer for the system prompt (null when memory is off).
     memories: () => (memory ? memory.promptLines() : null),
     // 2.174: the tools work on the computer itself (lib/computer.js): its rules, and what the user is asked before a step.
@@ -352,6 +352,7 @@ function makeTools({ web = true, wsAsleep = false, workspace = null, memory = nu
       if (name === 'web_search') return `Searching: ${String(args.query || '').slice(0, 80)}`;
       if (name === 'read_web_page') return youtube.videoId(args.url) ? 'Reading a YouTube video' : `Reading: ${hostOf(args.url)}`;
       if (name === 'create_document') return `Making: ${String(args.path || '').slice(0, 90)}`;
+      if (name === 'make_reminder') return 'Making a calendar file';
       if (pictures && pictures.has(name)) return pictures.label(name, args);
       if (connectors && connectors.has(name)) return connectors.label(name, args);
       if (suggest && suggest.has(name)) return suggest.label(name, args);
@@ -392,6 +393,14 @@ function makeTools({ web = true, wsAsleep = false, workspace = null, memory = nu
           if (svg && !whole) return { ok: false, text: 'Error: not written. An .svg file is one whole <svg …>…</svg> and nothing else; this has none, or it is not finished.', summary: 'not a whole drawing', sources: [] };
           if (whole && (svg ? !/^\s*(?:<\?xml|<!--|<!doctype|<svg)/i.test(t) || !/(?:<\/svg>|\/>)\s*$/i.test(t) : true)) args = { ...args, [key]: whole[0] };
         }
+      }
+      // 2.216: the calendar file of make_reminder (agent.js gives it as this step): saved as a document is, and the workspace may stay asleep.
+      if (name === 'create_document' && args && /\.ics$/i.test(String(args.path || '').trim()) && typeof args.content === 'string') {
+        if (workspace && workspace.question) return workspace.execute('write_file', { path: args.path, content: args.content }, signal);
+        if (folder && folder.writeBytes) try {
+          const rel = await folder.writeBytes(String(args.path).trim(), Buffer.from(args.content), signal, args), n = (args.content.match(/^BEGIN:VEVENT/gm) || []).length, summary = `Calendar file, ${n} event${n === 1 ? '' : 's'}`;
+          return dirs.marked({ ok: true, text: `Created ${rel} (${summary}). It is shown in the chat with an Open button. Nothing rings until the user has opened it and their calendar has taken it.`, summary, file: rel, sources: [] });
+        } catch (e) { return { ok: false, text: `Error: ${e.message}`, summary: e.message, sources: [] }; }
       }
       // 2.49: a page, drawing or script asked for through create_document (seen three times with the workspace asleep) is
       // written as the text file it is, and the workspace is switched on, instead of an error the model answers by pasting code.
