@@ -1681,7 +1681,46 @@ $('share-new').addEventListener('click', async () => {
   if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'Sure? Programs need the new key'; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'New key'; }, 3000); return; }
   b.disabled = true; await api('/api/settings', { method: 'PUT', body: JSON.stringify({ newShareKey: true }) }).catch(() => {}); b.disabled = false; b.classList.remove('confirm'); b.textContent = 'New key'; refreshLinks();
 });
-document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText($(b.dataset.copy).textContent); b.textContent = 'Copied'; } catch { b.textContent = 'Select and copy'; }
+async function copyFrom(b, code) {
+  try { await navigator.clipboard.writeText(code.textContent); b.textContent = 'Copied'; } catch { b.textContent = 'Select and copy'; }
   setTimeout(() => { b.textContent = 'Copy'; }, 1500);
-}));
+}
+document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => copyFrom(b, $(b.dataset.copy))));
+
+// 2.217: "How to connect": the steps in another program, with Hermes Agent as the example. Nothing here is sent to a model, and Oakbloom
+// neither installs Hermes nor changes its settings. Tried with Hermes 1.1.2 in a terminal on Linux; it refuses a model with room for less than 64,000 tokens.
+const HERMES_ROOM = 64000;
+async function howToConnect() {
+  let sh; try { sh = await getJson('/api/share'); } catch { return; }
+  const was = document.activeElement, back = el('div', 'dialog-back'), d = el('div', 'dialog how-dialog'), head = el('div', 'dialog-head'), title = el('h3', null, 'How to connect another program'), body = el('div');
+  const shut = () => { back.remove(); document.removeEventListener('keydown', key, true); if (was && was.isConnected) was.focus(); }, key = e => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
+  title.id = 'how-title'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', title.id);
+  const close = button('Close', 'pv-btn', shut); head.append(title, close);
+  const row = (name, text) => { const r = el('div', 'share-row'), code = el('code', null, text), b = button('Copy', 'btn-quiet small-btn', () => copyFrom(b, code)); b.setAttribute('aria-label', `Copy ${name || text}`); if (name) r.append(el('span', 'share-k', name)); r.append(code, b); return r; };
+  const step = (text, ...more) => { const li = el('li'); li.append(...[].concat(text), ...more); return li; }, small = text => el('p', 'quiet small', text);
+  const draw = () => {
+    const list = el('ol', 'how-steps'), page = el('a', null, "Hermes' own page"), room = sh.context || 0;
+    page.href = 'https://hermesagent.com/docs/getting-started/installation'; page.target = '_blank'; page.rel = 'noopener noreferrer';
+    const on = button('Turn on', 'btn-main small-btn', async () => {
+      on.disabled = true; on.textContent = 'Turning on…';
+      try { await getJson('/api/settings', { method: 'PUT', body: JSON.stringify({ shareModel: true }) }); sh = await getJson('/api/share'); refreshLinks(); draw(); close.focus(); }
+      catch { on.disabled = false; on.textContent = 'Try again'; }
+    });
+    list.append(
+      step("Let other programs on this computer use Oakbloom's model.", sh.on ? el('div', 'how-on', '✓ On') : on),
+      step(['Install Hermes from ', page, '.']),
+      step('Run this in a terminal, and choose “Custom endpoint”:', row('', 'hermes model')),
+      step('Paste the address and the key when Hermes asks, and say yes to the model it finds:', ...(sh.on ? [row('Address', sh.url), row('Key', sh.key), row('Model', sh.model || '(choose a model first)')] : [small('They show here when step 1 is on.')])),
+      room ? step('At “Context length”, type this number. Left empty, Hermes may guess too high, and a long chat then breaks off.', row('', String(room)))
+        : step('At “Context length”, type how many tokens the model has room for. Oakbloom knows the number once the model has answered in a chat: open this again then.'),
+      step('Start Hermes, and keep Oakbloom running:', row('', 'hermes')));
+    body.replaceChildren(el('p', 'quiet how-lead', 'Many programs with an AI chat can use the model you run in Oakbloom. These steps are for Hermes Agent, an AI agent from Nous Research. Other programs ask for much the same.'));
+    if (room && room < HERMES_ROOM) body.append(el('p', 'how-warn', `Hermes needs a model with room for at least ${HERMES_ROOM.toLocaleString('en-US')} tokens. The one you use now has ${room.toLocaleString('en-US')} on this computer, so choose another under Model first. Other programs may work with it.`));
+    const tips = el('ul', 'gd-tips');
+    for (const t of ['Hermes can change files and run commands on your computer. It asks first only when it finds a command dangerous.', 'After you choose another model in Oakbloom, do steps 3 to 5 again: it may have room for fewer tokens.', 'These steps are tested in a terminal on Linux, not yet on Windows or in Hermes’ desktop app.']) tips.append(el('li', null, t));
+    body.append(list, el('h4', null, 'Good to know'), tips, el('h4', null, 'Other programs'), small('Look for “OpenAI-compatible” or “Custom URL” in the program’s settings, and paste the same address, key and model.'));
+  };
+  draw(); d.append(head, body); back.append(d); back.addEventListener('click', e => { if (e.target === back) shut(); });
+  document.addEventListener('keydown', key, true); document.body.append(back); close.focus();
+}
+$('share-how').addEventListener('click', howToConnect);

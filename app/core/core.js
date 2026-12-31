@@ -2067,7 +2067,7 @@ async function api(req, res, url) {
   // 2.44: hidden tool pages (ScanRuler): which are open, a live picture stream, and the user's mouse and keys.
   if (M === 'GET' && p === '/api/live') return sendJson(res, 200, { pages: livepages.list() });
   // 2.69: the address other programs use (Setup → Tools & programs).
-  if (M === 'GET' && p === '/api/share') { const st = readSettings(); return sendJson(res, 200, { on: !!st.shareModel, url: `http://127.0.0.1:${PORT}/v1`, key: st.shareModel ? st.shareKey : '', model: st.model || '', busy: shareBusy }); }
+  if (M === 'GET' && p === '/api/share') { const st = readSettings(); return sendJson(res, 200, { on: !!st.shareModel, url: `http://127.0.0.1:${PORT}/v1`, key: st.shareModel ? st.shareKey : '', model: st.model || '', context: await roomOf(st.model), busy: shareBusy }); }
   {
     const lm = /^\/api\/live\/([a-z0-9]+)\/(stream|input)$/i.exec(p);
     if (lm) {
@@ -2746,6 +2746,13 @@ const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self
 // The engine answers one request at a time: a chat and another program take turns.
 const SHARE_PATHS = new Set(['/v1/models', '/v1/chat/completions', '/v1/completions']);
 let shareBusy = 0, lastShared = 0;
+// 2.217: how many tokens the model has room for, for "How to connect" in Setup: what the running engine says, else what the
+// engine's settings say, else what the engine said last time. 0: not known yet.
+async function roomOf(model) {
+  if (!model) return 0;
+  if (await Promise.race([ctx.learnProps(llama, model), new Promise(r => setTimeout(r, 1500))])) return ctx.told(model);
+  return Number((setup.iniSections(setup.readIni())[model] || {})['ctx-size']) || ctx.told(model);
+}
 // 2.68.1: with the Oakbloom window closed, the Core stays this long after another program last used the model (a
 // SolidCraft chat lost its model 3 minutes after the window was closed).
 const SHARE_IDLE_MS = Number(process.env.OAK_SHARE_IDLE_MS) || 30 * 60 * 1000;

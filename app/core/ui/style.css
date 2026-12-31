@@ -805,6 +805,11 @@ a.btn-quiet.about-support { text-decoration: none; display: inline-block; }
 .share-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .share-k { width: 64px; flex: none; color: var(--quiet); font-size: 13px; }
 .share-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; padding: 5px 8px; border: var(--edge); border-radius: var(--r-in); background: var(--panel); user-select: all; }
+/* 2.217: "How to connect" beside it */
+#share-how { margin: 2px 0 0 -6px; }
+.how-lead { margin: 10px 0 0; font-size: 14px; line-height: 1.5; } .how-warn { margin: 12px 0 0; padding: 10px 12px; border: var(--edge); border-radius: var(--r-in); background: var(--panel); color: var(--warn); font-size: 14px; line-height: 1.5; }
+.how-steps { margin: 14px 0 0; padding-left: 22px; font-size: 14px; line-height: 1.5; } .how-steps li { margin-bottom: 12px; } .how-steps .share-row, .how-steps .small-btn.btn-main, .how-steps .how-on { margin-top: 6px; }
+.how-steps li > .small-btn { display: block; } .how-steps p { margin: 4px 0 0; } .how-on { color: var(--accent); font-size: 13px; } .how-dialog a { color: var(--accent); }
 
 /* 2.110: the browser pane next to the chat (only in Oakbloom's own window on Windows) */
 .panel[data-mode="browser"] .panel-bar { display: none; }
