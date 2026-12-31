@@ -823,6 +823,8 @@ def _levels(g, sizes, pfx='', plain=False):
                 return list(new)
         return [round(x, 4), round(y, 4)]
     tn = [f'{pfx}top_{i + 1}' for i in range(len(top))]
+    if len(tn) == 1 and tn[0] not in g and 'thickness' in g:   # (add-on 1.2: a plate's one height is its "thickness" in the script)
+        tn = ['thickness']
     bn = [f'{pfx}bottom_{i + 1}' for i in range(len(bot))]
     if fct:
         gone = {tn[i] for i in fct['tops']} | {bn[j] for j in fct['bots']}

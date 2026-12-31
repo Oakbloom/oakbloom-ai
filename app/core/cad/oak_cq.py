@@ -751,7 +751,8 @@ class Session:
             if best is None:
                 return ''
             r = best[1]
-            named = [k for k, v in self.sizes_of(self.clean)[1].items() for w in (v[1],) if isinstance(w, (int, float)) and (abs(w - r) < 0.02 or (k.endswith('_d') and abs(w / 2 - r) < 0.02))]
+            named = [k for k, v in self.sizes_of(self.clean)[1].items() for w in (v[1],) if isinstance(w, (int, float)) and (abs(w - r) < 0.02 or (k.endswith('_d') and abs(w / 2 - r) < 0.02)
+                                                                                                                      or (re.match(r'corner_\d+_r$', k) and abs(w - r) < 0.2))]   # (add-on 1.2: equal corners share one size, drawn up to 0.15 apart)
             return (f'. The edge there is round already, radius {_n(r)} mm'
                     + (f': change it with parameters.change, size {" or ".join(named[:3])}' if named else
                        ", and that radius is not one of this part's named sizes, so it cannot be changed here. Tell the user that, and try no other way (cuts, bevels or a new build would not change it either)"))

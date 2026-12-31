@@ -509,9 +509,10 @@ class H(BaseHTTPRequestHandler):
             w(chunk({"content": "From the past chat: " + last["content"][:300]})); w(chunk({}, "stop", tim)); w(b"data: [DONE]\n\n"); return
         # 2.22 Word and Excel files
         tnames = [t["function"]["name"] for t in body.get("tools", [])]
-        if not str(msgs[0]["content"]).startswith("You name chats") and last["role"] == "user" and isinstance(text, str) and ("make word" in text or "make excel" in text or "wrong docx" in text):
+        if not str(msgs[0]["content"]).startswith("You name chats") and last["role"] == "user" and isinstance(text, str) and ("make word" in text or "make reminder" in text or "make excel" in text or "wrong docx" in text):
             LOG.write(json.dumps({"doc_tools": tnames}) + "\n"); LOG.flush()
             if "wrong docx" in text: call = {"name": "write_file", "arguments": json.dumps({"path": "notes.docx", "content": "plain text"})}
+            elif "make reminder" in text: call = {"name": "make_reminder", "arguments": json.dumps({"events": [{"title": "Call the dentist", "start": "2099-01-07 09:00"}]})}
             elif "make word" in text: call = {"name": "create_document", "arguments": json.dumps({"path": "heat-pump-report.docx", "markdown": "# Heat pump report\n\nShort report with **bold** text.\n\n## Costs\n\n| Item | kr |\n|---|---:|\n| Pump | 95 000 |\n\n- one\n- two\n"})}
             else: call = {"name": "create_document", "arguments": json.dumps({"path": "budget-2027.xlsx", "sheets": [{"name": "Budget", "rows": [["Month", "Income", "Costs"], ["January", 42000, 31500], ["Total", "=SUM(B2:B2)", "=SUM(C2:C2)"]]}]})}
             if "create_document" not in tnames and call["name"] == "create_document":

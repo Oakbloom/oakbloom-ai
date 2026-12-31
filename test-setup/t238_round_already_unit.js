@@ -31,7 +31,10 @@ k = 4 * (1 - 0.5 ** 0.5)
 on = [[bb.xmin + k, bb.ymin + k, (bb.zmin + bb.zmax) / 2]]
 print(json.dumps({'corners': cmd('solid.fillet', {'edges': c, 'radius': 6}), 'on': cmd('solid.fillet', {'edges': on, 'radius': 6}), 'bevel': cmd('solid.chamfer', {'edges': c, 'distance': 6}), 'edge': cmd('solid.fillet', {'edges': [[0, bb.ymin, bb.zmax]], 'radius': 1}),
   'none': cmd('solid.fillet', {'edges': [[-18, 0, 0]], 'radius': 99})}))
-`], { encoding: 'utf8', maxBuffer: 1e8 }).trim().split('\n').pop());
-for (const k of ['corners', 'on']) assert(/not added\. The edge there is round already, radius (4|3\.99|4\.01) mm, .*cannot be changed here\. Tell the user/.test(r[k]), k + ': ' + JSON.stringify(r[k]));
+`], { encoding: 'utf8', maxBuffer: 1e8, env: process.env }).trim().split('\n').pop());
+// (add-on 1.2: the corners' radius is a named size, so the step names it; without that name, the old sentence)
+const named = process.env.OAK_OFF !== 'cornersize';
+for (const k of ['corners', 'on']) assert((named ? /not added\. The edge there is round already, radius (4|3\.99|4\.01) mm: change it with parameters\.change, size corner_1_r\. The part is /
+  : /not added\. The edge there is round already, radius (4|3\.99|4\.01) mm, .*cannot be changed here\. Tell the user/).test(r[k]), k + ': ' + JSON.stringify(r[k]));
 assert(/^no edge at .*\. The edge there is round already, radius 4/.test(r.bevel), r.bevel); assert(r.edge.added, 'a sharp edge is still rounded'); assert(!/round already/.test(JSON.stringify(r.none)), 'a hole is no rounding');
 console.log('t238_round_already_unit: ok');

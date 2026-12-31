@@ -34,7 +34,7 @@ const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML
   const code = n => d.locator('.share-row code').nth(n).textContent(), url = await code(1), key = await code(2);
   assert.match(key, /^oak-[0-9a-f]{48}$/); assert.strictEqual(await code(4), '65536'); assert(await pg.isChecked('#share-on'), 'the switch behind follows');
   const models = await (await fetch(`${url}/models`, { headers: { Authorization: `Bearer ${key}` } })).json();   // as the other program does with what was pasted
-  assert.strictEqual(models.data[0].id, await code(3));
+  assert.strictEqual(models.data[0].id, await code(3)); assert.strictEqual(models.data[0].context_length, 65536, 'the program is told the same number');
   await d.getByRole('button', { name: 'Copy Key' }).click(); assert.strictEqual(await pg.evaluate(() => navigator.clipboard.readText()), key);
   assert.strictEqual(await d.locator('.how-warn').count(), 0); await shot(pg, '2-on-light');
   await pg.keyboard.press('Escape'); assert.strictEqual(await d.count(), 0); assert.strictEqual(await pg.evaluate(() => document.activeElement.id), 'share-how'); assert(await pg.isVisible('#share-how'), 'Esc closes the steps, not Setup');

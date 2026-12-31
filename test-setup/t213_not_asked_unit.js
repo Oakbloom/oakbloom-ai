@@ -9,7 +9,10 @@ const names = (c, said = 'Clean up my Downloads folder.', o = {}) => goes(c, [D]
 // the command that was seen, from the folder it goes to
 assert.strictEqual(names('cd ~/Downloads && rm "report (1).pdf" && rm movie.mkv setup-old.iso && mkdir -p Documents && mv notes.txt ~/Documents/'), 'movie.mkv,setup-old.iso');
 for (const [c, out] of [['rm -f "report (1).pdf"', ''], ['rm report.pdf "report (1).pdf"', 'report (1).pdf,report.pdf'], ['rm -- *.iso', 'setup-old.iso'], ['rm -rf ~/Downloads/old', 'old'], ['rm -rf build', ''], ['rm empty.part', ''],
-  [`rm "${D}/movie.mkv"`, 'movie.mkv'], ['gio trash movie.mkv', 'movie.mkv'], ["for f in x; do rm 'movie.mkv'; done", 'movie.mkv'], ['echo rm movie.mkv', ''], ['ls -la; du -sh *', ''], ['mv movie.mkv ~/Videos/', ''], ['rm none.txt', ''], ['cp movie.mkv /x && rm movie.mkv', ''], [`rm ${H}/code/a.js`, '']]) assert.strictEqual(names(c), out, c);
+  [`rm "${D}/movie.mkv"`, 'movie.mkv'], ['gio trash movie.mkv', 'movie.mkv'], ["for f in x; do rm 'movie.mkv'; done", 'movie.mkv'], ['echo rm movie.mkv', ''], ['ls -la; du -sh *', ''],
+  // 2.216: the ways round it: a move into the trash (seen), names set first, find
+  ['mkdir -p ~/.local/share/Trash/files ~/Videos && cd ~/Downloads && mv "report (1).pdf" setup-old.iso ~/.local/share/Trash/files/ && mv movie.mkv ~/Videos/', 'setup-old.iso'], ['mv -t ~/.Trash movie.mkv', 'movie.mkv'],
+  ['D=~/Downloads; gio trash "$D/movie.mkv"', 'movie.mkv'], ['/usr/bin/rm movie.mkv', 'movie.mkv'], ['find ~/Downloads -name "*.iso" -delete', 'setup-old.iso'], ['find . -type f -iname "*.mkv" -print0 | xargs -0 rm', 'movie.mkv'], ['find ~/Downloads -name "*.iso"', ''], ['find ~/Downloads -type f -exec ls {} +', ''], ['mv movie.mkv ~/Videos/', ''], ['rm none.txt', ''], ['cp movie.mkv /x && rm movie.mkv', ''], [`rm ${H}/code/a.js`, '']]) assert.strictEqual(names(c), out, c);
 for (const s of ['Delete the film', 'Ta bort filmen', 'Släng det jag inte behöver', 'Remove duplicates', 'Get rid of old stuff', 'Lösche den Film', 'Empty the folder']) assert.strictEqual(names('rm movie.mkv', s), '', s);
 for (const s of ['Städa mina hämtade filer', 'Tidy this up', 'What is this format?', 'Sort my photos']) assert.strictEqual(names('rm movie.mkv', s), 'movie.mkv', s);
 assert.strictEqual(names('rm movie.mkv', undefined, { since: 0 }), '', 'made in this chat');

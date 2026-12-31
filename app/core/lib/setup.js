@@ -345,6 +345,11 @@ function globalPresetFor(h, sup = {}) {
   // repeats code or text from the chat, the model checks a whole run of guessed tokens in one step. The answer
   // is the same; it only comes sooner. "spec-type = none" in [*] turns it off (2.28).
   if (sup.ngramMod) g['spec-type'] = 'ngram-mod';
+  // 2.216: the engine keeps what it has read in system memory: up to 32 saved points in the chat (70 MB each with Qwen 4, about two for each
+  // message) and up to 8 GB of the chats before it. On a computer with 32 GB and a big model that filled the memory (0.2 GB free). Under
+  // 48 GB now half of both. Measured: with 8 points an edited message 4 back was read again from the start of the chat, with 16 not (in a chat of 25,000 tokens a part of it was: 27 s instead of 1); a chat of
+  // 65,536 tokens (about 3 GB) still fits in the 4 GB, with 2 GB one of 21,000 was not kept at all. A value set by hand stays.
+  if (sup.cacheRam && sup.savedPoints && h && h.ram && h.ram < 48 * GiB) { g['ctx-checkpoints'] = 16; g['cache-ram'] = 4096; }
   return g;
 }
 // The fixed context of a model bigger than the graphics card (2.31: 32,768; 2.85: 65,536). Measured on the test PC (Arc B580
