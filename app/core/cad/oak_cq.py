@@ -602,7 +602,11 @@ class Session:
             # cut at the old middle (5 mm off) and the user was told nothing: the answer names the new middle in words.
             mid = _mid_moved(keep.get('.stl'), stem + '.stl') if 'midsaid' not in os.environ.get('OAK_OFF', '') else ''
             did = self.what_moved(keep.get('.step'), stem + '.step')
-            return {'changed': said, **({'moved': did, 'check': 'is this what was asked for? If not, set the size back and take the right one'} if did else {}), 'rebuilt': how + moved, **({'middle': mid} if mid else {}), 'step': stem + '.step', 'stl': stem + '.stl',
+            # 2.218: a height moves a pocket's floor along. "2 mm thicker but the pocket as deep" was then changed twice by
+            # the model, which read the moved floor as a changed depth: say the depths that stayed.
+            still = [f'{k} is still {v[1]:g} mm, {"its floor" if k.endswith("depth") else "its top"} moved along' for k, v in sizes.items() if k not in ch and re.match(r'(pocket|boss)_\d+_(depth|height)$', k)] \
+                if any(re.match(r'(thickness|top_\d+)$', k) for k in ch) else []
+            return {'changed': said, **({'unchanged': still[:6]} if still else {}), **({'moved': did, 'check': 'is this what was asked for? If not, set the size back and take the right one'} if did else {}), 'rebuilt': how + moved, **({'middle': mid} if mid else {}), 'step': stem + '.step', 'stl': stem + '.stl',
                     'note': "the part's own files were built again in place (the earlier version is replaced); file.export_step {path} saves a copy under another name" + self.list_again(script, stem)}
         if cmd in ('file.export_step', 'file.export_stl'):
             ext = '.step' if cmd == 'file.export_step' else '.stl'

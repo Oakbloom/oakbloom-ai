@@ -22,6 +22,8 @@ for n, s in (('foot', l), ('pocket', p)):
     out[n]['change'] = cmd('parameters.change', {'changes': {'x_in_1': '7 mm'} if n == 'foot' else {'pocket_1_x': '32 mm'}})
 out['hole'] = cmd('solid.hole', {'position': [35, 25, 4], 'diameter': 3})
 out['size'] = cmd('parameters.change', {'changes': {'size_x': '74 mm'}})
+out['thick'] = cmd('parameters.change', {'changes': {'thickness': '14 mm'}})
+out['both'] = cmd('parameters.change', {'changes': {'thickness': '15 mm', 'pocket_1_depth': '9 mm'}})
 print(json.dumps(out))
 `], { encoding: 'utf8', maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n').pop());
 const foot = Object.entries(r.foot.list).find(([, v]) => /^flat face at z 4,/.test(v || ''))[0];
@@ -32,4 +34,7 @@ assert.deepStrictEqual(r.foot.change.moved, ['the flat face at z 4, looking +z, 
 assert(/opening of 40 mm in front of it; flat face at x 55/.test(r.pocket.list.pocket_1_x), JSON.stringify(r.pocket.list)); assert(!r.pocket.list.size_x);
 assert.strictEqual(r.pocket.change.moved.length, 2); assert(r.pocket.change.moved.every(t => /the opening in front of it went from 40 to 32 mm/.test(t)), JSON.stringify(r.pocket.change.moved));
 assert(r.size.moved.some(t => /x 70, looking \+x, is now at x 74/.test(t)), JSON.stringify(r.size));
+assert.strictEqual(r.pocket.list.pocket_1_depth, "from the face round it at z 12 down to the pocket's floor at z 4; 4 mm of material under the floor");
+// 2.218: a thicker plate takes its pocket's floor along: the depth that stayed is said (the model changed it as well, "to keep it as deep")
+assert.deepStrictEqual(r.thick.unchanged, ['pocket_1_depth is still 8 mm, its floor moved along'], JSON.stringify(r.thick)); assert(!r.both.unchanged && !r.size.unchanged && !r.pocket.change.unchanged, JSON.stringify(r.both));
 console.log('t240_size_words_unit: ok');

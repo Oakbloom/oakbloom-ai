@@ -165,6 +165,15 @@ def stands_for(shape, text, sizes, most=16):
     for k, f in todo:
         x = AX[f['a']]
         t = f"flat face at {x} {_num(f['at'])}, looking {'+' if f['s'] > 0 else '-'}{x}"
+        deep = re.match(r'(pocket|boss)_\d+_(depth|height)$', k)
+        if deep:                                              # 2.218: "6 mm of material behind it" beside pocket_1_depth was read as the depth
+            up = deep.group(2) == 'height'
+            d = sizes[k][1]
+            t = (f"from the face round it at {x} {_num(f['at'] - f['s'] * d)} up to the block's top at {x} {_num(f['at'])}" if up else
+                 f"from the face round it at {x} {_num(f['at'] + f['s'] * d)} down to the pocket's floor at {x} {_num(f['at'])}" + (f"; {_num(f['back'])} mm of material under the floor" if f['back'] is not None else ''))
+            if t not in out.setdefault(k, []):
+                out[k].append(t)
+            continue
         t += f", {_num(f['back'])} mm of material behind it" if f['back'] is not None else ''
         t += f", an opening of {_num(f['front'])} mm in front of it" if f['front'] is not None else ''
         if t not in out.setdefault(k, []):
