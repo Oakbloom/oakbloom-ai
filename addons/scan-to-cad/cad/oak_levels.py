@@ -8853,6 +8853,7 @@ def _wall_sizes(rec, f):
                 out[q[0]] = q[1]
         return out
     anchor = {}                                              # (chain, piece) -> [x place or None, y place or None]
+    corner = {}                                              # (chain, piece) -> the radius of a rounded corner of the outline
     for ci, c in enumerate(chains):
         n, k = len(c['pieces']), K[ci]
         closed = bool(c.get('closed')) or not c.get('ends')
@@ -8894,6 +8895,22 @@ def _wall_sizes(rec, f):
                     an[a] = on[1]
             for q in range(i, j):
                 anchor[(ci, order[q])] = an
+            # Add-on 1.2 ('cornersize'): one arc between two walls square to each other, touching both (a rounded corner
+            # of the outline) has its radius as a size: its points and the two walls' ends are said from the corner and
+            # that radius. As fixed pieces the corners moved with their walls but "make the corners 6 mm" had nothing
+            # to change.
+            if (j - i == 1 and c['pieces'][order[i]][0] == 'arc' and len(ends) == 2 and all(len(e) == 1 for e in ends)
+                    and an[0] not in (None, FIX) and an[1] not in (None, FIX) and 'cornersize' not in os.environ.get('OAK_OFF', '')):
+                pc = c['pieces'][order[i]]
+                C = np.array([place[0][an[0]], place[1][an[1]]])
+                o1, o2, om = (np.asarray(pc[q_], float)[:2] - C for q_ in (1, 3, 2))
+                r1, r2 = float(np.abs(o1).max()), float(np.abs(o2).max())
+                r_ = 0.5 * (r1 + r2)
+                cen_ = np.array([o1[0] if abs(o1[0]) > abs(o1[1]) else o2[0], o1[1] if abs(o1[1]) > abs(o1[0]) else o2[1]])
+                # (the build's walls stand up to a few hundredths off their places, and so do the arc's ends: each keeps that hair)
+                if (r_ >= 0.5 and abs(r1 - r2) < 0.08 and max(float(np.abs(o1).min()), float(np.abs(o2).min())) < 0.05
+                        and abs(float(np.hypot(*(om - cen_))) - r_) < 0.06 and abs(float(np.hypot(*om)) - r_ * (math.sqrt(2.0) - 1.0)) < 0.06):
+                    corner[(ci, order[i])] = r_
             i = j
     free = [sorted({root(a, i) for i in range(len(place[a]))} - {FIX}, key=lambda i: place[a][i]) for a in (0, 1)]
     sizes, names, defs, var = [], [], [], [{}, {}]
@@ -8901,6 +8918,44 @@ def _wall_sizes(rec, f):
     num = lambda v: repr(float(v) if exact_ else round(float(v), 7))
     plus = lambda base, d: base if abs(d) < (0.0 if exact_ else 5e-8) or d == 0 else f'{base} {"+" if d > 0 else "-"} {num(abs(d))}'
     shared = {}
+    # Add-on 1.2 ('pocketsize'): a closed outline inside the part (a pocket, an opening) whose two walls across an axis
+    # are its own, both well inside the part (each at least a quarter of the pocket's size from the part's side), has
+    # its size that way as a name and keeps its place between the part's sides. Named as a distance in from the side,
+    # "make the pocket 4 mm longer" was answered by adding 4 to that distance: a pocket 8 mm shorter. Thin walls (a
+    # tray) keep their thickness as the size.
+    pocket = [{}, {}]
+    if 'pocketsize' not in os.environ.get('OAK_OFF', ''):
+        use = [{}, {}]                                       # place root -> the chains with a wall there
+        for ci, c in enumerate(chains):
+            for q in K[ci]:
+                if q is not None:
+                    use[q[0]].setdefault(root(q[0], q[1]), set()).add(ci)
+        n_p = {}
+        for ci, c in enumerate(chains):
+            if not (bool(c.get('closed')) or not c.get('ends')) or any(p[0] == 'circle' for p in c['pieces']):
+                continue
+            for a in (0, 1):
+                g = free[a]
+                if len(g) < 4:
+                    continue
+                rs = sorted({root(a, q[1]) for q in K[ci] if q is not None and q[0] == a}, key=lambda i: place[a][i])
+                if len(rs) != 2 or any(r_ not in g[1:-1] or use[a][r_] != {ci} for r_ in rs):
+                    continue
+                lo, hi = place[a][g[0]], place[a][g[-1]]
+                w_ = place[a][rs[1]] - place[a][rs[0]]
+                if w_ < 1.0 or min(place[a][rs[0]] - lo, hi - place[a][rs[1]]) < 0.25 * w_:
+                    continue
+                kind_ = 'opening' if min(c['pair']) < 0 else 'pocket'
+                if kind_ == 'pocket' and rec.get('regions') and rec.get('top'):
+                    in_ = [r_ for r_ in c['pair'] if all(cj == ci or r_ not in o['pair'] for cj, o in enumerate(chains))]
+                    out_ = [r_ for r_ in c['pair'] if r_ not in in_]
+                    if len(in_) == 1 and len(out_) == 1 and rec['top'][rec['regions'][in_[0]][0]] > rec['top'][rec['regions'][out_[0]][0]]:
+                        kind_ = 'boss'                       # (it stands higher than what is round it)
+                if ci not in n_p:
+                    n_p[ci] = f"{kind_}_{sum(1 for v_ in n_p.values() if v_.startswith(kind_)) + 1}"
+                t_ = (0.5 * (place[a][rs[0]] + place[a][rs[1]]) - lo) / (hi - lo)
+                pocket[a][rs[0]] = (n_p[ci], -1, t_, w_)
+                pocket[a][rs[1]] = (n_p[ci], 1, t_, w_)
     for a in (0, 1):
         g, ax = free[a], 'xy'[a]
         if len(g) < 2:
@@ -8918,6 +8973,17 @@ def _wall_sizes(rec, f):
         defs.append(f'{V(1)} = ' + plus(f'{V(0)} + size_{ax}', hi - lo - sz))
         count = {}
         for i in g[1:-1]:
+            if i in pocket[a]:                               # a pocket's wall: from the pocket's middle and its own size
+                nm_, sg_, t_, w_ = pocket[a][i]
+                wn_ = f'{nm_}_{ax}'
+                if wn_ not in names:
+                    sizes.append(f"{wn_} = {f(w_)}   # {'a pocket' if nm_.startswith('pocket') else 'a raised block' if nm_.startswith('boss') else 'an opening'}, its size along {ax} (it keeps its place between the part's sides)")
+                    names.append(wn_)
+                var[a][i] = V(len(var[a]))
+                # (what the place has beyond the sizes' three decimals stays, as for the other walls)
+                defs.append(f'{var[a][i]} = ' + plus(f'{V(0)} + size_{ax} * {num(t_)} {"-" if sg_ < 0 else "+"} {wn_} / 2',
+                                                     place[a][i] - (lo + sz * t_ + sg_ * float(f(w_)) / 2)))
+                continue
             v = place[a][i]
             low = v - lo <= hi - v
             d = v - lo if low else hi - v
@@ -8933,35 +8999,62 @@ def _wall_sizes(rec, f):
             sizes.append(f'{shared[key]} = {key[1]}   # ' + (f'a straight wall this far in from {where}' if len(ends) == 1 else f'{len(ends)} straight walls this far in from {where}'))
     if not names:
         return None
-    def expr(a, i, v):
-        """The coordinate v, said from the place i along a (a number when that place is fixed)."""
+    cname, cval = {}, {}                                     # rounded corners: one size per radius, each keeps what it differs by
+    groups_ = []                                             # (equal within 0.15 of the group's first: the build draws equal corners up to a tenth apart)
+    for key_ in sorted(corner, key=lambda q: corner[q]):
+        an_ = anchor[key_]
+        if root(0, an_[0]) not in var[0] or root(1, an_[1]) not in var[1]:
+            continue
+        if groups_ and corner[key_] - corner[groups_[-1][0]] < 0.15:
+            groups_[-1].append(key_)
+        else:
+            groups_.append([key_])
+    for k_, grp_ in enumerate(groups_, 1):
+        v_ = f'corner_{k_}_r'
+        cval[v_] = float(f(float(np.median([corner[q] for q in grp_]))))
+        for q in grp_:
+            cname[q] = v_
+    for v_ in cval:
+        n_ = sum(1 for q in cname.values() if q == v_)
+        sizes.append(f'{v_} = {f(cval[v_])}   # ' + ('a rounded corner of an outline, its radius' if n_ == 1 else f'{n_} rounded corners of the outlines, their radius'))
+        names.append(v_)
+    def expr(a, i, v, cn=None):
+        """The coordinate v, said from the place i along a (a number when that place is fixed). cn: the name of the
+        rounded corner the point belongs to: what it stands off its wall is then a share of that radius."""
         if i is None:
             return num(v)
         r = root(a, i)
-        return plus(var[a][r], v - place[a][r]) if r in var[a] else num(v)
+        if r not in var[a]:
+            return num(v)
+        d = v - place[a][r]
+        di = v - place[a][i]                                 # (from the corner's own wall: tied to another, that one leads)
+        if cn is not None and abs(di) > 0.25 * cval[cn]:
+            return f'{plus(var[a][r], place[a][i] - place[a][r])} {"+" if di > 0 else "-"} {cn} * {num(abs(di) / cval[cn])}'
+        return plus(var[a][r], d)
     def point2(ci, pi, k):
         """The k-th point of a piece: its two coordinates as text."""
         c, p = chains[ci], chains[ci]['pieces'][pi]
         v, q = p[k], K[ci][pi]
         if q is None:
             an = anchor.get((ci, pi)) or [None, None]
-            return [expr(a, an[a], v[a]) for a in (0, 1)]
+            return [expr(a, an[a], v[a], cname.get((ci, pi))) for a in (0, 1)]
         a, n = q[0], len(c['pieces'])
         closed = bool(c.get('closed')) or not c.get('ends')
         first = k == 1
         nb = pi - 1 if first else pi + 1
-        along = None                                         # the place of this end along the wall itself
+        along, cn = None, None                               # the place of this end along the wall itself
         if 0 <= nb < n or closed:
             nq = K[ci][nb % n]
             if nq is None:
                 along = (anchor.get((ci, nb % n)) or [None, None])[1 - a]
+                cn = cname.get((ci, nb % n))                 # (the wall ends where a rounded corner begins)
             elif nq[0] == 1 - a:
                 along = nq[1]
         elif c.get('ends'):
             along = node(c['ends'][0 if first else 1])[1 - a]
         e = [None, None]
         e[a] = expr(a, q[1], v[a])
-        e[1 - a] = expr(1 - a, along, v[1 - a])
+        e[1 - a] = expr(1 - a, along, v[1 - a], cn)
         return e
     point = lambda ci, pi, k: '[' + ', '.join(point2(ci, pi, k)) + ']'
     def node_text(nid):
@@ -14626,10 +14719,22 @@ def _write_design(path, rec, R, scan='', named=True):
         d = (d if on_ else 0.0) if d is not None else float(z) - (float(base) + float(f(z - base))) if on_ and abs(z - base) >= 1e-9 else 0.0
         return '' if d == 0.0 else (' + ' if d > 0 else ' - ') + repr(abs(d))
     sizes, names = [], []
+    # Add-on 1.2 ('platename'): a part of one level above the one it stands on (a plate) has that height as its
+    # "thickness": asked to make the plate thicker, the model did not take top_1 for it and drew the plate anew.
+    # (only when that height is the part's smallest size: an L profile pushed through its width is no plate)
+    ext_ = [q[:2] for c in rec['chains'] for p in c['pieces'] for q in (p[1:] if p[0] != 'circle' else [])]
+    ext_ = (np.max(ext_, axis=0) - np.min(ext_, axis=0)) if len(ext_) >= 2 else np.zeros(2)
+    plate_ = (len(rec['top']) == 1 and len(rec['bot']) == 1 and abs(rec['bot'][0] - base) < 1e-9
+              and float(rec['top'][0] - base) < 0.8 * float(min(ext_)) and not rec.get('sheet')   # (a sheet seen on edge has its own "thickness")
+              and 'platename' not in os.environ.get('OAK_OFF', ''))
+    tname_ = lambda i: 'thickness' if plate_ else f'top_{i}'
     for kind, zs in (('top', rec['top']), ('bottom', rec['bot'])):
         for i, z in enumerate(zs, 1):
             if kind == 'bottom' and abs(z - base) < 1e-9:
                 sizes.append(f'{kind}_{i} = 0.0      # the part stands on this level')
+            elif kind == 'top' and plate_:
+                sizes.append(f"thickness = {f(z - base)}   # the part's one level, above the level it stands on")
+                names.append('thickness')
             else:
                 sizes.append(f'{kind}_{i} = {f(z - base)}')
                 names.append(f'{kind}_{i}')
@@ -14684,7 +14789,7 @@ def _write_design(path, rec, R, scan='', named=True):
         for q in g['at']:
             lv = min([('top', i, z) for i, z in enumerate(rec['top'], 1)] + [('bottom', i, z) for i, z in enumerate(rec['bot'], 1)], key=lambda t: abs(t[2] - q[2]))
             qx, qy = ws[5](q[0], q[1]) if ws else (f(q[0]), f(q[1]))
-            at.append(f'[{qx}, {qy}, BASE + {lv[0]}_{lv[1]}]' if abs(lv[2] - q[2]) < 1e-3 else J(q))
+            at.append(f'[{qx}, {qy}, BASE + {tname_(lv[1]) if lv[0] == "top" else f"bottom_{lv[1]}"}]' if abs(lv[2] - q[2]) < 1e-3 else J(q))
         rounds.append("{'r': %s, %s'at': [%s]}" % (rname, "'chamfer': True, " if g.get('chamfer') else '', ', '.join(at)))
     holes = []
     for k, h in enumerate(rec.get('holes') or [], 1):
@@ -14780,7 +14885,7 @@ def _write_design(path, rec, R, scan='', named=True):
            '# ---- the part, drawn from the sizes: levels, regions (top level, bottom level), borders between regions ------------',
            f'BASE = {repr(float(base) if EXACT else round(float(base), 4))}',
            *(['# (the small numbers are what the heights had beyond three decimals)'] if any(rest_(z) for z in list(rec['top']) + list(rec['bot'])) else []),
-           'TOP = [' + ', '.join(f'BASE + top_{i}' + rest_(z) for i, z in enumerate(rec['top'], 1)) + ']',
+           'TOP = [' + ', '.join(f'BASE + {tname_(i)}' + rest_(z) for i, z in enumerate(rec['top'], 1)) + ']',
            'BOTTOM = [' + ', '.join(f'BASE + bottom_{i}' + rest_(z) for i, z in enumerate(rec['bot'], 1)) + ']',
            f"REGIONS = {json.dumps(rec['regions'])}",
            *(["# the places of the straight walls along x (X0, X1, ...) and along y, from the sizes; the small numbers are what",

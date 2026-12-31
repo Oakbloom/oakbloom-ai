@@ -14,9 +14,9 @@ const group = ds => { const m = new Map(); for (const d of ds) { const k = mm(d)
 
 // 2.204: a wall's named size moves that wall only (asked for a part 5 mm longer, the holes at that end stayed where
 // they were): said with the sizes, so that a half-right change is not taken for a whole one.
-const wallsOnly = (names, sv) => !names.some(n => /^(size_[xy]|[xy]_in_\d+)$/.test(n)) ? ''
-  : sv ? ' Ett väggmått (size_x, size_y, x_in_…, y_in_…) flyttar bara den väggen: hål och urtag står kvar där de är.'
-    : ' A wall size (size_x, size_y, x_in_…, y_in_…) moves that wall only: holes and cuts stay where they are.';
+const wallsOnly = (names, sv) => !names.some(n => /^(size_[xyz]|[xyz]_in_\d+)$/.test(n)) ? ''
+  : sv ? ' Ett väggmått (size_x, x_in_… och liknande) flyttar bara den väggen: hål och urtag står kvar där de är.'
+    : ' A wall size (size_x, x_in_… and the like) moves that wall only: holes and cuts stay where they are.';
 // The comparison's own list of places (compare()'s lines), the three furthest each way, from 0.5 mm.
 function places(text, sv) {
   const L = String(text || '').split('\n');
