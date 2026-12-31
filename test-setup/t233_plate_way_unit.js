@@ -73,7 +73,7 @@ if (process.env.OAK_TEST_DUMP) console.log(JSON.stringify(r));
   ok(/^levels along z taken: closer to the scan/.test(g.along[g.along.length - 1]), 'the direction through the plate is built too and taken: ' + JSON.stringify(g.along));
   ok(g.faces === t.faces, `it has the real plate's faces (${g.faces}, real ${t.faces})`);
   ok(g.radii.filter(x => Math.abs(x - 5) < 0.2).length === 4, 'its four corners are rounded (r 5): ' + JSON.stringify(g.radii));
-  ok(Math.abs(g.sizes.top_1 - 5.5) < 0.1 && Math.abs(g.sizes.size_x - 56) < 0.1 && Math.abs(g.sizes.size_y - 38) < 0.1, 'thickness, length and width are named: ' + JSON.stringify(g.sizes));
+  ok(Math.abs(g.sizes.thickness - 5.5) < 0.1 && Math.abs(g.sizes.size_x - 56) < 0.1 && Math.abs(g.sizes.size_y - 38) < 0.1, 'thickness, length and width are named: ' + JSON.stringify(g.sizes));
   ok(Math.abs(g.sizes.hole_1_d - 7) < 0.1 && Math.abs(g.sizes.pattern_1_dx - 32) < 0.05 && !('side_hole_1_d' in g.sizes), 'the two holes are holes from above, a pattern 32 apart: ' + JSON.stringify(g.sizes));
   ok(Math.abs(g.volume - t.volume) < 0.015 * t.volume, `the volume is the plate's within 1.5 % (the noise makes it 0.06 thicker) (${g.volume.toFixed(0)}, real ${t.volume.toFixed(0)})`);
   ok(!f.err && f.faces < t.faces && 'side_hole_1_d' in f.sizes, 'switched off (OAK_OFF=plateway) it lies on its side as before: ' + JSON.stringify([f.faces, f.sizes])); }

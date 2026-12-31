@@ -19,7 +19,7 @@ for n, s in (('foot', l), ('pocket', p)):
     L.build_levels(n + '.stl', n + '_p.step', n + '_p.stl', None, lambda s: None, n + '_p.py')
     cmd('design.use', {'design': os.path.abspath(n + '_p.py')}, own=True)
     out[n] = {'list': {q['name']: q.get('in_the_file') for q in cmd('parameters.list')['parameters']}, 'open': Q.call_tool('inspect_design', {}).get('in_the_file')}
-    out[n]['change'] = cmd('parameters.change', {'changes': {'x_in_1': '7 mm' if n == 'foot' else '19 mm'}})
+    out[n]['change'] = cmd('parameters.change', {'changes': {'x_in_1': '7 mm'} if n == 'foot' else {'pocket_1_x': '32 mm'}})
 out['hole'] = cmd('solid.hole', {'position': [35, 25, 4], 'diameter': 3})
 out['size'] = cmd('parameters.change', {'changes': {'size_x': '74 mm'}})
 print(json.dumps(out))
@@ -28,7 +28,8 @@ const foot = Object.entries(r.foot.list).find(([, v]) => /^flat face at z 4,/.te
 assert.strictEqual(foot, 'x_in_1', JSON.stringify(r.foot.list)); assert.strictEqual(r.foot.list.x_in_1, 'flat face at z 4, looking +z, 4 mm of material behind it'); assert.strictEqual(r.foot.list.size_y, 'along x in the file');
 assert.strictEqual(r.foot.open.x_in_1, r.foot.list.x_in_1);
 assert.deepStrictEqual(r.foot.change.moved, ['the flat face at z 4, looking +z, is now at z 7: the material behind it went from 4 to 7 mm']); assert(/asked for/.test(r.foot.change.check));
-assert(/opening of 40 mm in front of it; flat face at x 55/.test(r.pocket.list.x_in_1), r.pocket.list.x_in_1); assert(!r.pocket.list.size_x);
+// (add-on 1.2: the pocket's length is a size of its own, pocket_1_x; before, x_in_1 placed its walls)
+assert(/opening of 40 mm in front of it; flat face at x 55/.test(r.pocket.list.pocket_1_x), JSON.stringify(r.pocket.list)); assert(!r.pocket.list.size_x);
 assert.strictEqual(r.pocket.change.moved.length, 2); assert(r.pocket.change.moved.every(t => /the opening in front of it went from 40 to 32 mm/.test(t)), JSON.stringify(r.pocket.change.moved));
 assert(r.size.moved.some(t => /x 70, looking \+x, is now at x 74/.test(t)), JSON.stringify(r.size));
 console.log('t240_size_words_unit: ok');
