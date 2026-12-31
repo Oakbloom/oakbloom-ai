@@ -20,7 +20,7 @@
  "lib/pyenv.js": 2,
  "lib/readonlywin.js": 10,
  "lib/samejob.js": 1,
- "lib/setup.js": 4,
+ "lib/setup.js": 5,
  "lib/speech.js": 2,
  "lib/toolbox.js": 30,
  "lib/unpack.js": 1,

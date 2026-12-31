@@ -29,6 +29,7 @@ function ps(script, timeout = 60000) {
 const psJson = async (script, timeout) => { const t = await ps(script, timeout); return t ? JSON.parse(t) : null; };
 
 // ---------- hardware ----------
+const cards = require('./cards');   // which of them is the fast one
 let hwCache = null, hwOpen = false, hwEngine = '';
 const engineStamp = () => { try { const { exe } = require('./engine').state, st = fs.statSync(exe); return `${st.size}:${st.mtimeMs}`; } catch { return ''; } };
 async function hardware() {
@@ -47,7 +48,11 @@ async function lookAtHardware() {
     return hwCache;
   }
   if (hwCache) return hwCache;
-  const raw = await psJson(String.raw`
+  const raw = await psJson(LOOK_WINDOWS), gpus = cards.fromWindows(raw);
+  hwCache = { ram: raw.ram, cpu: raw.cpu, cores: raw.cores || 0, logical: raw.logical || 0, fast: raw.fast || 0, gpus, gpu: gpus[0] || null, freeDisk: raw.freeDisk, diskName: raw.diskName };
+  return hwCache;
+}
+const LOOK_WINDOWS = String.raw`
     # 2.209: the fast cores. Windows gives each core a class; where there are slow ones beside them, the fast ones have the highest.
     $fast = 0
     try {
@@ -71,20 +76,17 @@ async function lookAtHardware() {
       $v = 0
       if ($q -is [byte[]]) { $v = [BitConverter]::ToUInt64($q, 0) } elseif ($q) { $v = [uint64]$q }
       if (-not $v -and $m) { if ($m -is [byte[]]) { $v = [BitConverter]::ToUInt32($m, 0) } else { $v = [uint64]$m } }
-      $gpus += [pscustomobject]@{ name = [string]$p.DriverDesc; vram = [uint64]$v; driver = [string]$p.DriverVersion }
+      $gpus += [pscustomobject]@{ key = [string]$k.PSChildName; name = [string]$p.DriverDesc; vram = [uint64]$v; driver = [string]$p.DriverVersion }
     }
-    $present = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name })
+    $now = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)
+    $present = @($now | ForEach-Object { [string]$_.Name })
+    # 2.217: where each card sits on the PCI bus, and which of the keys above is its driver's: tells a chip built into the processor.
+    $places = @($now | Where-Object { $_.PNPDeviceID } | ForEach-Object {
+      $e = Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Enum\' + $_.PNPDeviceID) -ErrorAction SilentlyContinue
+      if ($e) { [pscustomobject]@{ key = [string]$e.Driver; at = [string]$e.LocationInformation } }
+    })
     $drive = (Get-Item $env:USERPROFILE).PSDrive
-    [pscustomobject]@{ ram = [uint64]$cs.TotalPhysicalMemory; cpu = [string]$cpu; cores = [int]$cores; logical = [int]$logical; fast = [int]$fast; gpus = $gpus; present = $present; freeDisk = [uint64]$drive.Free; diskName = $drive.Name } | ConvertTo-Json -Depth 4 -Compress`);
-  // Windows remembers the cards that were taken out (2.36): only those it sees now count, unless it names none of them.
-  const all = [].concat(raw.gpus || []), seen = [].concat(raw.present || []), here = all.filter(g => seen.includes(g.name));
-  const gpus = (here.length ? here : all)
-    .filter(g => g.name && !/basic display|basic render|remote|virtual|parsec|hyper-v|indirect display|citrix/i.test(g.name))
-    .map(g => ({ ...g, vendor: /nvidia|geforce|rtx|quadro/i.test(g.name) ? 'nvidia' : /intel|arc/i.test(g.name) ? 'intel' : /amd|radeon/i.test(g.name) ? 'amd' : 'other' }))
-    .sort((a, b) => b.vram - a.vram);
-  hwCache = { ram: raw.ram, cpu: raw.cpu, cores: raw.cores || 0, logical: raw.logical || 0, fast: raw.fast || 0, gpus, gpu: gpus[0] || null, freeDisk: raw.freeDisk, diskName: raw.diskName };
-  return hwCache;
-}
+    [pscustomobject]@{ ram = [uint64]$cs.TotalPhysicalMemory; cpu = [string]$cpu; cores = [int]$cores; logical = [int]$logical; fast = [int]$fast; gpus = $gpus; present = $present; places = $places; freeDisk = [uint64]$drive.Free; diskName = $drive.Name } | ConvertTo-Json -Depth 4 -Compress`;
 
 // Linux (2.75): the same facts from the kernel. Graphics cards from /sys/class/drm (vendor, PCI slot), their memory from
 // the driver (amdgpu: mem_info_vram_total; Intel, 2.158: gpumem.py), nvidia-smi for Nvidia, and else from the engine itself
@@ -96,8 +98,8 @@ const SYS_DRM = process.env.OAK_SYS_DRM || '/sys/class/drm';   // tests: a made-
 async function hardwareLinux() {
   const VENDOR = { '0x10de': 'nvidia', '0x8086': 'intel', '0x1002': 'amd' };
   const gpus = [];
-  let cards = []; try { cards = fs.readdirSync(SYS_DRM).filter(n => /^card\d+$/.test(n)); } catch {}
-  for (const c of cards) {
+  let found = []; try { found = fs.readdirSync(SYS_DRM).filter(n => /^card\d+$/.test(n)); } catch {}
+  for (const c of found) {
     const dev = path.join(SYS_DRM, c, 'device');
     let cls = ''; try { cls = fs.readFileSync(path.join(dev, 'class'), 'utf8').trim(); } catch { continue; }
     if (!/^0x03/.test(cls)) continue;                                   // display controllers only
@@ -107,13 +109,15 @@ async function hardwareLinux() {
     let name = slot ? (/^\S+\s+"[^"]*"\s+"[^"]*"\s+"([^"]+)"/.exec(await run('lspci', ['-mm', '-s', slot])) || [])[1] || '' : '';
     let vram = readNum(path.join(dev, 'mem_info_vram_total'));
     const driver = path.basename((() => { try { return fs.realpathSync(path.join(dev, 'driver')); } catch { return ''; } })());
+    const vendor = VENDOR[vendorId] || 'other', own = cards.builtIn({ name, vendor, place: cards.placeOf(slot) });   // 2.217
     let shared = false;                                                 // built into the processor: no memory of its own
     if (!vram && vendorId === '0x8086' && /^(xe|i915)$/.test(driver)) {
       let node = ''; try { node = fs.readdirSync(path.join(dev, 'drm')).find(n => /^renderD\d+$/.test(n)) || ''; } catch {}
       const said = node ? (await run('python3', ['-I', path.join(__dirname, 'gpumem.py'), driver, `/dev/dri/${node}`])).trim() : '';
       if (/^\d+$/.test(said)) { vram = Number(said); shared = !vram; }
+      else shared = own;                                                // 2.217: no answer: the engine would name the computer's memory
     }
-    gpus.push({ name: name || `${(VENDOR[vendorId] || 'other')} graphics (${slot || c})`, vram, driver, vendor: VENDOR[vendorId] || 'other', device, slot, shared });
+    gpus.push({ name: name || `${(VENDOR[vendorId] || 'other')} graphics (${slot || c})`, vram, driver, vendor, device, slot, shared, ...(shared || (own && vendor === 'amd') ? { builtIn: true } : {}) });
   }
   // Nvidia: its own tool knows the memory (and the proper name).
   if (gpus.some(g => g.vendor === 'nvidia')) {
@@ -141,7 +145,7 @@ async function hardwareLinux() {
   }
   const open = gpus.some(g => !g.vram && !g.shared);
   gpus.forEach(g => { delete g.shared; });
-  gpus.sort((a, b) => b.vram - a.vram);
+  cards.sort(gpus);
   let freeDisk = 0; try { const st = fs.statfsSync(os.homedir()); freeDisk = st.bavail * st.bsize; } catch {}
   return { open, hw: { ram: os.totalmem(), cpu: ((os.cpus()[0] || {}).model || '').trim(), gpus, gpu: gpus[0] || null, freeDisk, diskName: 'home' } };
 }
@@ -725,4 +729,4 @@ async function selfTest(base, model, signal, report) {
   return results;
 }
 
-module.exports = { HOST_KEYS, readsOnHost, FIT_TARGET, needsRoom, BIG_CTX, MTP_AHEAD, isSidecar, fixUdSections, noUd, dropOldMoeRule, dropOldArcRules, dropPresetKey, setPresetKey, canChat, globalPresetFor, ensureGlobal, reloadPresets, migrateFromLlama, removePreset, deleteModel, hfSize, hardware, fitOf, presetFor, ensurePreset, readIni, iniSections, downloadModel, selfTest, MODEL, SMALL, MODELS, pickFor, GLIMMER, ALTS, altOf, identityOf, buildNo, tierOf, isModel, GEMMA, GEMMA_SMALL, GEMMAS, gemmaFor, altsFor, autoFor, speedOf, presetOf, choiceOf, INI };
+module.exports = { LOOK_WINDOWS, HOST_KEYS, readsOnHost, FIT_TARGET, needsRoom, BIG_CTX, MTP_AHEAD, isSidecar, fixUdSections, noUd, dropOldMoeRule, dropOldArcRules, dropPresetKey, setPresetKey, canChat, globalPresetFor, ensureGlobal, reloadPresets, migrateFromLlama, removePreset, deleteModel, hfSize, hardware, fitOf, presetFor, ensurePreset, readIni, iniSections, downloadModel, selfTest, MODEL, SMALL, MODELS, pickFor, GLIMMER, ALTS, altOf, identityOf, buildNo, tierOf, isModel, GEMMA, GEMMA_SMALL, GEMMAS, gemmaFor, altsFor, autoFor, speedOf, presetOf, choiceOf, INI };
