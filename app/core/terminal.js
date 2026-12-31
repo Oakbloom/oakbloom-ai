@@ -402,7 +402,13 @@ async function choices() {
   status('Looking at this computer…');
   const s = await json('GET', '/api/setup'); clearStatus();
   const h = s.hardware || {}, all = [s.model, ...(s.alts || [])].filter(Boolean), auto = all.find(m => m.auto) || s.model;
-  if (!h.error) line(`This computer: ${h.gpu ? `${safe(h.gpu.name)}${h.gpu.vram ? ` (${memory(h.gpu.vram)})` : ''}` : 'no separate graphics card'}, ${memory(h.ram)} memory`);
+  if (!h.error) line(`This computer: ${h.gpu ? `${safe(h.gpu.vram ? h.gpu.name : h.gpu.name.replace(/^.*\[(.+)\]$/, '$1'))}${h.gpu.vram ? ` (${memory(h.gpu.vram)})` : ''}` : 'no separate graphics card'}, ${memory(h.ram)} memory`);
+  // 2.218: an Nvidia card without its driver (lib/nvidia.js): the steps, before a small model is downloaded for want of it.
+  if (h.waits && !h.error) {
+    line(`${yellow('!')} ${bold(safe(h.waits.title))}. ${safe(h.waits.text)}`);
+    h.waits.steps.forEach((x, i) => { line(`  ${i + 1}. ${safe(x.text.replace(/Open Terminal, paste/, 'Paste').replace(/Come back here and press “Check again”/, 'Type oakbloom setup again').replace(/^Open Oakbloom again\. It goes on by itself from here\./, 'Type oakbloom setup again.').replace(/open Terminal, paste/, 'paste').replace('and come back here', 'and type oakbloom setup again').replace(', in Terminal too', ''))}`); if (x.copy) line(`     ${x.copy}`); });
+    line('');
+  }
   return { s, h, auto, all, fit: all.filter(m => m.fits !== false || m.installed).sort((a, b) => (b === auto) - (a === auto)) };
 }
 async function pick(c, now) {

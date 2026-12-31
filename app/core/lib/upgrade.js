@@ -64,7 +64,8 @@ function make({ setup, dataDir, log = () => {} }) {
     try { if (fs.existsSync(setup.INI)) fs.copyFileSync(setup.INI, setup.INI + '.old-hardware'); } catch {}
     const changed = retune(d.hw, now, ids, bytesOf, sup, mtpOf);
     const pinned = pinnedIn(ids);
-    const nvidia = !!(diff.gpu && now.gpu && now.gpu.vendor === 'nvidia' && !(d.hw.gpu && d.hw.gpu.vendor === 'nvidia'));
+    // 2.218: also when the card was there but its driver was not (no memory known): the engine from then is not the one for Nvidia.
+    const nvidia = !!(diff.gpu && now.gpu && now.gpu.vendor === 'nvidia' && now.gpu.vram && !(d.hw.gpu && d.hw.gpu.vendor === 'nvidia' && d.hw.gpu.vram));
     const notice = !wrong && (pinned.length || nvidia) ? { was: d.hw, now, gpu: diff.gpu, ram: diff.ram, pinned, nvidia } : null;
     save({ hw: now, ...(notice ? { notice } : {}) });
     const say = h => `${Math.round(h.ram / GiB)} GB memory, ${h.gpu ? `${h.gpu.name} ${Math.round(vram(h) / GiB)} GB` : 'no graphics card'}`;
