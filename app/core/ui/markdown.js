@@ -57,6 +57,8 @@ const Markdown = (() => {
       }
       s = done + s.slice(at);
     }
+    // 2.215: a picture file named in the answer ("![Sales by shop](chart.png)") stands with its step already: here only its words, as a caption
+    s = s.replace(/!\[([^\]\n]*)\]\(\s*(?!https?:)[^()\n]*?\.(?:png|jpe?g|svg|webp|gif)\s*\)/gi, (m, label) => (label.trim() ? keep(`<em>${label}</em>`) : ''));
     s = s.replace(/\[([^\]\n]+)\]\(\s*(https?:\/\/(?:[^\s()]|\([^\s()]*\))+)(?:\s+&quot;[^\n]*?&quot;)?\s*\)/g, (m, label, url) => {
       const href = safeUrl(url);
       return href ? keep(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`) : label;

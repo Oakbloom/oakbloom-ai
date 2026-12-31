@@ -57,21 +57,30 @@ for (const [t, a, w] of yes) { const j = SA.job({ text: t, attached: a, parts })
 for (const [t, a] of no) { const j = SA.job({ text: t, attached: a, parts }); ok(!j, `starts no build: "${t}" -> ${j && j.file}`); }
 ok(SA.job({ text: 'Now make a STEP file of it', attached: [], earlier: ['old.stl'], parts }).file === 'old.stl', 'the one scan attached earlier in the chat');
 ok(!SA.job({ text: 'Now make a STEP file of it', attached: [], earlier: ['old.stl', 'other.stl'], parts }), 'two earlier scans: not guessed');
+// 2.215: several scans attached: the one that is named, or the first with the others left
+{ const three = ['fot.stl', 'arm.stl', 'lock.stl'], sv = 'Gör en CAD-del som STEP-fil av den här skanningen.', J = (text, o = {}) => { const j = SA.job({ text, attached: three, parts: [], ...o }); return j && [j.file, ...(j.rest || [])].join(' '); };
+  ok(J(sv) === 'fot.stl arm.stl lock.stl', 'the first, and which are left: ' + J(sv)); ok(J('Gör en CAD-del av skanningen arm') === 'arm.stl', 'the named one: ' + J('Gör en CAD-del av skanningen arm'));
+  ok(J('Gör CAD-delar av de här skanningarna') === 'fot.stl arm.stl lock.stl', 'several parts'); ok(J('Make CAD parts from arm.stl and lock.stl') === 'arm.stl lock.stl', 'two of the three'); ok(!J('Make a CAD part from these three scans'), 'perhaps one part');
+  ok(J('Scan to CAD is added. Make the CAD part from the scan fot.stl.', { attached: [], earlier: three, parts: three, before: sv }) === 'fot.stl arm.stl lock.stl', "the card's button"); ok(J('Scan to CAD is added. Use Scan to CAD for what I asked.', { attached: [], earlier: three, before: 'Make a STEP file from arm.stl' }) === 'arm.stl', "the card's button, one named"); }
 ok(JSON.stringify(SA.named('open plate.step and bracket.stl', parts)) === JSON.stringify(['bracket.stl', 'plate.step']), 'files named with their endings');
 ok(SA.named('make a bracket 40 mm wide', parts).length === 0, 'a word that is also a file name, with nothing about a scan: no file');
 ok(SA.named('the scan gear in my Parts folder', parts)[0] === 'gear.stl', 'a file named without its ending, as a scan');
+
+for (const x of ['arm.stl', 'now arm.stl please', 'nu arm', 'Gör en CAD-del av skanningen arm']) ok(SA.next(x, ['fot.stl', 'arm.stl']) === 'arm.stl', 'the next one: ' + x);
+for (const x of ['Compare it with arm.stl', 'Jämför med arm.stl', 'How big is arm.stl?', 'arm.stl should be 3 mm thicker', 'make the foot thicker', 'fot.stl and arm.stl']) ok(!SA.next(x, ['fot.stl', 'arm.stl']), 'not a next one: ' + x);
 
 // ---- 2. the loop ----
 const D = fs.mkdtempSync(path.join(os.tmpdir(), 't203a-'));
 const scan = path.join(D, 'scan-plate.stl');
 stl(scan, extrude(rect(-30, -20, 30, 20, 1), [circ(0, 0, 4, 32, true)], 5, 1));
 const ptools = p3.tools(p => p);
-async function job(words, script, { attached = true, before = false, named = false, cadquery = true, list = ['scan-plate.stl'], stopIn = null } = {}) {
+async function job(words, script, { attached = true, before = false, named = false, cadquery = true, list = ['scan-plate.stl'], stopIn = null, files = ['scan-plate.stl'], sent = null, stopFor = '', on = null } = {}) {
   const stopper = new AbortController();
-  const stored = [], events = [], cad = [], reqs = [], ran = []; let id = 0;
+  const stored = on || [], events = [], cad = [], reqs = [], ran = []; let id = stored.length;
   const store = { messages: () => stored, addMessage: (c, role, content, d) => { stored.push({ id: ++id, role, content, data: d || {} }); return id; }, getChat: () => null };
-  if (before) stored.push({ id: ++id, role: 'user', content: 'Make a CAD part of this scan.', data: { files: [{ name: 'scan-plate.stl' }] } }, { id: ++id, role: 'assistant', content: 'The part is built.', data: { partFiles: ['scan-plate-levels.step'] } });
-  stored.push({ id: ++id, role: 'user', content: words, data: attached && !before ? { files: [{ name: 'scan-plate.stl' }] } : {} });
+  if (on) stored.push({ id: ++id, role: 'user', content: 'Continue.', data: { hidden: true, auto: 'continue' } });
+  else if (before) stored.push({ id: ++id, role: 'user', content: 'Make a CAD part of this scan.', data: { files: files.map(name => ({ name })) } }, { id: ++id, role: 'assistant', content: 'The part is built.', data: { partFiles: ['scan-plate-levels.step'] } });
+  if (!on) stored.push({ id: ++id, role: 'user', content: words, data: sent ? { files: sent.map(name => ({ name })) } : attached && !before ? { files: files.map(name => ({ name })) } : {} });
   const cadDef = { type: 'function', function: { name: 'cad__call_command', description: '[CAD] Run one command.', parameters: { type: 'object', properties: { id: { type: 'string' }, params: { type: 'object' } } } } };
   const sugDef = { type: 'function', function: { name: 'suggest_tool', description: 'Offer a program.', parameters: { type: 'object', properties: { id: { type: 'string', enum: ['cadquery'] }, reason: { type: 'string' } } } } };
   const cadRun = async args => {
@@ -80,7 +89,7 @@ async function job(words, script, { attached = true, before = false, named = fal
     if (args.id === 'file.export_stl') fs.copyFileSync(scan, p.path);
     if (args.id === 'file.export_step') fs.writeFileSync(p.path, 'ISO-10303-21;');
     if (args.id === 'scan.pick') return { ok: true, text: JSON.stringify({ share: [0.5, 0.5, 0.5], first: 'pieces' }), summary: 'done' };
-    if (stopIn && args.id === stopIn) { stopper.abort(); return { ok: false, text: 'Error: stopped', summary: 'stopped' }; }
+    if (stopIn && args.id === stopIn && String(p.scan).includes(stopFor)) { stopper.abort(); return { ok: false, text: 'Error: stopped', summary: 'stopped' }; }
     if (args.id === 'scan.levels' || args.id === 'scan.sides') {
       const k = args.id.slice(5); fs.copyFileSync(scan, p.stl); fs.writeFileSync(p.step, 'ISO-10303-21; ' + k); fs.writeFileSync(p.design, `# made by ${k}\n`);
       return { ok: true, text: JSON.stringify({ valid: true, faces: 9, volume: 1000, levels: [2, 1], regions: 3, seconds: 1, design: p.design, names: ['top_1'], round_holes: [], ...(k === 'sides' ? { sides: 3 } : {}) }), summary: 'done' };
@@ -129,6 +138,26 @@ async function job(words, script, { attached = true, before = false, named = fal
   // a part of this scan is built already: the next message is the model's
   r = await job('Now make the STEP file with a bigger hole from the scan', ['Done.'], { before: true });
   ok(r.reqs.length === 1 && !r.traced.length, 'not again after a part is built');
+  // 2.215: two scans attached: the first is built, the answer names the other; named, that one is built next. A question about it is not a job
+  fs.copyFileSync(scan, path.join(D, 'scan-lid.stl')); const both = ['scan-plate.stl', 'scan-lid.stl'];
+  r = await job('Make a CAD part as a STEP file from this scan.', ['Never asked for.'], { files: both, list: both });
+  ok(r.traced.length === 1 && /scan-plate\.stl/.test(JSON.stringify(r.traced[0].data.args)) && /This is about scan-plate\.stl\. Still to do: scan-lid\.stl\./.test(r.answer), 'two scans: ' + r.answer.slice(-200));
+  r = await job('Gör en CAD-del som STEP-fil av den här skanningen.', ['Aldrig.'], { files: both, list: both }); ok(/Det här gäller scan-plate\.stl\. Kvar är scan-lid\.stl:/.test(r.answer), r.answer.slice(-200));
+  r = await job('scan-lid.stl', ['Never asked for.'], { before: true, files: both, list: both }); ok(r.traced.length === 1 && /scan-lid/.test(JSON.stringify(r.traced[0].data.args)), 'the next one, by its name'); ok(!/Still to do/.test(r.answer), r.answer.slice(-200));
+  fs.copyFileSync(scan, path.join(D, 'scan-ring.stl')); const all3 = [...both, 'scan-ring.stl'];
+  r = await job('scan-lid.stl', ['Never asked for.'], { before: true, files: all3, list: all3 }); ok(/This is about scan-lid\.stl\. Still to do: .*scan-ring\.stl/.test(r.answer), 'the second of three: the last one is still said: ' + r.answer.slice(-200));
+  r = await job('How big is scan-lid.stl?', ['60 by 40.'], { before: true, files: both, list: both }); ok(!r.traced.length, 'a question about the other one');
+  // all of them asked for: one after the other in one answer, no message in between; and "this one too" with a new scan
+  r = await job('Make CAD parts as STEP files from these scans.', ['Never asked for.'], { files: all3, list: all3 }); const saidAll = r.stored.filter(m => m.role === 'assistant' && m.content).map(m => m.content);
+  ok(r.traced.length === 3 && !r.reqs.length && saidAll.length === 3 && /This is about scan-plate\.stl\. Next I build scan-lid\.stl and scan-ring\.stl\./.test(saidAll[0]) && /Next I build scan-ring\.stl\./.test(saidAll[1]) && !/Next I build|Still to do/.test(saidAll[2]), 'all three: ' + JSON.stringify(saidAll.map(x => x.slice(-120))));
+  ok(r.events.filter(e => e.type === 'done').length === 1, 'and one end of the answer');
+  // Stop in the middle of the second build, then Continue: that build starts again and the third follows; not once more after that
+  r = await job('Make CAD parts as STEP files from these scans.', ['Never asked for.'], { files: all3, list: all3, stopIn: 'scan.levels', stopFor: 'scan-lid' }); const rows = r.stored, tracedOf = x => x.stored.filter(m => m.role === 'tool' && m.data.name === 'part_sketches').map(m => path.basename(m.data.args.path));
+  ok(tracedOf(r).join() === 'scan-plate.stl,scan-lid.stl', 'stopped in the second: ' + tracedOf(r));
+  r = await job('', ['I will draw it by hand.'], { on: rows, list: all3 }); ok(!r.reqs.length && tracedOf(r).join() === 'scan-plate.stl,scan-lid.stl,scan-lid.stl,scan-ring.stl', 'Continue: ' + tracedOf(r) + r.answer.slice(0, 100));
+  r = await job('', ['Nothing left.'], { on: rows, list: all3 }); ok(r.answer === 'Nothing left.' && tracedOf(r).length === 4, 'nothing left to build: ' + r.answer);
+  r = await job('Now this one too.', ['Never asked for.'], { before: true, sent: ['scan-lid.stl'], list: all3 }); ok(r.traced.length === 1 && /scan-lid/.test(JSON.stringify(r.traced[0].data.args)) && !/Still to do/.test(r.answer), 'a new scan, the same job once more');
+  r = await job('How big is this one too?', ['60 by 40.'], { before: true, sent: ['scan-lid.stl'], list: all3 }); ok(!r.traced.length, 'a question with a new scan');
   // the user named another program for the job: it does the job
   r = await job('Use OtherCAD to make a CAD part from this scan', ['Done.'], { named: true, cadquery: false });
   ok(!r.traced.length && !r.ran.includes('suggest_tool'), 'another program named: Oakbloom stays out: ' + r.ran.join(' '));
@@ -152,5 +181,11 @@ async function job(words, script, { attached = true, before = false, named = fal
   ok(/partsList: partsNow/.test(core), 'core.js hands the Parts folder list to the answer');
   const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'core', 'lib', 'agent.js'), 'utf8');
   ok(!/scanask|plain words/i.test(src.slice(src.indexOf('function systemPrompt'), src.indexOf('function continuesText'))), 'nothing new in the fixed text for the model');
+// 2.215: a page or a document asked for in a chat with a 3D file: all tools are offered, for CAD work only the few
+{ const S = require('../app/core/lib/scanask'), a = require('assert'), u = (...t) => t.map(content => ({ role: 'user', content, data: null }));
+  for (const t of ['Make a web page that shows the sizes', 'Look at the page and tell me what is wrong', 'Gör ett litet spel', 'Skriv måtten i ett kalkylark', 'Save it as a PDF']) a(S.otherJob(u('Make a CAD part from this scan', t, 'bigger button')), t);
+  for (const t of ['Make a CAD part from this scan', 'Make the foot 3 mm thicker', 'Gör hålen 5 mm', 'Hur stor är delen?', 'Save it as STEP and STL', 'Make the page-turner arm 3 mm wider']) a(!S.otherJob(u(t)), t);
+  a(!S.otherJob(u('Make a game', 'a', 'b', 'c'))); a(!S.otherJob([{ role: 'user', content: 'open the page', data: { hidden: true } }])); }
+
   console.log('t203_scan_ask_unit: ' + n + ' passed');
 })().catch(e => { console.error(e); process.exit(1); });

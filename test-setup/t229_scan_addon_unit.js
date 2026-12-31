@@ -3,7 +3,8 @@
 // - without it: the model has no scan tools, a scan job begins with the card that offers it (English, Swedish; once per chat), and
 //   the model's own first CAD step on an attached scan gives the same card. With it, nothing of that.
 // - core.js, the real one: offered at the first scan; "Not now" is remembered; who had CadQuery before gets it by itself, also when that
-//   first failed offline; an old version is replaced; what the user removed stays away; a newer one waits for a click.
+//   first failed offline; an old version is replaced; what the user removed stays away; a newer one waits for a click,
+//   but the one that came out with this Oakbloom takes the place of an older one by itself (2.215).
 'use strict';
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), crypto = require('crypto'), { spawn, execFileSync } = require('child_process');
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 't229-')), REPO = path.join(__dirname, '..'), ADDON = path.join(REPO, 'addons/scan-to-cad'), SRC = 9329, EP = 9328, REQS = path.join(T, 'reqs.jsonl');
@@ -147,6 +148,14 @@ async function update() {
   c = await core(dir); ok(await until(() => c.here().includes('1.11.0')), 'one that no longer fits is replaced by itself: ' + c.here()); await until(() => c.at().scanToCad === 'here'); await c.stop();
   // an earlier Oakbloom in between tidied it away
   fs.rmSync(path.join(dir, 'tools/scan-to-cad'), { recursive: true }); c = await core(dir); ok(await until(() => c.here().includes('1.11.0')), 'gone without Remove: added again'); await c.stop();
+  // 2.215: older than the one that came out with this Oakbloom: replaced at the start, in the background
+  const { WITH, API } = require('../app/core/lib/addons'), want = WITH['scan-to-cad'], tools = path.join(dir, 'tools/scan-to-cad');
+  ok(JSON.parse(fs.readFileSync(path.join(ADDON, 'addon.json'), 'utf8')).version === want, 'WITH in lib/addons.js is the version in addon.json: ' + want);
+  files.clear(); publish('1.0.0', API); fs.rmSync(tools, { recursive: true }); c = await core(dir); ok(await until(() => c.here().includes('1.0.0')), '1.0.0 is here'); await until(() => c.at().scanToCad === 'here'); await c.stop();
+  c = await core(dir); ok(await until(() => /1\.0\.0 stays for now: no newer one is out/.test(c.log())), 'the newer one is not published yet'); ok(c.here().join() === '1.0.0', 'nothing changed: ' + c.here()); await c.stop();
+  publish(want, API); online = false; c = await core(dir); ok(await until(() => /1\.0\.0 stays for now: the newest could not be looked up/.test(c.log())), 'offline: the old one works on'); ok(c.here().join() === '1.0.0' && !(await c.attach('plate.stl')).offer, 'and is in use'); await c.stop();
+  online = true; c = await core(dir); ok(await until(() => new RegExp('1\\.0\\.0 was replaced by ' + want).test(c.log())) && c.here().includes(want), 'back online: replaced by itself: ' + c.here());
+  await c.api('/api/tools/scan-to-cad', { method: 'DELETE' }); await c.stop(); c = await core(dir); await wait(3500); ok(!c.here().length, 'removed: does not come back'); await c.stop();
 }
 (async () => {
   await new Promise(r => server.listen(SRC, '127.0.0.1', r));

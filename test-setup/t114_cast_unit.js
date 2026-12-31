@@ -37,6 +37,18 @@ if os.path.exists('house-d.py'):
         if os.path.exists('again/' + f_ + '.step'):
             b_ = cq.importers.importStep('again/' + f_ + '.step').val()
             out['script'][2 * i_], out['script'][2 * i_ + 1] = len(b_.Faces()) if b_.isValid() else -1, b_.Volume()
+# 2.215: its sizes are read and changed, and a hole added, by the CAD program that the model works with
+sys.path.insert(0, ${JSON.stringify(path.join(__dirname, '..', 'app', 'core', 'cad'))})
+import oak_cq as Q
+Q.ALLOWED.append(os.path.abspath('again'))
+def step(i_, **p_):
+    try: return Q.call_tool('call_command', {'id': i_, 'params': p_})
+    except Exception as e_: return {'error': str(e_)}
+high = lambda: (lambda b_: round(b_.zmax - b_.zmin, 2))(cq.importers.importStep('again/house-d.step').val().BoundingBox())
+out['cq'] = {'open': step('design.use', design=os.path.abspath('again/house-d.py')), 'list': step('parameters.list'), 'was': high()}
+top = max((x_ for x_ in out['cq']['list'].get('parameters', []) if x_['name'].startswith('top_')), key=lambda x_: x_['value'], default={'name': 'none', 'value': 0})
+out['cq'].update(change=step('parameters.change', changes={top['name']: top['value'] + 4}), high=high())
+out['cq']['hole'] = step('solid.hole', position=[20, 15, 3], diameter=5)
 out.update(made_faces=len(body.Faces()), made_volume=body.Volume(), notes=notes)
 if not r.get('err'):
     b = cq.importers.importStep('house.step').val()
@@ -57,5 +69,8 @@ ok(Math.abs(r.volume / r.made_volume - 1) < 0.01, `volume within 1 % of the part
 ok(r.left_out.some(s => /upright/.test(s)) && r.left_out.some(s => /sharp/.test(s)), 'what is left out is listed');
 ok(r.script[0] === r.faces && Math.abs(r.script[1] / r.volume - 1) < 1e-4, `the design script makes the same part step by step (2.122): ${r.script[0]} faces against ${r.faces}, volume ${r.script[1]} against ${r.volume}`);
 ok((r.names || []).some(x => /^top_/.test(x)) && (r.names || []).some(x => /^round_body_1_d$/.test(x)), `level heights and round sizes are named values: ${r.names}`);
+ok(r.cq.list.parameters && r.cq.list.parameters.some(x => /^top_/.test(x.name)), 'the CAD program lists its sizes (2.215): ' + JSON.stringify(r.cq.list).slice(0, 300));
+ok(r.cq.change.changed && Math.abs(r.cq.high - r.cq.was - 4) < 0.05, 'and makes the part 4 mm higher: ' + JSON.stringify([r.cq.change, r.cq.was, r.cq.high]));
+ok(!r.cq.hole.error && /step 1/.test(r.cq.hole.added), 'and adds a hole to it: ' + JSON.stringify(r.cq.hole));
 ok(r.script[2] > 0 && r.script[3] !== r.script[1], `with one level height changed the script still gives a sound part (${r.script[2]} faces, volume ${r.script[3]})`);
 console.log(`t114_cast_unit: ${n} passed`);

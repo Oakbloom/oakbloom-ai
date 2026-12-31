@@ -72,6 +72,7 @@ function cadLines(tool, args) {
     else if (cmd === 'parameters.add') lines.push(`Name a size: ${cut(p.name, 40)} = ${cut(p.expression, 40)}`);
     else if (cmd === 'parameters.change') for (const [k, v] of Object.entries((p.changes && typeof p.changes === 'object' && p.changes) || {})) lines.push(`Change ${cut(k, 40)} to ${cut(typeof v === 'number' ? `${v} mm` : v, 40)}`);
     else if (cmd === 'file.new') lines.push('Start a new, empty part');
+    else if (cmd === 'file.open') lines.push(p.path ? `Open the part ${fileOf(p.path)}` : 'Open a part');
     else if (/^file\.(export|save)/.test(cmd)) lines.push(p.path ? `Save ${/^file\.export/.test(cmd) ? 'the part' : 'the design'} as ${fileOf(p.path)}` : 'Save the design');
     else if (/^inspect\.|\.list$/.test(cmd)) lines.push('Read the sizes of the part');
     else if (/^timeline\.(edit|redefine)$/.test(cmd) && p.feature != null) {                        // 2.209: "Run timeline edit" said nothing

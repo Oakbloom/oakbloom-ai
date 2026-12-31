@@ -179,9 +179,10 @@ function open(dataDir) {
     makers: () => db.prepare(`SELECT m.chat_id AS chat, c.title, c.project, m.role, m.at, m.data ->> '$.name' AS name, m.data ->> '$.ok' AS ok, m.data ->> '$.notWritten' AS notWritten,
         m.data ->> '$.file' AS file, m.data -> '$.files' AS files, m.data -> '$.images' AS images, m.data -> '$.partFiles' AS partFiles,
         COALESCE(m.data ->> '$.args.prompt', m.data ->> '$.args.instruction', m.data ->> '$.args.title', m.data ->> '$.args.text') AS asked, m.data ->> '$.args.file' AS looked,
+        CASE WHEN m.role = 'tool' AND instr(m.data ->> '$.name', '__') THEN m.data -> '$.args' END AS args,
         CASE WHEN m.role = 'assistant' THEN m.content ELSE '' END AS content
       FROM chat_messages m JOIN chats c ON c.id = m.chat_id
-      WHERE (m.role = 'tool' AND (m.data LIKE '%"file":"%' OR m.data LIKE '%"files":[%' OR m.data LIKE '%"images":[%')) OR (m.role = 'assistant' AND (m.data LIKE '%"partFiles":[%' OR m.content LIKE '%\`\`\`html%'))
+      WHERE (m.role = 'tool' AND (m.data LIKE '%"file":"%' OR m.data LIKE '%"files":[%' OR m.data LIKE '%"images":[%' OR (instr(m.data ->> '$.name', '__') AND (m.data LIKE '%export%' OR m.data LIKE '%save%')))) OR (m.role = 'assistant' AND (m.data LIKE '%"partFiles":[%' OR m.content LIKE '%\`\`\`html%'))
       ORDER BY m.id`).all(),
     // ---------- earlier versions (2.129) ----------
     // Sets everything after message `after` aside as an earlier version. A tail with no answer in it (only an error) is

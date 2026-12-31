@@ -2,14 +2,34 @@
 // Used by the tool loop (agent.js) and by the add-on Scan to CAD. Until 2.213 these stood in bestpart.js, which is part of that
 // add-on now (addons/scan-to-cad/lib).
 'use strict';
-const path = require('node:path');
+const fs = require('node:fs'), path = require('node:path');
 
 // Did the program do it? Its own error, or a JSON answer that says it failed.
 const failed = r => !r || r.ok === false || /^\s*Error\b/.test(String(r.text || '')) || /"(success|ok)"\s*:\s*false/i.test(String(r.text || ''));
 
 // File names next to the scan's: "<scan>-best.step", "<scan>-pieces.step".
-function nameFor(dir, scan, tag, ext) {
-  return path.join(dir, `${path.basename(String(scan || 'part')).replace(/\.[^.]+$/, '')}-${tag}.${ext}`);
+// 2.215: n 2, 3 … for a part that would otherwise take the place of another chat's: "<scan>-levels-2.step".
+// The add-on Scan to CAD 1.0.0 asks without a number: it gets the one the app set for this scan just before the build (setNumber).
+const numbers = new Map(), setNumber = (dir, scan, n) => { numbers.set(`${dir}|${scan}`, n); };
+function nameFor(dir, scan, tag, ext, n = numbers.get(`${dir}|${scan}`) || 1) {
+  return path.join(dir, `${stemOf(scan)}-${tag}${n > 1 ? `-${n}` : ''}.${ext}`);
+}
+const stemOf = scan => path.basename(String(scan || 'part')).replace(/\.[^.]+$/, '');
+
+// 2.215: the first number whose files are not there yet, or are this chat's own (mine: file names; a part built again in
+// its own chat keeps its name). Seen: a new chat with the same scan wrote over the part that an earlier chat had built
+// and the user had changed, without a word.
+function numberFor(dir, scan, mine = []) {
+  let files = []; try { files = fs.readdirSync(dir); } catch { return 1; }
+  const own = new Set([...mine].map(f => path.basename(String(f)).toLowerCase())), stem = `${stemOf(scan)}-`.toLowerCase(), taken = new Set();
+  const owned = new Set();
+  for (const f of files.map(x => x.toLowerCase())) {
+    const m = f.startsWith(stem) && f.slice(stem.length).match(/^(?:levels|sides|skin|pieces|best)(?:-(\d+))?\.(?:step|stl|py|sc)$/);
+    if (m) (own.has(f) ? owned : taken).add(+(m[1] || 1));
+  }
+  if (owned.size) return Math.max(...owned);
+  let n = 1; while (taken.has(n)) n++;
+  return n;
 }
 
 // Progress of one scan job in one answer. A compare that is better than every earlier one (by at least GAIN points of
@@ -47,4 +67,4 @@ function progress(baseRounds) {
   };
 }
 
-module.exports = { failed, nameFor, progress, GAIN, MORE_ROUNDS, MAX_ROUNDS, FAIL_RUN, SAME_ERROR };
+module.exports = { failed, nameFor, numberFor, setNumber, progress, GAIN, MORE_ROUNDS, MAX_ROUNDS, FAIL_RUN, SAME_ERROR };

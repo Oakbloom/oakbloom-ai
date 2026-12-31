@@ -118,6 +118,7 @@ const artistIn = (style, said = '') => {
 };
 // Models like to choose a length by themselves (2 to 4 minutes, where the user said "short"). It only counts when the user named one.
 const LENGTH = /\d|(?<!\p{L})(?:(?:half )?(?:a|one|two|three|four|en|ett|två|tre|fyra|halv) )?(?:minut\p{L}*|second\p{L}*|sekund\p{L}*)/iu;
+const UNIT = /\d:\d\d|(?<!\p{L})(?:min(?:ut\p{L}*)?|se[ck](?:ond\p{L}*|und\p{L}*)?)(?!\p{L})/iu;   // a length for sure, not "120 bpm"
 // "A short song": the models write a full one all the same, and its words decide the length. What was said last counts.
 const SHORT = 8, SIZE = new RegExp(`(?<!\\p{L})(?:(short|brief|kort|korta|kurz\\p{L}*|court|courte|cort[ao])|longe?r?|lång|långa|längre|lange[nrs]?|larg[ao])(?!\\p{L})[^\\n.,]{0,40}(?<!\\p{L})${MUSIC}(?!\\p{L})`, 'giu');
 const wantsShort = said => { const all = [...String(said).matchAll(SIZE)]; return !!all.length && !!all.at(-1)[1]; };
@@ -314,9 +315,12 @@ function makeMusic({ root, log = () => {}, freeChatModel = async () => false, ru
         const who = now && now.id === 'minimax' && artistIn(style, about.said);
         if (who) return bad(`this music model may not copy a real artist (${who}). Describe the sound itself instead: genre, tempo, instruments, kind of voice.`, 'names an artist');
         try {
-          const r = await make({ style, lyrics, language: String(a.language || '').slice(0, 2).toLowerCase(), seconds: LENGTH.test(about.said || '') ? a.seconds : 0 }, signal, onProgress);
+          const want = LENGTH.test(about.said || '') ? Math.min(MAX_SECONDS, Number(a.seconds) || 0) : 0;
+          const r = await make({ style, lyrics, language: String(a.language || '').slice(0, 2).toLowerCase(), seconds: want }, signal, onProgress);
+          // 2.215: MiniMax ends a song when its words are sung (seen: 120 and 162 s of the 180 asked for, and the answer said nothing).
+          const less = want && UNIT.test(about.said) && r.seconds < want * 0.92 ? ` The user asked for ${want} seconds: tell them that the song came out shorter, ${r.seconds} seconds.` : '';
           return { ok: true, sound: label(r.sound, title, madeWith(r.model)), summary: `${r.seconds} s`, sources: [],
-            text: `Done: the music (${r.seconds} seconds) is now shown to the user in the chat.${whole.length > most ? ` Only the first ${most} characters of the style were used: tell the user that.` : ''} You cannot hear it yourself, so do not say how it sounds or that it came out right. Answer in one or two short sentences, without a link.` };
+            text: `Done: the music (${r.seconds} seconds) is now shown to the user in the chat.${whole.length > most ? ` Only the first ${most} characters of the style were used: tell the user that.` : ''}${less} You cannot hear it yourself, so do not say how it sounds or that it came out right. Answer in one or two short sentences, without a link.` };
         } catch (e) {
           if (signal && signal.aborted) return { ok: false, text: 'The user stopped the music.', summary: 'stopped', sources: [] };
           log(`[music] make_music: ${e.message}`);

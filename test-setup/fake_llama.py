@@ -614,8 +614,8 @@ class H(BaseHTTPRequestHandler):
             w(chunk({}, "tool_calls", tim)); w(b"data: [DONE]\n\n"); return
         if "run_python" in tools and last["role"] == "tool" and "saved" in last["content"]:
             w(chunk({"content": "I made **chart.svg** with six bars."})); w(chunk({}, "stop", tim)); w(b"data: [DONE]\n\n"); return
-        if last["role"] == "user" and "pressed Continue" in text:
-            prev = next((m for m in reversed(msgs[:-1]) if m["role"] == "assistant"), None)
+        if last["role"] == "user" and "pressed Continue" in text or last["role"] == "assistant" and "word1 " in text:   # or the half answer itself, to be written on
+            prev = last if last["role"] == "assistant" else next((m for m in reversed(msgs[:-1]) if m["role"] == "assistant"), None)
             import re as _re
             nums = [int(x) for x in _re.findall(r"word(\d+)", (prev or {}).get("content") or "")]
             n = max(nums) + 1 if nums else 0

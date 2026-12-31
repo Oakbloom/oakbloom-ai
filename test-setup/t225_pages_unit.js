@@ -55,6 +55,12 @@ async function inPage(html, saved, keeps, code) {
   t('not when the file was changed after that (an earlier version put back)', () => assert.strictEqual(shot(Date.now() + 60000), undefined));
   t('nor when a script beside it was, but another page is another page', () => { step('write_file', { file: 'snake/help.html' }); assert.strictEqual(shot(), 'shot.png'); step('edit_file', { file: 'snake/app.js' }); assert.strictEqual(shot(), undefined); });
 
+  t('2.215: a part the model saved itself through a CAD program, not what it read or what the user said no to, nor a part\'s helper files', () => {
+    const cad = (args, d = {}) => step('cq__call_command', d, args), all = () => library.make(store.makers(), { there: () => null, part: () => true, image: () => false }).filter(i => i.kind === 'part').map(i => i.name);
+    cad({ id: 'file.export_step', params: { path: '/home/a/Parts/l-bracket.step' } }); cad({ id: 'file.open', params: { path: 'C:\\Parts\\read.step' } }); cad({ id: 'file.export_step', params: { path: 'no.step' } }, { notWritten: true });
+    step('cq__batch', {}, { commands: [{ command: 'sketch.create', params: { name: 'export.step' } }, { command: 'file.export_stl', params: { path: 'C:\\Parts\\foot.stl' } }] }); cad({ id: 'design.save', params: { path: '/p/foot.py' } });
+    store.addMessage(c, 'assistant', 'done', { partFiles: ['b.step', 'b.py', 'b-features.json'] }); assert.deepStrictEqual(all(), ['b.step', 'foot.stl', 'l-bracket.step', 'gone.step', 'a.step']); });
+
   P.save(key, [['a', '1']]); store.deleteChat(c); t('a deleted chat takes the data of the pages in its answers', () => assert.deepStrictEqual(P.data(key), []));
   t('tidy: only what is gone, and only after a month', () => { assert.strictEqual(P.tidy(() => true), 0); assert.strictEqual(P.tidy(x => x === 'ws:a.html', 30, Date.now() + 31 * 864e5), 1); assert.deepStrictEqual(P.data('ws:a.html'), []); });
   const msg = agent.toModelMessages([{ role: 'user', content: 'make it blue', data: { pagesBack: ['../Projects/P/i.html'] } }, { role: 'user', content: 'hi', data: null }], null);

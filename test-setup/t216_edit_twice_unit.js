@@ -22,6 +22,11 @@ assert.ok(!f([{ ...did(a)[0], ok: false }], { instruction: a }, 'blue'), 'one th
 { const { sameDocument: d } = require('../app/core/lib/agent'), text = '# Hyresavtal\n\nMellan Anna och Bo.\n\nHyran är 9 000 kr.\n\nUppsägning tre månader.', t = [{ name: 'create_document', ok: true, args: { path: 'Oakbloom/kontrakt-hybrid.docx', markdown: text } }];
   assert.equal(d(t, { path: 'kontrakt.docx', markdown: text }), 'kontrakt-hybrid.docx'); assert.equal(d(t, { path: 'Oakbloom/kontrakt-hybrid.docx', markdown: text }), null, 'the same file again');
   assert.equal(d(t, { path: 'kontrakt.pdf', markdown: text }), null, 'also as a PDF is meant'); assert.equal(d(t, { path: 'brev.docx', markdown: '# Brev\n\nHej Anna.\n\nTack för senast.\n\nBo' }), null); }
+// 2.215: a workbook with a fault, made again under a second name (seen); two good ones are meant
+{ const { sameDocument: d } = require('../app/core/lib/agent'), { build } = require('../app/core/lib/office'), rows = sum => [['Post', 'Belopp'], ['Hyra', 9000], ['Mat', 4000], ['Resor', 1500], ['Summa', sum]], a = (path, sum) => ({ path, sheets: [{ name: 'Budget', rows: rows(sum) }] });
+  const bad = a('budget.xlsx', 13500), note = build(bad, new Map()).note; assert.ok(/create the file again/.test(note), note); const t = [{ name: 'create_document', ok: true, args: bad, text: 'Created budget.xlsx.\n' + note }];
+  assert.equal(d(t, a('budget-2.xlsx', '=SUM(B2:B4)')), 'budget.xlsx'); assert.equal(d(t, a('budget.xlsx', '=SUM(B2:B4)')), null, 'the same file again');
+  assert.equal(d([{ ...t[0], text: 'Created budget.xlsx.' }], a('februari.xlsx', '=SUM(B2:B4)')), null, 'two good ones'); assert.equal(d(t, { path: 'x.xlsx', sheets: [{ rows: [['Namn', 'Ålder'], ['Anna', 4], ['Bo', 5]] }] }), null); }
 console.log('edit twice unit passed');
 // 2.209: an English chat gets an English name (seen: "Lån i Excel"), a Swedish one a Swedish name; others as the model finds
 { const { english: e, swedish: s } = require('../app/core/lib/offertext'), loan = 'Make an Excel sheet for a loan of 285 000 kr over 5 years with the same payment every month.';

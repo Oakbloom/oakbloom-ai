@@ -22,10 +22,12 @@ home = tempfile.mkdtemp(prefix='oak-checks-'); real = os.path.expanduser('~')
 env = dict(os.environ, HOME=home, PATH=os.pathsep.join(d for d in os.environ['PATH'].split(os.pathsep) if not d.startswith(real + os.sep)))
 for k in [k for k in env if k.startswith('OAK_') or k == 'NODE_PATH']: del env[k]
 
+limit = 2700 if env.get('CQ_PY') else 900   # with real CAD parts one test alone may take over 15 minutes beside the others
+
 def run(job):
     t = time.time()
-    try: p = subprocess.run(job, shell=True, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900); code, out = p.returncode, p.stdout.decode('utf-8', 'replace')
-    except subprocess.TimeoutExpired as e: code, out = 'no end after 15 minutes', (e.stdout or b'').decode('utf-8', 'replace')
+    try: p = subprocess.run(job, shell=True, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit); code, out = p.returncode, p.stdout.decode('utf-8', 'replace')
+    except subprocess.TimeoutExpired as e: code, out = f'no end after {limit // 60} minutes', (e.stdout or b'').decode('utf-8', 'replace')
     return job, code, out, time.time() - t
 
 t0 = time.time(); bad = []

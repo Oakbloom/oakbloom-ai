@@ -561,6 +561,7 @@ function make({ root, log = () => {}, catalog = CATALOG, platform = process.plat
     }
   }
   // Looks up the newest versions (at most every 6 hours per tool, a few seconds at most).
+  const newestOf = async id => (await newest(byId(id), true)).version || null;
   async function check() { await Promise.all(catalog.filter(t => t.source).map(t => newest(t))); }
   // added: id -> the version in its connector (npx/uvx tools), for the tools whose connector is in the settings.
   // 2.72: only the built-in tools and the ones still added are listed (all: every tool, for the registry's known ones).
@@ -583,7 +584,7 @@ function make({ root, log = () => {}, catalog = CATALOG, platform = process.plat
       };
     });
   }
-  return { list, install, remove, undo, ready, prune, cleanup, connectorFor, byId, present, check, uvx };
+  return { list, install, remove, undo, ready, prune, cleanup, connectorFor, byId, present, check, newestOf, uvx };
 }
 
 // 2.44: the hidden page a checked tool works through (null for most).

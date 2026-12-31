@@ -39,8 +39,54 @@ function mend(text, now = new Date()) {
     if (!add.length) return ev; said.push(`${add.map(x => x.split(':')[0]).join(' and ')} added, which every event must have`);
     const nl = /\r\n/.test(ev) ? '\r\n' : '\n'; return ev.replace(/^BEGIN:VEVENT\r?\n/, m => m + add.join(nl) + nl);
   });
+  // 2.215: an alarm that stands after its event instead of in it is dropped by calendars (seen: "remind me a day before", and it would never have rung)
+  t = t.replace(/^END:VEVENT[ \t]*\r?\n((?:\s*BEGIN:VALARM[ \t]*\r?\n(?:(?!END:VALARM|BEGIN:)[^\n]*\n)*END:VALARM[ \t]*\r?\n)+)/gm, (m, alarms) => { said.push('the alarm stood outside its event and is in it now'); return alarms + m.slice(0, m.length - alarms.length); });
   t = zones(t, said);
   return { text: t, said: [...new Set(said)] };
+}
+// 2.215: when each event starts and rings, on the user's own clock: said to the model after it wrote the file, so that a wrong hour or day shows itself
+// (seen: "at 10" written as 08:00 UTC, which is 9 in Sweden; "tomorrow", asked on 30 December, as 30 July of that year). Told, never refused or
+// changed: a past day can be what was meant.
+const two = n => String(n).padStart(2, '0'), dayOf = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const said = d => `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${dayOf(d)} ${two(d.getHours())}:${two(d.getMinutes())}`;
+function moment(ev, key) {                                   // { at, day }: that field as a moment here; day: a whole day
+  const m = new RegExp(`^${key}([^:\\r\\n]*):(\\d{4})(\\d\\d)(\\d\\d)(?:T(\\d\\d)(\\d\\d)(\\d\\d)?(Z)?)?`, 'm').exec(ev); if (!m) return null;
+  const d = [+m[2], m[3] - 1, +m[4], +(m[5] || 0), +(m[6] || 0)], zone = (/TZID="?([^";]+)/.exec(m[1]) || [])[1], utc = Date.UTC(...d);
+  if (m[8]) return { at: new Date(utc) };
+  const off = m[5] && zone ? away(zone, utc) : null;
+  return off === null ? { at: new Date(...d), day: !m[5] } : { at: new Date(utc - away(zone, utc - off * 60000) * 60000) };
+}
+// When the user asked to be reminded: minutes before the event (0: at that time), null when the words do not say it plainly.
+const NUM = { a: 1, an: 1, one: 1, en: 1, ett: 1, two: 2, två: 2, three: 3, tre: 3, half: 0.5, halv: 0.5 }, UNIT = [[/^(m|min)/, 1], [/^(h|t)/, 60], [/^d/, 1440], [/^(w|v)/, 10080]];
+function ahead(words) {
+  const t = String(words || '').toLowerCase(); if (!/\b(?:remind|reminder|alarm)|påminn/u.test(t)) return null;
+  const all = [...t.matchAll(/(?<![\p{L}\d])(\d+|an?|one|two|three|half an?|en halv|ett|en|två|tre)\s*(minutes?|mins?|minuter|minut|hours?|h|timmar|timme|days?|dagar|dag|dygn|weeks?|veckor|vecka)\s+(?:before|earlier|ahead|in advance|innan|före|i förväg|tidigare)(?!\p{L})/gu)];
+  if (all.length === 1) { const n = /^(half|en halv)/.test(all[0][1]) ? 0.5 : NUM[all[0][1]] || +all[0][1]; return n * UNIT.find(u => u[0].test(all[0][2]))[1]; }
+  if (all.length || /\b(?:before|earlier|ahead|advance|innan|före|förväg|tidigare)\b/u.test(t)) return /\b(?:the day before|dagen innan|dagen före)\b/u.test(t) && !all.length ? 1440 : null;
+  return /^\s*(?:(?:hi|hey|hej|please|can you|could you|kan du)[ ,]+)*(?:remind me|påminn mig)\b/u.test(t) && /\d|\bnoon\b/.test(t) ? 0 : null;
+}
+const trigger = m => (!m ? 'PT0S' : m % 1440 === 0 ? `-P${m / 1440}D` : m % 60 === 0 ? `-PT${m / 60}H` : `-PT${m}M`);
+function times(text, now = new Date(), words = '') {
+  if (typeof text !== 'string' || !/^BEGIN:VCALENDAR\s*$/m.test(text)) return '';
+  const all = text.match(/^BEGIN:VEVENT\r?\n[\s\S]*?^END:VEVENT/gm) || [], out = [], old = []; let first = null;
+  for (const ev of all) {
+    const own = ev.replace(/^BEGIN:VALARM[\s\S]*?^END:VALARM[ \t]*\r?\n?/gm, ''), start = moment(own, 'DTSTART'); if (!start || Number.isNaN(+start.at)) continue;
+    const name = `"${((/^SUMMARY[^:\r\n]*:([^\r\n]*)/m.exec(own) || [])[1] || 'event').trim().slice(0, 60)}"`, rings = [];
+    for (const [, how, sign, w, d, h, min] of ev.matchAll(/^TRIGGER([^:\r\n]*):([-+]?)P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?)?[ \t]*$/gm)) {
+      const from = /RELATED=END/i.test(how) ? moment(own, 'DTEND') : start; if (!from) continue;
+      rings.push(new Date(+from.at + (sign === '-' ? -1 : 1) * (((+w || 0) * 7 + (+d || 0)) * 1440 + (+h || 0) * 60 + (+min || 0)) * 60000));
+    }
+    first = first || { start, rings };
+    out.push(`${name} ${start.day ? said(start.at).slice(0, -6) + ' (all day)' : said(start.at)}${rings.length ? `, alarm ${rings.map(said).join(' and ')}` : ''}`);
+    if (!/^(RRULE|RDATE)[;:]/m.test(own) && dayOf(start.at) < dayOf(now)) old.push(name);
+  }
+  if (!out.length) return '';
+  // the alarm that was asked for in plain words, held against the one in the file (seen: a day before at 08:00 for an event at 9.30; 15 minutes before for "at 9")
+  const want = all.length === 1 && first && !first.start.day ? ahead(words) : null, right = want === null ? null : new Date(+first.start.at - want * 60000);
+  const alarm = right && !first.rings.some(r => +r === +right) ? `The user asked for the alarm at ${said(right)}: if the event's own time is right, that is TRIGGER:${trigger(want)} in the event. Put it right. ` : '';
+  return `Once the user opens the file, their calendar has: ${out.slice(0, 5).join('; ')}${out.length > 5 ? `; and ${out.length - 5} more` : ''}. ${alarm}` + (old.length
+    ? `${old.slice(0, 3).join(', ')}${old.length > 3 ? ` and ${old.length - 3} more` : ''} ${old.length > 1 ? 'are' : 'is'} on a day that has passed: today is ${dayOf(now)}. Unless the user meant a past day, write the file again with the right date.`
+    : 'If a day or time is not what the user asked for, write the file again.');
 }
 // A calendar file was asked for, and a document is about to be made: what to do instead, else ''.
 const ASKS = /\b(?:calendar (?:file|invite|entry|event)|\.?ics\b|ical(?:endar)?)|kalender(?:fil|händelse|inbjudan)/i;
@@ -48,4 +94,4 @@ function instead(said, file) {
   if (!/\.(pdf|docx|xlsx|pptx)$/i.test(String(file || '').trim()) || !ASKS.test(said) || /\b(?:pdf|word|excel|powerpoint|docx|xlsx|pptx|document|dokument)\b/i.test(said)) return '';
   return 'Not made: the user asked for a calendar file, which no calendar can read from a document. Write a text file that ends in .ics with write_file: BEGIN:VCALENDAR, VERSION:2.0, PRODID, BEGIN:VEVENT, UID, DTSTAMP, DTSTART, DTEND, SUMMARY; for a reminder the day before BEGIN:VALARM, ACTION:DISPLAY, DESCRIPTION, TRIGGER:-P1D, END:VALARM; then END:VEVENT, END:VCALENDAR.';
 }
-module.exports = { mend, instead };
+module.exports = { times, ahead, mend, instead };

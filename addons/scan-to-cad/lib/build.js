@@ -2,7 +2,8 @@
 // lib/agent.js; the tool loop there now asks for a job here, once per answer (see lib/agent.js, "scanJob").
 // job(ctx) -> { build, tell, answer, instead, note, short, worse, shots, takeShots, inWork }
 //   ctx: chatId, model, llama, emit, signal, tools, connectors, cadCall(), cadName(), partsDir(), appFiles (a Set: the part
-//   files Oakbloom itself wrote), saveImage, buildPictures, sv() (the user writes Swedish).
+//   files Oakbloom itself wrote), saveImage, buildPictures, sv() (the user writes Swedish),
+//   nameFor(dir, scan, tag, ext) (the part's own file name; the app keeps other chats' parts apart, from 2.215).
 'use strict';
 const path = require('node:path');
 const { lib } = require('../host');
@@ -11,7 +12,7 @@ const BP = require('./bestpart');
 const SS = require('./scansay');
 const OFF = { has: n => String(process.env.OAK_OFF || '').split(',').map(x => x.trim()).includes(n) };
 
-function job({ chatId, model, llama, emit, signal, tools, connectors, cadCall, cadName, partsDir, appFiles, saveImage, buildPictures = true, sv = () => false }) {
+function job({ chatId, model, llama, emit, signal, tools, connectors, cadCall, cadName, partsDir, appFiles, saveImage, buildPictures = true, sv = () => false, nameFor = BP.nameFor }) {
   let inWork;                   // the design script the size commands now work on
   // 2.62: what Oakbloom added to the pieces, for the notes: " (with 38 slabs for slopes and ribs and 27 rounded edges and chamfers)".
   const extrasOf = b => { const x = [b.slabs ? (b.slabKind === 'loft' ? `smooth lofts for slopes and ribs` : `${b.slabs} slab${b.slabs > 1 ? "s" : ""} for slopes and ribs`) : '', b.edges ? `${b.edges} rounded edge${b.edges > 1 ? "s" : ""} and chamfer${b.edges > 1 ? "s" : ""}` : ''].filter(Boolean); return x.length ? ` (with ${x.join(' and ')})` : ''; };
@@ -157,7 +158,7 @@ function job({ chatId, model, llama, emit, signal, tools, connectors, cadCall, c
     const dir = partsDir() || path.dirname(scan);
     const skin = async () => {
       if (signal.aborted) return null;
-      const step = BP.nameFor(dir, scan, 'skin', 'step'), stl = BP.nameFor(dir, scan, 'skin', 'stl'), design = BP.nameFor(dir, scan, 'skin', 'py');
+      const step = nameFor(dir, scan, 'skin', 'step'), stl = nameFor(dir, scan, 'skin', 'stl'), design = nameFor(dir, scan, 'skin', 'py');
       // each hole from the side is a cut through the two big surfaces (10-20 s): the line is sent again so its minutes move (round 286)
       const line = 'a smooth skin over the scan' + (pick.side_holes ? `, with ${pick.side_holes === 1 ? 'a hole' : pick.side_holes + ' holes'} from the side` : '');
       stage(line);
@@ -174,7 +175,7 @@ function job({ chatId, model, llama, emit, signal, tools, connectors, cadCall, c
     // seconds; one that is, and is close, is the answer and nothing else is built.
     const levels = async () => {
       if (signal.aborted || offs.includes('levels')) return null;
-      const step = BP.nameFor(dir, scan, 'levels', 'step'), stl = BP.nameFor(dir, scan, 'levels', 'stl'), design = BP.nameFor(dir, scan, 'levels', 'py');
+      const step = nameFor(dir, scan, 'levels', 'step'), stl = nameFor(dir, scan, 'levels', 'stl'), design = nameFor(dir, scan, 'levels', 'py');
       stage('flat levels, walls and holes as real faces');
       let info = await ask('scan.levels', { scan, step, stl, design, ...withSc, ...(frame ? { frame } : {}) });
       // 2.89: not a part of flat levels along one direction (a bracket with uprights, a block worked from several
@@ -193,7 +194,7 @@ function job({ chatId, model, llama, emit, signal, tools, connectors, cadCall, c
       let shownFirst = false;
       if (score && !info.sides && BP.sidesWorthTrying(score, info) && !signal.aborted && !offs.includes('sides') && !offs.includes('sides2')) {
         shownFirst = true;
-        const fs = require('fs'), alt = k => BP.nameFor(dir, scan, 'sides', k), files = [[alt('step'), step], [alt('stl'), stl], [alt('py'), design]];
+        const fs = require('fs'), alt = k => nameFor(dir, scan, 'sides', k), files = [[alt('step'), step], [alt('stl'), stl], [alt('py'), design]];
         // 2.202: the first version is shown and named while the second is built (it lay in the Parts folder with no word)
         partShot(stl, `A first version: flat levels and walls, as real faces (${info.faces} faces): ${pct(score)}`);
         jobNote = firstNote(score, step);
@@ -299,7 +300,7 @@ function job({ chatId, model, llama, emit, signal, tools, connectors, cadCall, c
       if (r.failed.length && !signal.aborted) { cmds = BP.commands(data, { named: nm, curves: false, plateRounds: false }); await call('file.new', {}); r = await BP.run(call, cmds, signal); }
     }
     const dir = partsDir() || path.dirname(scan);
-    const step = BP.nameFor(dir, scan, 'pieces', 'step'), stl = BP.nameFor(dir, scan, 'pieces', 'stl');
+    const step = nameFor(dir, scan, 'pieces', 'step'), stl = nameFor(dir, scan, 'pieces', 'stl');
     // 2.62: what the pieces miss (slopes, ribs) as thin slabs, then (2.61) the measured rounded edges and chamfers, each
     // built by Oakbloom. Each stays only when the part then matches the scan at least as well as without it (these
     // comparisons are Oakbloom's own, not the model's); otherwise the part is built again without it.
@@ -350,7 +351,7 @@ function job({ chatId, model, llama, emit, signal, tools, connectors, cadCall, c
     if (out.step) appFiles.add(out.step);
     // 2.69: the guide's final checks (one body, volume against the scan, a named height that still rebuilds), before saving
     if (out.step && !offs.includes('checks')) { try { out.checks = { ...(await BP.checks(call, scan, cmds, { flex: false })), ...(flexed ? { flex: flexed } : {}), extras: edgesKept + slabsKept > 0 }; console.log(`[best] ${String(chatId).slice(0, 8)}: ${BP.checksNote(out.checks) || 'no checks read'}`); } catch {} }
-    if (out.step && out.names.length) { const sc = BP.nameFor(dir, scan, 'pieces', /cadquery/i.test(out.program || '') ? 'py' : 'sc'); if (!BP.failed(await call('file.save_as', { path: sc }))) { out.design = sc; appFiles.add(sc); } }
+    if (out.step && out.names.length) { const sc = nameFor(dir, scan, 'pieces', /cadquery/i.test(out.program || '') ? 'py' : 'sc'); if (!BP.failed(await call('file.save_as', { path: sc }))) { out.design = sc; appFiles.add(sc); } }
     if (out.step && !BP.failed(await call('file.export_stl', { path: stl }))) {
       out.stl = stl;
       try { const c = await tools.execute('compare_to_scan', { model: stl, scan }, signal); if (c && c.score) { out.compare = c; out.score = c.score; } } catch {}

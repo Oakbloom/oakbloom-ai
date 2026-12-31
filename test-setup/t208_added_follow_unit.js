@@ -83,6 +83,9 @@ ok(r.find[0]['added.remove'] && /1 hole/.test(r.find[0]['added.remove']) && r.fi
 ok(!r.find[2]['added.remove'] && r.find[2]['solid.loft'] && r.find[3].none && r.find[3].commands.length > 5, 'other searches as before, and one that finds nothing names the commands');
 ok(r.kept.filter(l => /\{'on': \[\d+, \d+, /.test(l)).length === 3, 'each is kept with the wall it sits on: ' + JSON.stringify(r.kept));
 ok(!r.longer.ERR && Math.abs((b.box[1] - b.box[0]) - 72) < 0.05 && b.valid && b.solids === 1, 'the part is made 10 mm longer: ' + JSON.stringify(r.longer).slice(0, 300));
+{ // 2.215: one wall moved, so the part's middle moved: the answer names it (a hole "in the middle" was cut at the old one)
+  const m0 = (r.s1.box[0] + r.s1.box[1]) / 2, m1 = (r.s2.box[0] + r.s2.box[1]) / 2, m = /^the part now lies at x (-?[0-9.]+) to (-?[0-9.]+), middle (-?[0-9.]+) \(was (-?[0-9.]+)\)$/.exec(r.longer.middle || '');
+  ok(Math.abs(m1 - m0) > 4 ? (m && Math.abs(+m[4] - m0) < 0.02 && Math.abs(+m[3] - m1) < 0.02 && Math.abs(+m[1] - r.s2.box[0]) < 0.02 && Math.abs(+m[2] - r.s2.box[1]) < 0.02) : !r.longer.middle, 'the answer says where the middle now is: ' + r.longer.middle + ' (' + m0.toFixed(2) + ' -> ' + m1.toFixed(2) + ')'); }
 { const moved = b.box[1] - a.box[1];
   ok(Math.abs(moved) > 4 ? Math.abs((b.hole_x[1] - a.hole_x[1]) - moved) < 0.02 : Math.abs(b.hole_x[1] - a.hole_x[1]) < 0.02, `the hole is still in its wall, which moved ${moved.toFixed(2)} mm: ` + JSON.stringify([a.hole_x, b.hole_x]));
   ok(Math.abs(b.hole_x[1] - b.box[1]) < 0.05 || Math.abs(moved) < 4, 'it opens on the wall\'s outer face: ' + JSON.stringify([b.hole_x, b.box]));

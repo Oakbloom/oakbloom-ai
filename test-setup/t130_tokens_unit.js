@@ -125,6 +125,16 @@ async function turn(text, script, files) {
   add('assistant', 'Built.', { built: { step: own + '.step', w03: 100, w05: 100 } });
   await turn('Make it lower.', [['cadquery__call_command', { id: 'file.export_step', params: { path: path.join(D, 'lower.step') } }], ['compare_to_scan', { model: poor, scan }], 'Done, it is lower now.']);
   assert(/^Done, it is lower now\.\n\n\*Oakbloom: the part made in this answer is further from the scan than the first build \(\d+ % against 100 % within 0\.3 mm\), so the change has not worked\. The first build is untouched: .*own-levels\.step\.\*$/.test(stored.at(-1).content), stored.at(-1).content);
+  // 2.215: not when that first build is of another scan in the chat
+  add('user', 'And this one.'); stored.filter(r => r.data.built).forEach(r => { r.data.built.scan = 'other.stl'; });
+  await turn('Make it lower.', [['cadquery__call_command', { id: 'file.export_step', params: { path: path.join(D, 'lower.step') } }], ['compare_to_scan', { model: poor, scan }], 'Done, it is lower now.']);
+  assert.strictEqual(stored.at(-1).content, 'Done, it is lower now.');
+  // of the same scan, but the user asked for that size: not "the change has not worked"
+  stored.filter(r => r.data.built).forEach(r => { r.data.built.scan = path.basename(scan); });
+  for (const [say, want] of [['Make it 8 mm high.', /drawn anew and differs more .* Some of that is the size you asked for; .*first build is untouched: .*own-levels\.step\.\*$/], ['Gör den 8 mm hög i stället, tack.', /ritad på nytt och skiljer sig mer .*måttet som du bad om/]]) {
+    await turn(say, [['cadquery__call_command', { id: 'file.export_step', params: { path: path.join(D, 'lower.step') } }], ['compare_to_scan', { model: poor, scan }], 'Done.']);
+    assert(want.test(stored.at(-1).content) && !/has not worked|inte lyckats/.test(stored.at(-1).content), stored.at(-1).content);
+  }
   // 2.132.1: a part is never saved over the scan, and a file is not compared with itself
   const was = fs.readFileSync(scan), calls = cad.length, to = p => ({ path: p });
   await turn('Make the hole 10 mm.', [['cadquery__call_command', { id: 'file.export_stl', params: to(scan) }], ['cadquery__batch', { commands: [{ command: 'file.export_step', params: to(path.join(D, 'x.step')) }, { command: 'file.export_stl', params: { name: 'a', path: scan.toUpperCase() } }] }], ['compare_to_scan', { model: scan, scan }], 'Done.']);

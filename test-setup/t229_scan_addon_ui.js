@@ -46,6 +46,9 @@ const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML
   for (const [n, s, ua, w] of [['1-offer-gnome-light', 'light', '', 1100], ['1-offer-gnome-dark', 'dark', '', 1100], ['1-offer-windows-light', 'light', WIN, 1100], ['1-offer-windows-dark-narrow', 'dark', WIN, 480]]) {
     const pg = await open(a, s, ua, w); await attach(pg); await pg.locator('.scan-note').waitFor(); assert.match(await pg.locator('.scan-note').innerText(), /Scan to CAD builds an editable CAD part from a scan \(.*CadQuery.*once\)\.\s*Add Scan to CAD\s*Not now/); await pg.waitForTimeout(300); await shot(pg, n); await pg.context().close();
   }
+  // 2.215: three scans at once: one line, not three and not none
+  { const pg = await open(a, 'light'), more = ['foot.stl', 'arm.stl'].map(n => { const f = path.join(T, n); fs.copyFileSync(scan, f); return f; }); await pg.setInputFiles('input[type=file]:not([webkitdirectory])', [scan, ...more]);
+    await pg.getByText('arm.stl').first().waitFor(); await pg.locator('.scan-note').waitFor(); assert.strictEqual(await pg.locator('.scan-note').count(), 1); await shot(pg, '1-offer-three-scans'); await pg.context().close(); }
   let pg = await open(a, 'light'); await attach(pg); await pg.getByRole('button', { name: 'Not now' }).click(); assert.strictEqual(await pg.locator('.scan-note').count(), 0); await pg.waitForTimeout(300);
   await pg.reload(); await pg.waitForFunction(() => document.getElementById('model').value); await attach(pg); await pg.waitForTimeout(500); assert.strictEqual(await pg.locator('.scan-note').count(), 0, 'Not now is remembered'); await pg.context().close();
   // ---- CadQuery is here, the add-on is not ----
@@ -66,5 +69,7 @@ const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML
     await pg.getByText(/The part is built and saved as a STEP file/).first().waitFor({ timeout: 180000 }); await pg.waitForTimeout(1500); await shot(pg, '8-built-dark');
     assert(fs.readdirSync(path.join(c.dir, 'Parts')).some(f => /^plate-.*\.step$/.test(f)));
   }
+  // 2.215: a CAD step the user said no to made nothing: no buttons for its file; the same step when it was done has them
+  assert.deepStrictEqual(await pg.evaluate(() => ['not allowed by you', 'done'].map(summary => { const t = makeTurn(); t.step({ id: 'x', name: 'cq__call_command', label: 'x', args: { id: 'file.export_step', params: { path: '/p/foot.step' } }, status: 'running' }); t.step({ id: 'x', name: 'cq__call_command', status: 'done', summary }); return t.root.querySelectorAll('.open-ws').length > 0; })), [false, true]);
   assert.deepStrictEqual(errs, []); await b.close(); console.log('t229_scan_addon_ui: ok, pictures in ' + OUT); process.exit(0);
 })().catch(e => { console.error(e); for (const l of ['new.log', 'has.log']) try { console.error(fs.readFileSync(path.join(T, l), 'utf8').slice(-1500)); } catch {} process.exit(1); });

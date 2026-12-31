@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.214.0';
+const VERSION = '2.215.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -56,7 +56,7 @@ let cadfiles = require('./lib/cadfiles').make(PARTS_DIR);
 // 2.44: hidden pages for tools that work through a web page (ScanRuler), shown live in the side panel on request.
 const browser = require('./lib/browser').make({ log: t => console.log(t) });   // 2.110: the browser pane
 const livepages = require('./lib/livepage').make({ dataDir: DATA, log: t => console.log(t) });
-const connectors = require('./lib/mcp').make({ getConnectors: () => readSettings().connectors, log: t => console.log(t), appVersion: VERSION, partsDir: PARTS_DIR, designOf: chatId => agent.openDesign(store.messages(chatId), PARTS_DIR),
+const connectors = require('./lib/mcp').make({ getConnectors: () => readSettings().connectors, log: t => console.log(t), appVersion: VERSION, partsDir: PARTS_DIR, designOf: chatId => agent.openDesign(store.messages(chatId), PARTS_DIR), designsOf: chatId => agent.builtDesigns(store.messages(chatId)),
   ready: (conn, signal) => (conn.tool ? toolbox.ready(conn.tool, signal) : {}),   // 2.206
   dropArgsOf: conn => { const id = toolOf(conn); const d = id && regCatalog().find(x => x.id === id); return (d && d.dropArgs) || []; },
   // 2.101: the chats that are open in a window now: a program such a chat works with is not stopped for being idle.
@@ -165,6 +165,17 @@ function getScanAddon() {
   if (now === 'no' || !cadAdded()) return null;
   gettingScan = addTool('scan-to-cad', () => {}).then(() => console.log('[addon] Scan to CAD has versions of its own now; it was added by itself'), e => console.log(`[addon] Scan to CAD could not be added yet: ${e.message}`)).finally(() => { gettingScan = null; });
   return gettingScan;
+}
+// 2.215: an add-on that is older than the one that came out with this Oakbloom is replaced in the background, once at each start until it
+// is done. Not while an answer is written; the one that is here works on when there is no network or the download fails.
+function updateScanAddon() {
+  const dir = addons.dirOf('scan-to-cad'), have = dir && dir.startsWith(path.join(ROOT, 'tools') + path.sep) ? addons.read(dir) : null, want = addons.WITH['scan-to-cad'];
+  if (!have || gettingScan || !addons.above(want, have.version)) return;
+  if (running.size) { setTimeout(updateScanAddon, 60000).unref(); return; }
+  gettingScan = toolbox.newestOf('scan-to-cad').then(async v => {
+    if (!v || !addons.above(v, have.version)) return console.log(`[addon] Scan to CAD ${have.version} stays for now: ${v ? 'no newer one is out' : 'the newest could not be looked up'}`);
+    await addTool('scan-to-cad', () => {}); console.log(`[addon] Scan to CAD ${have.version} was replaced by ${v}, which belongs to this Oakbloom`);
+  }).catch(e => console.log(`[addon] Scan to CAD ${have.version} stays for now: ${e.message}`)).finally(() => { gettingScan = null; });
 }
 function suggestTools(chat = null) {
   const added = addedTools();
@@ -314,6 +325,7 @@ const partview = require('./lib/partview');   // 2.143: the 3D viewer in the sid
 const CAD_NAME = /\.(stl|step|stp|3mf|obj|iges|igs|ply)$/i;
 // 2.203: a 3D file that the user's words name in the Parts folder makes a CAD chat as much as an attached one (lib/scanask.js)
 const partsNow = () => { try { return fs.readdirSync(PARTS_DIR).filter(n => CAD_NAME.test(n)); } catch { return []; } };
+const scanAsk = require('./lib/scanask');
 const cadChat = chatId => { const rows = store.messages(chatId).filter(m => m.role === 'user');
   if (rows.some(m => m.data && Array.isArray(m.data.files) && m.data.files.some(f => CAD_NAME.test(String(f.name || ''))))) return true;
   if (String(process.env.OAK_OFF || '').split(',').map(x => x.trim()).includes('scanask')) return false;
@@ -360,6 +372,7 @@ const images = require('./lib/images').makeImages(DATA);
 const made = require('./lib/made').makeMade({ file: path.join(DATA, 'made.json'), source: images.source, folder: async kind => path.join(HOME.home, kind), log: t => console.log(t) });
 let store = null, storeError = null;
 try { store = require('./lib/store').open(DATA); } catch (e) { storeError = String(e && e.message || e); }
+const halfway = require('./lib/halfway').open(DATA);
 if (store && HOME.moves.length) try { store.moved(HOME.moves); made.moved(HOME.moves); homes.told(HOME_FILE); } catch (e) { console.log(`[folders] chats still name the old folders: ${e.message}`); }
 
 // ---------- settings (a small JSON file) ----------
@@ -947,6 +960,8 @@ async function warmUp(model, web, chat) {
   console.log(`[talk] ${model}: ready before the first question, in ${Math.round((Date.now() - t0) / 1000)} s`);
   return true;
 }
+const ENGINE_GONE = /^(terminated|fetch failed|other side closed)$|connection terminated|Failed to read connection|ECONNRESET|socket hang up/i;
+const GONE_SAY = 'The model stopped in the middle of the answer. Press Continue to go on.';
 async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorkspace, research = false, talk = false, warm = false) {
   const abort = new AbortController();
   running.set(chatId, abort);
@@ -957,8 +972,10 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
   const run = { events: [], listeners: new Set([res]), userId: null };
   live.set(chatId, run);
   res.on('close', () => run.listeners.delete(res));
+  const half = warm ? null : halfway.follow(chatId, model);   // 2.215: what is written so far, should Oakbloom stop now
   const emit = obj => {
     if (obj.type === 'user') run.userId = obj.id;
+    if (half) half.see(obj);
     const line = `data: ${JSON.stringify(obj)}\n\n`;
     if (run.events.length < 200000) run.events.push(line);
     for (const l of run.listeners) if (!l.writableEnded) l.write(line);
@@ -1119,7 +1136,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     const ownOut = asked.length > 0 && !asked.some(n => /cadquery/i.test(n));
     const suggest = here ? null : suggestTools(aboutPrograms);
     if (hasPart && !here && getScanAddon()) { emit({ type: 'status', text: 'Adding Scan to CAD…' }); await untilStop(getScanAddon() || Promise.resolve(), abort.signal).catch(() => {}); emit({ type: 'status', text: '' }); }   // 2.214
-    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(withVersions(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || !store.listChats().some(c => c.id !== (warm ? warm.chat : chatId)) || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), ws && !here ? wsKind : null, chatId), { askUser, notYet: notYet.filter(Boolean).join('\n'), savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, scanOffer: here || ownOut || addons.dirOf('scan-to-cad') ? null : scanCard, missing: here ? null : (a, out) => untilStop(programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()), abort.signal),
+    const go = () => agent.run({ llama, store, connectors: conns, tools: Object.assign(withVersions(makeTools({ wsAsleep, browser: webNow, connectors: conns, suggest, parts: !here && !ownOut && ((conns && conns.names().length) || cadChat(chatId)) ? partsTools : null, lean: !!(conns && cadChat(chatId)) && !scanAsk.otherJob(store.messages(chatId)), pictures: here && !aboutVideo && !speech.wanted(aboutSpeech) && !require('./lib/music').wanted(aboutMusic) && !require('./lib/pictures').wantsPicture(aboutSpeech.said) ? null : joinTools(pictures.tools({ chatPictures: () => chatPictures(chatId), video: aboutVideo }), speech.tools(aboutSpeech), music.tools(aboutMusic)), web, workspace: ws, memory: readSettings().memory === false ? null : memory, chatId, docs, docIds: [...docs.idsIn(store.messages(chatId)), ...projectDocIds(chatId)], picIds: docs.picsIn([...docs.textsOf(store.messages(chatId)), ...((projectOf(chatId) || {}).files || []).map(f => String(f.text || ''))]), pageChars: research ? 7000 : 12000, files, past: readSettings().chatSearch === false || !store.listChats().some(c => c.id !== (warm ? warm.chat : chatId)) || cadChat(chatId) ? null : pastchats.make(store, chatId), folders: !here && userFolders.folders().length ? userFolders : null }), ws && !here ? wsKind : null, chatId), { askUser, notYet: notYet.filter(Boolean).join('\n'), savedIn: here ? '' : (folder ? projectDirs.full(folder) : HOME.workspace).replace(os.homedir() + path.sep, ''), partsList: partsNow, scanOffer: here || ownOut || addons.dirOf('scan-to-cad') ? null : scanCard, missing: here ? null : (a, out) => untilStop(programs.offer(programs.missing(a, out).join(' , '), aboutPrograms()), abort.signal),
       // 2.194: the card before a step is spent (early), at the workspace's door (atWork), or instead of a copy built inside it (copying).
       ...(here || research || talk || hasPart || !computerLib.supported() ? {} : { early: async () => suggest.orConnect(await suggest.cadCard(await untilStop(programs.early({ ...aboutPrograms(), cadOpen: suggest.cadOpen() }), abort.signal))), atWork: () => untilStop(programs.note(aboutPrograms()), abort.signal), copying: a => untilStop(programs.copying(a, aboutPrograms()), abort.signal) }) }), chatId, model, research: !!research, talk, warm, project: projectOf(chatId), instructions: readSettings().instructions || '', thinking: think, signal: abort.signal, emit: ev => { if (ev.type === 'thinking') thought = true; emit(ev); }, dataUrl: images.dataUrl, saveImage: png => images.saveAll([`data:image/png;base64,${png.toString('base64')}`])[0], saveClip: images.saveClip, saveSound: (wav, over) => (over ? images.saveDub(over, wav) : images.saveSound(wav)), keepMade: made.keep, buildPictures: readSettings().buildPictures !== false });
     try { await go(); }
@@ -1154,11 +1171,17 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     // 2.127: not after Stop: the window stayed busy, with no Continue button, until the title was written. The next answer names it.
     if (!abort.signal.aborted && !warm) await nameChat(chatId, model, emit, abort.signal);
   } catch (e) {
-    if (abort.signal.aborted) { noteStop(); console.log(`[chat] ${chatId.slice(0, 8)}: stopped by the user (${model})`); emit({ type: 'stopped' }); }
+    // 2.215: the engine ended in the middle of the answer (closed, updated, crashed): what was written stays in the chat as a stopped
+    // answer, so that Continue goes on from it. Before, the chat kept only "terminated", and Continue began a new answer.
+    const lost = !abort.signal.aborted && ENGINE_GONE.test(String(e && e.message || e)), cut = (closing || lost || (e && e.stalled)) && !abort.signal.aborted && half && half.text();
+    if (lost) console.log(`[chat] ${chatId.slice(0, 8)}: the engine stopped in the middle (${e.message}), ${cut ? cut.content.length : 0} characters kept`);
+    if (cut) { store.addMessage(chatId, 'assistant', cut.content, { ...(cut.thinking ? { thinking: cut.thinking } : {}), stopped: true, model }); emit(lost || !closing ? { type: 'error', message: lost ? GONE_SAY : e.message } : { type: 'stopped' }); }
+    else if (abort.signal.aborted) { noteStop(); console.log(`[chat] ${chatId.slice(0, 8)}: stopped by the user (${model})`); emit({ type: 'stopped' }); }
     else {
       console.error(e);
       let msg = String(e && e.message || e);
-      if (ctx.isOverflow(e)) {
+      if (lost) msg = /^fetch failed$/.test(msg) ? 'The model could not be reached. Press Continue to try again.' : GONE_SAY;
+      else if (ctx.isOverflow(e)) {
         const { nCtx } = ctx.info(model);
         msg = `This is more text than ${model.replace(/^.*\//, '').replace(/[-_.]GGUF.*$/i, '').replace(/:.*$/, '')} can read at once (it holds about ${nCtx.toLocaleString('en-GB')} tokens). ` +
           'Send very long text as an attached file (Oakbloom then lets the model search it), start a new chat, or pick a model that can read more.';
@@ -1185,10 +1208,10 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
     arcQuiet();
     if (turnHeld) engineTurn.release();
     running.delete(chatId);
-    clearInterval(working);
+    clearInterval(working); if (half) half.end();
     if (live.get(chatId) === run) live.delete(chatId);
     store.touchChat(chatId, null);
-    for (const l of run.listeners) if (!l.writableEnded) l.end();
+    for (const l of run.listeners) if (!l.writableEnded) l.end('data: {"type":"end"}\n\n');   // 2.215: without it, Oakbloom stopped in the middle
   }
 }
 
@@ -1213,6 +1236,12 @@ async function nameChat(chatId, model, emit, stop) {
   const answerText = msgs.filter(m => m.role === 'assistant' && m.content).map(m => m.content).pop() || '';
   if (!user) return;
   const files = ((user.data && user.data.files) || []).map(f => f.name).join(', ');
+  // 2.215: a chat that begins with a scan made into a CAD part is named by its file, without the model (seen: 7 of 14 were "CAD Part from STL Scan")
+  const scans = ((user.data && user.data.files) || []).map(f => String(f.name || '')).filter(n => /\.(stl|obj)$/i.test(n)).map(n => n.replace(/\.[^.]+$/, ''));
+  if (scans.length && msgs.some(m => m.role === 'assistant' && m.data && m.data.built)) {
+    const sv = offertext.swedish(user.content), title = `${sv ? (scans.length > 1 ? 'CAD-delar' : 'CAD-del') : scans.length > 1 ? 'CAD parts' : 'CAD part'}: ${scans.join(', ')}`;
+    const t = title.length > 60 ? title.slice(0, 59) + '…' : title; store.setAutoTitle(chatId, t, false); emit({ type: 'title', title: t }); return;
+  }
   const ask = `${user.content || ''}${files ? `\n(Attached: ${files})` : ''}`.slice(0, 1500);
   let out = '';
   try {
@@ -2806,16 +2835,19 @@ server.listen(PORT, '127.0.0.1', () => {
   }, SWEEP_MS);
   // 2.40: tool files Windows would not let go of earlier (old versions, removed tools); helpers such as uv stay.
   setTimeout(() => { try { const keep = new Set([...Object.keys(addedTools()), ...toolbox.list({}).filter(t => t.helper || t.addon).map(t => t.id)]); toolbox.cleanup(keep); } catch (e) { console.log(`[tools] clean-up: ${e.message}`); } }, 20 * 1000);
-  setTimeout(getScanAddon, 3000);   // 2.214: Scan to CAD for who had it before it was an add-on
+  setTimeout(() => { getScanAddon(); updateScanAddon(); }, 3000);   // 2.214: Scan to CAD for who had it before it was an add-on
   // An answer that was cut off because Oakbloom stopped (or was updated) leaves a question without a reply:
   // say so in the chat instead of leaving it silent.
   try {
     let n = 0;
     for (const id of store.unanswered()) {
-      store.addMessage(id, 'error', 'This message got no complete answer because Oakbloom was stopped or updated while it was answering. Send it again (or press Regenerate).', {});
+      const h = halfway.take(id);   // 2.215: what was written stays, and Continue goes on from it
+      if (h) store.addMessage(id, 'assistant', String(h.content || ''), { ...(h.thinking ? { thinking: h.thinking } : {}), stopped: true, model: h.model });
+      else store.addMessage(id, 'error', 'This message got no complete answer because Oakbloom was stopped or updated while it was answering. Send it again (or press Regenerate).', {});
       n++;
     }
     if (n) console.log(`[store] marked ${n} unfinished answer(s)`);
+    halfway.clear();
   } catch (e) { console.log(`[store] could not check for unfinished answers: ${e.message}`); }
   // 2.45: connectors added from the tool list get the current steps for the model, unless the user wrote their own
   // (steps that still start with the preset's first line are the preset).
@@ -2986,7 +3018,9 @@ setInterval(() => watchModels().catch(e => console.log(`[models] ${e.message}`))
 setTimeout(() => require('./lib/preview').sweepProfiles(DATA), 30000).unref();
 
 // Stops everything Oakbloom started, then itself.
+let closing = false;
 function shutDown() {
+  closing = true;
   if (modelMove && modelMove.phase !== 'switch') modelMove.ctl.abort();   // what was copied so far goes again
   pictures.stop(); speech.stop(); music.stop(); connectors.stopAll(); livepages.closeAll(); listen.stop();
   arc.quit().then(() => engine.stop()).finally(() => process.exit(0));

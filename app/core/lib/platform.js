@@ -90,10 +90,13 @@ async function openPath(p) {
   return (dir && await gdbus('ShowFolders', p)) || await quietRun('gio', ['open', p]) || quietRun('xdg-open', [p]);
 }
 
+// 2.215: the quotes stand around the path only. Node puts them around the whole argument when there is a space in it ("/select,C:\Users\First Last\…"),
+// which Explorer does not understand: it opened Documents and selected nothing. (A Windows file name cannot hold a quote.)
+const selectArgs = file => [`/select,"${path.win32.normalize(String(file)).replace(/"/g, '')}"`];
 // Shows a file in the file manager with the file selected (Explorer /select, or GNOME Files through the
 // freedesktop FileManager1 interface); its folder when that does not work.
 async function showInFolder(file) {
-  if (WIN) return new Promise(r => execFile('explorer.exe', [`/select,${file}`], () => r(true)));
+  if (WIN) return new Promise(r => execFile('explorer.exe', selectArgs(file), { windowsVerbatimArguments: true }, () => r(true)));
   if (!LINUX) return false;
   return await gdbus('ShowItems', file) || openPath(path.dirname(file));
 }
@@ -187,4 +190,4 @@ function fullSpeed() {
   }
   try { speed.stdin.write('\n'); } catch { /* it is ending */ }
 }
-module.exports = { fullSpeed, systemName, accentColor, parseAccentPalette, WIN, LINUX, bgOptions, children, killTree, killKept, isProgram, pathKey, alive, withFront, openPath, showInFolder, trash, documentsFolderNow, zenityPick, names };
+module.exports = { selectArgs, fullSpeed, systemName, accentColor, parseAccentPalette, WIN, LINUX, bgOptions, children, killTree, killKept, isProgram, pathKey, alive, withFront, openPath, showInFolder, trash, documentsFolderNow, zenityPick, names };

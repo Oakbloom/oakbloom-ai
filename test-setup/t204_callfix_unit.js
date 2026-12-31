@@ -61,6 +61,27 @@ for (const rows of [[[null, null], [null]], [[{ name: null, hours: null }]], [['
 // calendar files
 const ics = require(path.join(LIB, 'ics')), cal = 'BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nDTSTART:20270114T093000\nSUMMARY:Dentist\nBEGIN:VALARM\nTRIGGER:-PT1D\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR\n';
 let c = ics.mend(cal, new Date('2027-01-01T10:00:00Z')); assert.match(c.text, /BEGIN:VEVENT\nUID:[\w-]+@oakbloom\nDTSTAMP:20270101T100000Z\nDTSTART/); assert.match(c.text, /^TRIGGER:-P1D$/m); assert.equal(c.said.length, 2);
+{ // 2.215: the model is told when each event starts and rings on the user's own clock, and when its day has passed
+  const zone = process.env.TZ; process.env.TZ = 'Europe/Stockholm';
+  const E = (d, s = 'Dentist', x = '') => `BEGIN:VEVENT\nSUMMARY:${s}\nDTSTART${d}\n${x}END:VEVENT\n`, C = (...e) => `BEGIN:VCALENDAR\nVERSION:2.0\n${e.join('')}END:VCALENDAR\n`, now = new Date(2026, 11, 30, 22), P = (...e) => ics.times(C(...e), now), A = t => `BEGIN:VALARM\nACTION:DISPLAY\n${t}\nEND:VALARM\n`;
+  assert.equal(P(E(':20270107T080000Z', 'Call the bank', A('TRIGGER:-PT1H') + A('TRIGGER:PT0S'))), 'Once the user opens the file, their calendar has: "Call the bank" Thu 2027-01-07 09:00, alarm Thu 2027-01-07 08:00 and Thu 2027-01-07 09:00. If a day or time is not what the user asked for, write the file again.');
+  for (const d of [';TZID=Europe/Stockholm:20270114T093000', ':20270114T093000', ':20270114T083000Z', ';TZID=America/New_York:20270114T033000']) assert.match(P(E(d, 'Dentist', A('TRIGGER:-P1D'))), /"Dentist" Thu 2027-01-14 09:30, alarm Wed 2027-01-13 09:30\. If/, d);
+  assert.match(P(E(':20270701T100000Z')), /Thu 2027-07-01 12:00\./); assert.match(P(E(';VALUE=DATE:20270102')), /Sat 2027-01-02 \(all day\)\. If/);
+  assert.match(P(E(';TZID=Europe/Stockholm:20260730T090000')), /"Dentist" Thu 2026-07-30 09:00\. "Dentist" is on a day that has passed: today is 2026-12-30\. Unless the user meant a past day, write/);
+  for (const d of [':20261231T080000Z', ';VALUE=DATE:20261230', ':20261230T090000']) assert(!/passed/.test(P(E(d))), d);
+  assert(!/passed/.test(P(E(';VALUE=DATE:19800501', 'Birthday', 'RRULE:FREQ=YEARLY\n')))); assert.equal(ics.times('text', now), ''); assert.equal(P(), '');
+  assert.match(P(...'abcdef'.split('').map(s => E(':20260101T090000', s))), /; and 1 more\. "a", "b", "c" and 3 more are on a day/);
+  // an alarm after its event goes into it
+  const out = C(E(':20270114T093000') + A('TRIGGER:-P1D')), m = ics.mend(out, now); assert.match(m.text, /DTSTART:20270114T093000\nBEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:-P1D\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR/); assert.match(m.said.join(), /alarm stood outside its event/);
+  const two = ics.mend(C(E(':20270114T093000', 'a') + A('TRIGGER:-P1D') + E(':20270115T093000', 'b')).replace(/\n/g, '\r\n'), now).text; assert(two.indexOf('END:VALARM') < two.indexOf('END:VEVENT') && !/END:VEVENT\r\nBEGIN:VALARM/.test(two)); const fine = C(E(':20270114T093000', 'a', A('TRIGGER:-P1D'))); assert(!/outside/.test(ics.mend(fine, now).said.join()));
+  // the alarm that was asked for in plain words
+  for (const [w, m] of [['Påminn mig om tandläkaren den 14 januari kl 9.30, en dag innan.', 1440], ['Remind me to call the bank on 7 January at 10, one hour before.', 60], ['Remind me tomorrow at 9 to call the dentist.', 0], ['Hej, kan du påminna mig? påminn mig 30 minuter innan', 30],
+    ['Remind me at 9, half an hour before', 30], ['Påminn mig den 3 mars kl 8', 0], ['Påminn mig dagen innan mötet', 1440], ['Remind me 2 days before and 1 hour before', null], ['Remind me the evening before', null], ['Make a calendar file: dinner next Friday at 7', null], ['Remind me tomorrow', null], ['Meeting 10-11, set an alarm 15 min before', 15]]) assert.strictEqual(ics.ahead(w), m, w);
+  const W = (words, ...a) => ics.times(C(E(':20270114T093000', 'Dentist', a.map(x => A('TRIGGER:' + x)).join(''))), now, words);
+  assert.match(W('Remind me of it a day before', '-P1DT1H30M'), /alarm Wed 2027-01-13 08:00\. The user asked for the alarm at Wed 2027-01-13 09:30: if the event's own time is right, that is TRIGGER:-P1D in the event\. Put it right\. If/);
+  assert.match(W('Remind me on 14 January at 9:30', '-PT15M'), /asked for the alarm at Thu 2027-01-14 09:30: if the event's own time is right, that is TRIGGER:PT0S/); assert.match(W('Remind me on 14 January at 9:30'), /TRIGGER:PT0S/);
+  assert(!/asked for the alarm/.test(W('Remind me an hour before', '-PT1H', '-PT5M') + W('Add it to a calendar file', '-PT5M') + W('Remind me an hour before', '-PT60M')));
+  if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
 assert.deepEqual(ics.mend(c.text), { text: c.text, said: [] }); assert.equal(ics.mend('TRIGGER:-PT1D').text, 'TRIGGER:-PT1D'); assert.deepEqual(ics.mend(c.text.replace('-P1D', '-PT15M')).said, []);
 assert.match(ics.instead('Make a calendar file for my dentist appointment', 'a.pdf'), /TRIGGER:-P1D/); for (const [t, f] of [['Make a calendar file', 'a.ics'], ['Make a PDF of my calendar events', 'a.pdf'], ['Write a report about calendars', 'a.docx']]) assert.equal(ics.instead(t, f), '');
 // the nearest sum is told, not the one with the income; a total that leaves a column out

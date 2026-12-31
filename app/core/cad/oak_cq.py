@@ -86,8 +86,40 @@ for _name in ('sketch', 'line', 'circle', 'rectangle', 'spline') + ADDED_SOLID:
     setattr(_Kept, _name, _keeping(_name))
 
 
+def _stl_box(data):
+    """Lowest and highest corner of a binary STL's points (None when it is not one)."""
+    import struct
+    import numpy as np
+    if not data or len(data) < 84:
+        return None
+    n = struct.unpack('<I', data[80:84])[0]
+    if n < 1 or len(data) < 84 + 50 * n:
+        return None
+    v = np.frombuffer(data, dtype=np.dtype([('n', '<f4', 3), ('v', '<f4', (3, 3)), ('a', '<u2')]), count=n, offset=84)['v'].reshape(-1, 3)
+    return v.min(0), v.max(0)
+
+
+def _mid_moved(before, path):
+    """'the part now lies at x -60 to 70, middle 5 (was 0)' when a rebuild moved the middle of the part's box by more than 0.05 mm."""
+    try:
+        with open(path, 'rb') as f:
+            b1 = _stl_box(f.read())
+        b0 = _stl_box(before)
+        if b0 is None or b1 is None:
+            return ''
+        m0, m1 = (b0[0] + b0[1]) / 2, (b1[0] + b1[1]) / 2
+        # (from and to as well: "x 0 -> 5" alone was read as "the part now goes from x 5 to 135")
+        r = lambda v: _n(round(float(v), 2))
+        out = [f"{'xyz'[i]} {r(b1[0][i])} to {r(b1[1][i])}, middle {r(m1[i])} (was {r(m0[i])})" for i in range(3) if abs(float(m1[i] - m0[i])) > 0.05]
+        return 'the part now lies at ' + '; '.join(out) if out else ''
+    except Exception:
+        return ''
+
+
 class Session:
     def __init__(self):
+        self.left = []      # 2.215: parts drawn here that file.new left before they were saved, latest last (see leave)
+        self.own = False    # a step of Oakbloom's own build
         self.carry = {}     # 2.205: the steps added to a part whose scan is being built again (design path -> steps)
         self.new()
 
@@ -96,10 +128,52 @@ class Session:
         self.params = {}    # name -> expression (units taken off)
         self.steps = []     # [(command, params)] that worked, to build again after a change and to write the script
         self.missed = set() # which of them did nothing when they were made (Oakbloom's own builds)
+        self.name = None    # what file.new called it
+        self.kept = None    # 2.215: how it stood when it was last saved
         self.asked_new = False
         self.clean = None   # 2.93: the script of a part Oakbloom built itself (levels, sides, skin), when that is the part in work
         self.add = None     # 2.205: that part as it stands, for holes, cuts and shapes added to it
         self.adding = False
+        self.seen = []      # 2.215: the built parts this chat has had open here, latest last
+
+    # 2.215: "draw a box with a lid": the box was drawn, the lid begun with file.new before the box was saved, and the box was gone.
+    # A drawn part that was not saved is put aside: the answer to file.new names it, and file.open with its name brings it back.
+    def stands(self):
+        return (len(self.steps), dict(self.params))
+
+    def leave(self):
+        if self.clean or self.own or not self.d.bodies or self.kept == self.stands():
+            return None
+        name = self.name or f'part {len(self.left) + 1}'
+        self.left = [x for x in self.left if x['name'].lower() != name.lower()][-4:] + [{'name': name, 'told': False, **{k: getattr(self, k) for k in ('d', 'params', 'steps', 'missed', 'kept')}}]
+        return name
+
+    def back(self, path):
+        name = os.path.splitext(os.path.basename(path))[0].lower() if isinstance(path, str) else None
+        x = next((x for x in self.left if name and x['name'].lower() in (name, path.lower())), None)
+        if x is None:
+            return None
+        self.left.remove(x)
+        gone = self.leave()
+        self.new()
+        self.name = x['name']
+        for k in ('d', 'params', 'steps', 'missed', 'kept'):
+            setattr(self, k, x[k])
+        return {'part': x['name'], **({'note': self.aside(gone)} if gone else {})}
+
+    @staticmethod
+    def aside(*names):
+        many = len(names) > 1
+        return (", ".join(f'"{n}"' for n in names) + (' were not saved to a file and are' if many else ' was not saved to a file and is')
+                + f' put aside: file.open with params {{path: "{names[0]}"}} brings {"the first" if many else "it"} back, to save it with file.export_step or file.export_stl')
+
+    def saved(self, r):
+        self.kept = self.stands()
+        self.left = [x for x in self.left if x['name'].lower() != (self.name or '').lower()]   # (this one, begun anew)
+        rest = [x for x in self.left if not x['told']]       # said once more when another part is saved
+        for x in rest:
+            x['told'] = True
+        return {**r, **({'part': self.name} if self.name else {}), **({'note': self.aside(*[x['name'] for x in rest])} if rest else {})}
 
     def value(self, v, what='value'):
         if isinstance(v, bool):
@@ -184,11 +258,31 @@ class Session:
             path = p.get('design')
             self.clean = self.path(path) if isinstance(path, str) and path.lower().endswith('.py') and os.path.isfile(path) else None
             self.asked_new, self.add = False, None
+            for f in p.get('earlier') or []:                 # 2.215: the chat's built parts, after a restart
+                if isinstance(f, str) and f.lower().endswith('.py') and os.path.isfile(f):
+                    f = self.path(f)
+                    self.seen = [x for x in self.seen if x != f] + [f]
+            self.was_open()
             return {'design': self.clean, **(self.added_again() if self.clean else {})}
+        if cmd == 'file.open':    # 2.215: a part Oakbloom built earlier, after another one was started (seen: it was drawn anew by hand)
+            path = p.get('path')
+            if not isinstance(path, str) or not path:
+                raise CadError('give path: the .step or .py file of a part Oakbloom built from a scan')
+            again = self.back(path)
+            if again:
+                return again
+            py = os.path.splitext(path if os.path.isabs(path) or not ALLOWED else os.path.join(ALLOWED[0], path))[0] + '.py'
+            if not os.path.isfile(py) or self.sizes_of(py, strict=False) is None:
+                raise CadError(f'{os.path.basename(path)} is not a part Oakbloom built from a scan: only those can be opened here')
+            self.clean, self.asked_new, self.add = self.path(py), False, None
+            self.was_open()
+            return {'design': os.path.basename(self.clean), 'parameters': {k: v[1] for k, v in self.sizes_of(self.clean)[1].items()}, **self.added_again()}
         if self.clean and cmd == 'file.new' and not self.asked_new:   # said once: this part is changed by its sizes, not drawn again
             self.asked_new = True
             raise CadError(f"the part Oakbloom built from the scan ({os.path.basename(self.clean)}) is open. To change it, use id \"parameters.list\" and "
-                           'id "parameters.change" with params {changes: {name: "12 mm"}}; it is built again from its sizes. Only if the user asked for another, new part: call file.new again')
+                           'id "parameters.change" with params {changes: {name: "12 mm"}}; it is built again from its sizes. '
+                           + (f'The other parts built in this chat, {", ".join(os.path.basename(f) for f in self.others())}, open with id "file.open" and params {{path}}. ' if self.others() else '')
+                           + 'Only if the user asked for another, new part: call file.new again')
         if self.clean and cmd != 'file.new' and not cmd.startswith('scan.') and not self.adding:
             return self.run_clean(cmd, p)
         if cmd in ('file.export_step', 'file.export_stl', 'file.save_as', 'file.save') and isinstance(p.get('path'), str):
@@ -196,21 +290,26 @@ class Session:
             if os.path.isfile(own) and self.sizes_of(own, strict=False) is not None:
                 raise CadError(f"{os.path.basename(p['path'])} belongs to the part Oakbloom built itself ({os.path.basename(own)}); save under another name")
         if cmd == 'file.new':
-            self.new(); return {'name': p.get('name') or 'Untitled'}
+            gone = self.leave()
+            self.new()
+            self.name = str(p['name'])[:60] if p.get('name') else None
+            if gone and self.name and self.name.lower() == gone.lower():   # the same part, begun anew
+                gone = None
+            return {'name': self.name or 'Untitled', **({'note': self.aside(gone)} if gone else {})}
         if cmd in ('file.export_step', 'file.export_stl'):
             path = self.path(p.get('path'))
             if cmd == 'file.export_step' and not path.lower().endswith(('.step', '.stp')):
                 raise CadError('a STEP file ends in .step')
             if cmd == 'file.export_stl' and not path.lower().endswith('.stl'):
                 raise CadError('an STL file ends in .stl')
-            d.export(path); return {'path': path, 'bytes': os.path.getsize(path)}
+            d.export(path); return self.saved({'path': path, 'bytes': os.path.getsize(path)})
         if cmd in ('file.save_as', 'file.save'):
             path = self.path(p.get('path'))
             if not path.lower().endswith('.py'):
                 path = os.path.splitext(path)[0] + '.py'
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(self.script(os.path.basename(path)))
-            return {'path': path}
+            return self.saved({'path': path})
         if cmd == 'inspect.measure':
             return d.measure()
         if cmd.startswith('scan.'):   # Oakbloom's own build of a scan (not offered to the model, not a design step): the add-on Scan to CAD (2.214)
@@ -243,7 +342,7 @@ class Session:
                 raise CadError('give changes: {name: "12 mm"}')
             for k in ch:
                 if k not in self.params:
-                    raise CadError(f'no named value {k}')
+                    raise CadError(f'no named value {k}' + self.other_part(k))
             return self.change(ch)
         # modelling commands
         d.missed = False
@@ -315,7 +414,24 @@ class Session:
         return {'ok': True, 'bodies': len(d.bodies), **({'note': '; '.join(notes)} if notes else {})}
 
     # ---- 2.93: a part Oakbloom built itself (a script with named sizes on top): its sizes through the same commands ----
-    MARK = '# ---- sizes ---'
+    # 2.215: a cast part's script too: "the cast part Oakbloom built from the scan", "# ---- sizes: the heights of ..." (seen: "not a
+    # design of Oakbloom" for every size of it, and the part was drawn anew by hand)
+    MARK, BUILT = '# ---- sizes', 'part Oakbloom built from the scan'
+
+    def was_open(self):
+        if self.clean:
+            self.seen = [f for f in self.seen if f != self.clean] + [self.clean]
+
+    def others(self):
+        """The built parts this chat had open before the one that is open now."""
+        return [f for f in self.seen if f != self.clean and os.path.isfile(f)]
+
+    def other_part(self, name):
+        for f in reversed(self.others()):
+            got = self.sizes_of(f, strict=False)
+            if got and name in got[1]:
+                return f'. {os.path.basename(f)} has {name}: file.open with params {{path: {json.dumps(f)}}} opens that part'
+        return ''
 
     def sizes_of(self, script, strict=True):
         """(text, {name: (line number, value)}) of a design script of Oakbloom's own builds; None when it is not one."""
@@ -324,7 +440,7 @@ class Session:
                 text = f.read()
         except OSError:
             text = ''
-        if self.MARK not in text or 'the part Oakbloom built from the scan' not in text.split(self.MARK)[0]:
+        if self.MARK not in text or self.BUILT not in text.split(self.MARK)[0]:
             if strict:
                 raise CadError(f'{os.path.basename(script)} is not there any more or not a design of Oakbloom')
             return None
@@ -379,6 +495,34 @@ class Session:
                     pass
         return ok, said[0] if r.returncode == 0 else (r.stderr or '').strip().splitlines()[-1:][0] if (r.stderr or '').strip() else 'it did not run'
 
+    # 2.215: the sizes' names follow the drawing's axes, not the file's: what each stands for and what a change did (oak_moved.py)
+    def stands_for(self, script, text, sizes, most):
+        if 'sizemoved' in os.environ.get('OAK_OFF', ''):
+            return {}
+        try:
+            import cadquery as cq
+            import oak_moved
+            return oak_moved.stands_for(cq.importers.importStep(os.path.splitext(script)[0] + '.step').val(), text, sizes, most)
+        except Exception as e:
+            sys.stderr.write(f'[oak_cq] what the sizes stand for: {str(e)[:120]}\n')
+            return {}
+
+    def what_moved(self, before, step):
+        if 'sizemoved' in os.environ.get('OAK_OFF', '') or not before:
+            return []
+        import tempfile
+        try:
+            import cadquery as cq
+            import oak_moved
+            with tempfile.TemporaryDirectory() as t:
+                f = os.path.join(t, 'before.step')
+                with open(f, 'wb') as o:
+                    o.write(before)
+                return oak_moved.what_moved(cq.importers.importStep(f).val(), cq.importers.importStep(step).val())
+        except Exception as e:
+            sys.stderr.write(f'[oak_cq] what moved: {str(e)[:120]}\n')
+            return []
+
     def list_again(self, script, stem, why='still had the old sizes'):
         # 2.204: the same part as features for a CAD program (<name>-features.json) kept the old sizes after a change, and
         # whoever opened it there got the old part. Written again from the script, checked against the new STEP; a list
@@ -408,7 +552,8 @@ class Session:
         script, stem = self.clean, os.path.splitext(self.clean)[0]
         text, sizes = self.sizes_of(script)
         if cmd == 'parameters.list':
-            return {'design': os.path.basename(script), 'parameters': [{'name': k, 'expression': str(v[1]), 'value': v[1], **({'note': v[2]} if v[2] else {})} for k, v in sizes.items()]}
+            is_ = self.stands_for(script, text, sizes, 16)
+            return {'design': os.path.basename(script), 'parameters': [{'name': k, 'expression': str(v[1]), 'value': v[1], **({'note': v[2]} if v[2] else {}), **({'in_the_file': is_[k]} if k in is_ else {})} for k, v in sizes.items()]}
         if cmd == 'parameters.change':
             ch = p.get('changes')
             if not isinstance(ch, dict) or not ch:
@@ -416,7 +561,7 @@ class Session:
             lines, said = text.split('\n'), []
             for k, v in ch.items():
                 if k not in sizes:
-                    raise CadError(f'no named value {k}. Named values: ' + ', '.join(sizes))
+                    raise CadError(f'no named value {k}. Named values: ' + ', '.join(sizes) + self.other_part(k))
                 new, was, note = round(float(self.value(v, k)), 4), sizes[k][1], sizes[k][2]
                 m = re.search(r'(-?\d+(?:\.\d+)?) in the scan$', note)
                 if m:
@@ -453,7 +598,11 @@ class Session:
                     moved = '; ' + ', '.join(f'added step {i} moved {round(abs(sh), 2):g} mm with its wall' for i, sh in self.moved)
                 except Exception as e:
                     sys.stderr.write(f'[oak_cq] added steps: new places not written ({str(e)[:120]})\n')
-            return {'changed': said, 'rebuilt': how + moved, 'step': stem + '.step', 'stl': stem + '.stl',
+            # 2.215: a size that moves one wall only moves the part's middle. "A hole in the middle of the bottom" was then
+            # cut at the old middle (5 mm off) and the user was told nothing: the answer names the new middle in words.
+            mid = _mid_moved(keep.get('.stl'), stem + '.stl') if 'midsaid' not in os.environ.get('OAK_OFF', '') else ''
+            did = self.what_moved(keep.get('.step'), stem + '.step')
+            return {'changed': said, **({'moved': did, 'check': 'is this what was asked for? If not, set the size back and take the right one'} if did else {}), 'rebuilt': how + moved, **({'middle': mid} if mid else {}), 'step': stem + '.step', 'stl': stem + '.stl',
                     'note': "the part's own files were built again in place (the earlier version is replaced); file.export_step {path} saves a copy under another name" + self.list_again(script, stem)}
         if cmd in ('file.export_step', 'file.export_stl'):
             ext = '.step' if cmd == 'file.export_step' else '.stl'
@@ -575,6 +724,42 @@ class Session:
                 f"    print(f'{name}.step written with its added steps: one solid, valid {{_w.isValid()}}, {{len(_w.Faces())}} faces, volume {{_w.Volume():.0f}} mm3'\n"
                 "          + (f'; added step {\", \".join(str(i) for i in _missed)} changes nothing now' if _missed else ''))\n")
 
+    def round_there(self, body, p):
+        """2.215: "make the corners 6 mm" on corners that are round already: the step said only that nothing changed, and small
+        cuts and bevels were tried. The rounding that stands at the asked place, and the named size that sets it, or ''."""
+        try:
+            import cadquery as cq
+            best = None
+            for q in (p.get('edges') or []):
+                v = cq.Vertex.makeVertex(*self.pt(q, 3, 'an edge point'))
+                for f in body.Faces():
+                    if f.geomType() != 'CYLINDER':
+                        continue
+                    r = f._geomAdaptor().Cylinder().Radius()
+                    # (a rounding, not a hole: the way from the face's middle to its axis goes through the part)
+                    c, ax = f.Center(), f._geomAdaptor().Cylinder().Axis().Location()
+                    try:
+                        n = f.normalAt(c)
+                    except Exception:                        # a whole hole: its middle is on the axis
+                        continue
+                    out = cq.Vector(c.x - ax.X(), c.y - ax.Y(), c.z - ax.Z())
+                    if out.dot(n) <= 0:
+                        continue
+                    far = v.distance(f)
+                    if far <= 0.45 * r + 0.3 and (best is None or far < best[0]):   # (a sharp corner's place is 0.41 of the radius off the rounding)
+                        best = (far, r)
+            if best is None:
+                return ''
+            r = best[1]
+            named = [k for k, v in self.sizes_of(self.clean)[1].items() for w in (v[1],) if isinstance(w, (int, float)) and (abs(w - r) < 0.02 or (k.endswith('_d') and abs(w / 2 - r) < 0.02))]
+            return (f'. The edge there is round already, radius {_n(r)} mm'
+                    + (f': change it with parameters.change, size {" or ".join(named[:3])}' if named else
+                       ", and that radius is not one of this part's named sizes, so it cannot be changed here. Tell the user that, and try no other way (cuts, bevels or a new build would not change it either)"))
+        except CadError:
+            raise
+        except Exception:
+            return ''
+
     def added_step(self, cmd, p, script, stem, text):
         a = self.added()
         d = a['d']
@@ -587,8 +772,11 @@ class Session:
         mine, self.d, self.adding, d.strict, d.notes = self.d, d, True, True, []
         try:
             r = self.run(cmd, p, record=False)
-        except Exception:
+        except Exception as e:
             back()
+            there = self.round_there(was[0][0], p) if isinstance(e, CadError) and cmd in ('solid.fillet', 'solid.chamfer') else ''
+            if there:
+                raise CadError(f'{e}{there}')
             raise
         finally:
             self.d, self.adding = mine, False
@@ -603,7 +791,8 @@ class Session:
                 raise CadError('it changes nothing on the part')
         except CadError as e:
             back()
-            raise CadError(f'{e}, so it was not added. The part is {_sized(was[0][0])}')
+            there = self.round_there(was[0][0], p) if cmd in ('solid.fillet', 'solid.chamfer') else ''
+            raise CadError(f'{e}, so it was not added{there}. The part is {_sized(was[0][0])}')
         steps = a['steps'] + d.kept
         with open(script, 'w', encoding='utf-8', newline='\n') as f:
             f.write(self.added_text(text, steps))
@@ -742,7 +931,8 @@ COMMANDS = {
     'parameters.change': '{changes: {name: "41 mm"}}',
     'parameters.list': '{}',
     'inspect.measure': '{}',
-    'file.new': '{}',
+    'file.new': '{name}',
+    'file.open': '{path} (a part Oakbloom built from a scan, or the name of a drawn part that was put aside unsaved)',
     'file.export_step': '{path}',
     'file.export_stl': '{path}',
     'file.save_as': '{path} (a .py CadQuery script)',
@@ -780,6 +970,7 @@ def made(cmds):
 
 def call_tool(name, a):
     a = a or {}
+    S.own = bool(a.get('own'))
     S.d.strict = not a.get('own')          # 2.200, own: a step of Oakbloom's own build, where a cut may well find nothing left to cut
     if name == 'call_command':
         cmd, prm = a.get('id') or a.get('command'), a.get('params') or {}
@@ -795,7 +986,7 @@ def call_tool(name, a):
                 out.append({'command': c.get('command') or c.get('id'), 'result': S.run(c.get('command') or c.get('id'), c.get('params') or {})})
             except CadError as e:
                 raise CadError(f'step {i + 1} ({c.get("command")}) failed: {e}. Steps before it were done.')
-        notes = [f'step {i + 1} ({r["command"]}): {r["result"]["note"]}' for i, r in enumerate(out) if isinstance(r['result'], dict) and r['result'].get('note') and str(r['command']).startswith('solid.')]
+        notes = [f'step {i + 1} ({r["command"]}): {r["result"]["note"]}' for i, r in enumerate(out) if isinstance(r['result'], dict) and r['result'].get('note') and str(r['command']).startswith(('solid.', 'file.'))]
         return {'done': len(out), 'results': out} if S.clean else {'done': len(out), **made([str(r['command']) for r in out]), **({'notes': notes} if notes else {})}   # the built part's sizes can be read in a batch too
     if name == 'find_commands':
         q = str(a.get('query') or '').lower()
@@ -808,11 +999,13 @@ def call_tool(name, a):
         return found or {'none': f'no command has "{q}" in its name', 'commands': list(COMMANDS)}
     if name == 'inspect_design':
         if S.clean:                                          # the part Oakbloom built from the scan is what is open: its file and sizes
-            stem = os.path.splitext(S.clean)[0]
+            stem, got = os.path.splitext(S.clean)[0], S.sizes_of(S.clean)
+            is_ = S.stands_for(S.clean, *got, 8)
             return {'design': os.path.basename(S.clean), 'built_by': 'Oakbloom, from the scan', 'step': stem + '.step',
-                    'parameters': {k: v[1] for k, v in S.sizes_of(S.clean)[1].items()},
+                    'parameters': {k: v[1] for k, v in got[1].items()}, **({'in_the_file': is_} if is_ else {}),
                     'change': 'call_command {id: "parameters.change", params: {changes: {name: "12 mm"}}} changes sizes and builds the part again; '
                               'file.export_step {path} saves a copy; parameters.list shows what each size is',
+                    **({'other_parts': {'files': S.others(), 'open': 'file.open {path}'}} if S.others() else {}),
                     **S.inspect_added()}
         return {**S.d.measure(), 'sketches': list(S.d.sketches), 'features': list(S.d.features), 'parameters': {k: S.num_param(k) for k in S.params}}
     raise CadError(f'unknown tool {name}')
