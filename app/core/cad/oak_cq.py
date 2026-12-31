@@ -495,6 +495,34 @@ class Session:
                     pass
         return ok, said[0] if r.returncode == 0 else (r.stderr or '').strip().splitlines()[-1:][0] if (r.stderr or '').strip() else 'it did not run'
 
+    # 2.215: the sizes' names follow the drawing's axes, not the file's: what each stands for and what a change did (oak_moved.py)
+    def stands_for(self, script, text, sizes, most):
+        if 'sizemoved' in os.environ.get('OAK_OFF', ''):
+            return {}
+        try:
+            import cadquery as cq
+            import oak_moved
+            return oak_moved.stands_for(cq.importers.importStep(os.path.splitext(script)[0] + '.step').val(), text, sizes, most)
+        except Exception as e:
+            sys.stderr.write(f'[oak_cq] what the sizes stand for: {str(e)[:120]}\n')
+            return {}
+
+    def what_moved(self, before, step):
+        if 'sizemoved' in os.environ.get('OAK_OFF', '') or not before:
+            return []
+        import tempfile
+        try:
+            import cadquery as cq
+            import oak_moved
+            with tempfile.TemporaryDirectory() as t:
+                f = os.path.join(t, 'before.step')
+                with open(f, 'wb') as o:
+                    o.write(before)
+                return oak_moved.what_moved(cq.importers.importStep(f).val(), cq.importers.importStep(step).val())
+        except Exception as e:
+            sys.stderr.write(f'[oak_cq] what moved: {str(e)[:120]}\n')
+            return []
+
     def list_again(self, script, stem, why='still had the old sizes'):
         # 2.204: the same part as features for a CAD program (<name>-features.json) kept the old sizes after a change, and
         # whoever opened it there got the old part. Written again from the script, checked against the new STEP; a list
@@ -524,7 +552,8 @@ class Session:
         script, stem = self.clean, os.path.splitext(self.clean)[0]
         text, sizes = self.sizes_of(script)
         if cmd == 'parameters.list':
-            return {'design': os.path.basename(script), 'parameters': [{'name': k, 'expression': str(v[1]), 'value': v[1], **({'note': v[2]} if v[2] else {})} for k, v in sizes.items()]}
+            is_ = self.stands_for(script, text, sizes, 16)
+            return {'design': os.path.basename(script), 'parameters': [{'name': k, 'expression': str(v[1]), 'value': v[1], **({'note': v[2]} if v[2] else {}), **({'in_the_file': is_[k]} if k in is_ else {})} for k, v in sizes.items()]}
         if cmd == 'parameters.change':
             ch = p.get('changes')
             if not isinstance(ch, dict) or not ch:
@@ -572,7 +601,8 @@ class Session:
             # 2.215: a size that moves one wall only moves the part's middle. "A hole in the middle of the bottom" was then
             # cut at the old middle (5 mm off) and the user was told nothing: the answer names the new middle in words.
             mid = _mid_moved(keep.get('.stl'), stem + '.stl') if 'midsaid' not in os.environ.get('OAK_OFF', '') else ''
-            return {'changed': said, 'rebuilt': how + moved, **({'middle': mid} if mid else {}), 'step': stem + '.step', 'stl': stem + '.stl',
+            did = self.what_moved(keep.get('.step'), stem + '.step')
+            return {'changed': said, **({'moved': did, 'check': 'is this what was asked for? If not, set the size back and take the right one'} if did else {}), 'rebuilt': how + moved, **({'middle': mid} if mid else {}), 'step': stem + '.step', 'stl': stem + '.stl',
                     'note': "the part's own files were built again in place (the earlier version is replaced); file.export_step {path} saves a copy under another name" + self.list_again(script, stem)}
         if cmd in ('file.export_step', 'file.export_stl'):
             ext = '.step' if cmd == 'file.export_step' else '.stl'
@@ -969,9 +999,10 @@ def call_tool(name, a):
         return found or {'none': f'no command has "{q}" in its name', 'commands': list(COMMANDS)}
     if name == 'inspect_design':
         if S.clean:                                          # the part Oakbloom built from the scan is what is open: its file and sizes
-            stem = os.path.splitext(S.clean)[0]
+            stem, got = os.path.splitext(S.clean)[0], S.sizes_of(S.clean)
+            is_ = S.stands_for(S.clean, *got, 8)
             return {'design': os.path.basename(S.clean), 'built_by': 'Oakbloom, from the scan', 'step': stem + '.step',
-                    'parameters': {k: v[1] for k, v in S.sizes_of(S.clean)[1].items()},
+                    'parameters': {k: v[1] for k, v in got[1].items()}, **({'in_the_file': is_} if is_ else {}),
                     'change': 'call_command {id: "parameters.change", params: {changes: {name: "12 mm"}}} changes sizes and builds the part again; '
                               'file.export_step {path} saves a copy; parameters.list shows what each size is',
                     **({'other_parts': {'files': S.others(), 'open': 'file.open {path}'}} if S.others() else {}),
