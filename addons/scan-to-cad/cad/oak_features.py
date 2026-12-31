@@ -825,6 +825,20 @@ def _levels(g, sizes, pfx='', plain=False):
     tn = [f'{pfx}top_{i + 1}' for i in range(len(top))]
     if len(tn) == 1 and tn[0] not in g and 'thickness' in g:   # (add-on 1.2: a plate's one height is its "thickness" in the script)
         tn = ['thickness']
+    if pfx == '' and any(n not in g for n in tn):            # (add-on 1.3: a pocket's floor is said from the face round it)
+        b0_ = float(g.get('BASE', 0.0))
+        for i, n in enumerate(tn):
+            if n not in g and 'thickness' in g and abs(float(top[i]) - float(g['thickness'])) < 1e-3:
+                tn[i] = 'thickness'
+        for i, n in enumerate(tn):
+            if n in g:
+                continue
+            for k_ in sorted(k_ for k_ in g if re.match(r'(pocket|boss)_\d+_(depth|height)$', k_)):
+                sg_ = -1.0 if k_.endswith('depth') else 1.0
+                j = next((j for j, m in enumerate(tn) if m in g and abs(float(top[j]) + sg_ * float(g[k_]) - float(top[i])) < 1e-3), None)
+                if j is not None:
+                    tn[i] = f"({tn[j]} {'-' if sg_ < 0 else '+'} {k_})"
+                    break
     bn = [f'{pfx}bottom_{i + 1}' for i in range(len(bot))]
     if fct:
         gone = {tn[i] for i in fct['tops']} | {bn[j] for j in fct['bots']}
@@ -1041,7 +1055,17 @@ def _levels(g, sizes, pfx='', plain=False):
             slabs[-1][1] = z1
         else:
             slabs.append([z0, z1, S])
-    dist = lambda z0, z1: hname[round(z1, 6)] if hname[round(z0, 6)] == '0' else f'{hname[round(z1, 6)]} - {hname[round(z0, 6)]}'
+    def dist(z0, z1):
+        a_, b_ = hname[round(z0, 6)], hname[round(z1, 6)]
+        if a_ == '0':
+            return b_
+        m_ = re.match(r'\((.+) ([-+]) ((?:pocket|boss)_\d+_(?:depth|height))\)$', a_)
+        if m_ and m_.group(1) == b_ and m_.group(2) == '-':   # (add-on 1.3: from a pocket's floor up to the face round it: its depth)
+            return m_.group(3)
+        m_ = re.match(r'\((.+) ([-+]) ((?:pocket|boss)_\d+_(?:depth|height))\)$', b_)
+        if m_ and m_.group(1) == a_ and m_.group(2) == '+':
+            return m_.group(3)
+        return f'{b_} - {a_}'
     if plain:
         # a side's body must be ONE body from its first feature on (the later ones name it as their target): the slab
         # that is one piece comes first, the biggest of those

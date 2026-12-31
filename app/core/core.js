@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.217.0';
+const VERSION = '2.218.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -386,7 +386,7 @@ const DEFAULT_SETTINGS = { model: '', webSearch: true, research: false, listenOn
 const SETUP_LIB = require('./lib/setup');
 let hwKnown = null;   // the hardware, once looked up (start-up); until then the larger size, as before 2.100
 // 2.158: also later, because on Linux a card's memory may only be known once the engine is installed.
-const lookHardware = () => SETUP_LIB.hardware().then(h => { if (h !== hwKnown) { hwKnown = h; uncHave.at = 0; } return h; });
+const lookHardware = again => SETUP_LIB.hardware({ again }).then(h => { if (h !== hwKnown) { hwKnown = h; uncHave.at = 0; } return h; });
 lookHardware().catch(() => {});
 const tierNow = () => SETUP_LIB.pickFor(hwKnown);
 const otherTier = () => SETUP_LIB.MODELS.find(m => m !== tierNow());
@@ -435,6 +435,10 @@ function readSettings() {
   // 2.107: a graphics card below 8 GB and no Qwen 4 here: Gemma 4 E4B is this computer's model, without choosing it.
   const auto = SETUP_LIB.autoFor(hwKnown);
   if (SETUP_LIB.altOf(auto.id) && !SETUP_LIB.altOf(s.model) && !haveModel(s.model)) s.model = s.uncensored === true && altReady(auto.uncensored.id) ? auto.uncensored.id : auto.id;
+  // 2.218: the other way round: set up while the card's driver was missing, so with Gemma 4 E4B, and now the card counts. Qwen 4 is this computer's
+  // model from here on, but until it is downloaded the one that is here goes on answering (the chat said "no model" and stopped).
+  const small = SETUP_LIB.GEMMA_SMALL;
+  if (!s.alt && !haveModel(s.model)) s.model = s.uncensored === true && altReady(small.uncensored.id) ? small.uncensored.id : altReady(small.id) ? small.id : s.model;
   return s;
 }
 // The engine build to install: the pinned one, or a newer tested one when a chosen or downloaded model needs it.
@@ -1390,7 +1394,15 @@ const upgrade = require('./lib/upgrade').make({ setup, dataDir: DATA, log: t => 
 const modelsOnDisk = () => [...new Set([...Object.keys(setup.iniSections(setup.readIni())), ...setup.MODELS.flatMap(m => [m.id, m.uncensored.id]), ...setup.ALTS.flatMap(a => [a.id, ...(a.uncensored ? [a.uncensored.id] : [])]), ...installed.load().models, readSettings().model])].filter(id => id && id !== '*' && modelBytes(id) > 0);
 const llamaUp = async () => (await llamaModels()).ok;
 // 2.204: a download that was stopped must not hide the version that is already whole (lib/hubcache.js).
-const downloadModel = (...a) => setup.downloadModel(LLAMA, ...a).catch(e => { engine.tidyModels(); throw e; });
+// 2.218: it goes on by itself when Hugging Face is busy or the network blinks, and says when the disk is full (lib/modelget.js).
+const modelget = require('./lib/modelget');
+const freeForModels = () => { try { fs.mkdirSync(engine.HF_CACHE, { recursive: true }); const st = fs.statfsSync(engine.HF_CACHE); return st.bavail * st.bsize; } catch { return null; } };
+const downloadModel = (id, signal, onProgress, sidecars, say) => modelget.get({ signal, onProgress, say, logFile: path.join(ROOT, 'logs', 'engine.log'), free: freeForModels, log: t => console.log(t),
+  once: async progress => {
+    await setup.downloadModel(LLAMA, id, signal, progress, undefined, sidecars);
+    // 2.127: the engine says "finished" also when Hugging Face refused to send anything (seen: HTTP 429, too many requests).
+    if (setup.isModel(id) && filesMissing(id, {})) throw new Error('Hugging Face did not send the model. It may be busy, or your network blocks it. Wait a few minutes and try again.');
+  } }).catch(e => { engine.tidyModels(); throw e; });
 // Settings for all models that depend on what this engine knows (2.28): written into [*] before the engine
 // starts, never over a value the user set. Also takes out the old Qwen4-only memory rule once, so the engine
 // sizes that model itself like any other (only when the engine can do that: it knows --fit-ctx).
@@ -1525,7 +1537,7 @@ async function setupRoute(req, res, p, M) {
     const [app, list, hw] = await Promise.all([
       engine.status().then(st => ({ ...st, cudaNote: lastCudaNote })).catch(e => ({ installed: false, problem: e.message })),
       llamaModels(),
-      lookHardware().catch(e => ({ error: e.message })),
+      lookHardware(new URL(req.url, 'http://x').searchParams.has('again')).catch(e => ({ error: e.message })),   // 2.218: "Check again"
     ]);
     const installed = new Set(list.models.filter(m => !m.missing).map(m => m.id));
     // 2.71: the one model, with its real size and whether this computer has room; 2.81: listening is whisper.cpp (listen.js).
@@ -1537,6 +1549,7 @@ async function setupRoute(req, res, p, M) {
       const o = { id: T.id, name: T.name, quant: T.quant, size: T.size, vision: T.vision, blurb: T.blurb, needs: T.needs, speed: setup.speedOf(T, hw.error ? null : hw), maker: T.maker, bytes: (b ? b + (T.visionBytes || 0.9e9) + (T.sidecarBytes || 0) : T.approxBytes) + (T.drafter ? T.drafter.bytes : 0),   // + its vision file (and guess-ahead file)
         installed: installed.has(T.id), fits: hw.error ? null : T.fits(hw) };
       if (!hw.error) o.fit = setup.fitOf(hw, o.bytes);
+      if (!o.installed) o.kept = Math.min(modelget.kept(engine.HF_CACHE, T.id), o.bytes);   // 2.218: what a stopped download left
       if (!U) return o;
       o.uncensored = { id: U.id, by: U.by, quant: U.quant, bytes: (ub ? ub + (U.visionBytes || T.visionBytes || 0.9e9) + (T.sidecarBytes || 0) : U.approxBytes) + (T.drafter ? T.drafter.bytes : 0), installed: installed.has(U.id) };
       if (o.uncensored.installed) o.uncensored.pin = pinState(U.id);   // ok / unchecked / bad (2.71)
@@ -1617,6 +1630,8 @@ async function setupRoute(req, res, p, M) {
         if (!r.ok) throw new Error(r.error);
         // Asked for the fast Nvidia engine but CUDA did not come: say so instead of "Done" (2.20.5).
         if (body.force && lastCudaNote) throw new Error(`The engine still runs on Vulkan, because Nvidia CUDA was not installed: ${lastCudaNote}.`);
+        // 2.218: the same on Linux: the installer found no CUDA, so it took another build again.
+        if (body.force && platform.LINUX && nvidia && !engine.EXTERNAL && (await engine.status()).cudaBuild === false) throw new Error('The engine still runs without Nvidia CUDA, because the CUDA part of Nvidia’s driver was not found. On Fedora, add it with: sudo dnf install xorg-x11-drv-nvidia-cuda');
         send({ type: 'status', text: 'The engine is running.' });
       });
     }
@@ -1688,9 +1703,7 @@ async function setupRoute(req, res, p, M) {
           await downloadModel(id, signal, pr => {
             if (Date.now() - last < 500) return; last = Date.now();
             send({ type: 'progress', done: pr.done, total: pr.total, text: 'Downloading the model…' });
-          }, undefined, tier.sidecars);
-          // 2.127: the engine says "finished" also when Hugging Face refused to send anything (seen: HTTP 429, too many requests).
-          if (filesMissing(id, {})) throw new Error('Hugging Face did not send the model. It may be busy, or your network blocks it. Wait a few minutes and try again.');
+          }, tier.sidecars, text => send({ type: 'status', text }));
           send({ type: 'status', text: 'Download complete.' });
         }
         if (pinsOn() && pins.pinned(id)) {   // 2.71: only the exact files that were checked by hand
@@ -2136,7 +2149,7 @@ async function api(req, res, url) {
         await downloadModel(engine.VOICE_MODEL, signal, pr => {
           if (Date.now() - last < 500) return; last = Date.now();
           send({ type: 'progress', done: pr.done, total: pr.total, text: 'Downloading the natural voice…' });
-        });
+        }, undefined, text => send({ type: 'status', text }));
       }
       send({ type: 'status', text: 'Starting the voice for a short test…' });
       const v = await engine.startVoice();

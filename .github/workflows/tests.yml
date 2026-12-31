@@ -242,6 +242,7 @@ jobs:
           node test-setup/t232_arc_bend_unit.js
           node test-setup/t233_plate_way_unit.js
           node test-setup/t241_named_sizes_unit.js
+          node test-setup/t250_pocket_depth_unit.js
           node test-setup/t206_ball_boss_unit.js
           node test-setup/t206_scan_say_unit.js
           node test-setup/t206_outline_sizes_unit.js
@@ -277,6 +278,7 @@ jobs:
           node test-setup/t245_said_no_unit.js
           node test-setup/t246_two_cards_unit.js
           node test-setup/t247_after_wrong_card_unit.js
+          node test-setup/t248_first_install_unit.js
           node test-setup/t105_drafter_unit.js
           node test-setup/t74_cadquery_unit.js
           node test-setup/t81_listen_unit.js

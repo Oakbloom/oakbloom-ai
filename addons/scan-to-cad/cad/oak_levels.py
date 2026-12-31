@@ -8924,6 +8924,7 @@ def _wall_sizes(rec, f):
     # "make the pocket 4 mm longer" was answered by adding 4 to that distance: a pocket 8 mm shorter. Thin walls (a
     # tray) keep their thickness as the size.
     pocket = [{}, {}]
+    _wall_sizes.pockets = {}
     if 'pocketsize' not in os.environ.get('OAK_OFF', ''):
         use = [{}, {}]                                       # place root -> the chains with a wall there
         for ci, c in enumerate(chains):
@@ -8956,6 +8957,7 @@ def _wall_sizes(rec, f):
                 t_ = (0.5 * (place[a][rs[0]] + place[a][rs[1]]) - lo) / (hi - lo)
                 pocket[a][rs[0]] = (n_p[ci], -1, t_, w_)
                 pocket[a][rs[1]] = (n_p[ci], 1, t_, w_)
+        _wall_sizes.pockets = dict(n_p)                      # (for the levels: a pocket's depth, 'depthsize')
     for a in (0, 1):
         g, ax = free[a], 'xy'[a]
         if len(g) < 2:
@@ -14727,7 +14729,8 @@ def _write_design(path, rec, R, scan='', named=True):
     plate_ = (len(rec['top']) == 1 and len(rec['bot']) == 1 and abs(rec['bot'][0] - base) < 1e-9
               and float(rec['top'][0] - base) < 0.8 * float(min(ext_)) and not rec.get('sheet')   # (a sheet seen on edge has its own "thickness")
               and 'platename' not in os.environ.get('OAK_OFF', ''))
-    tname_ = lambda i: 'thickness' if plate_ else f'top_{i}'
+    said_ = {}                                               # (add-on 1.3: levels said from another level, 'depthsize')
+    tname_ = lambda i: said_.get(i) or ('thickness' if plate_ else f'top_{i}')
     for kind, zs in (('top', rec['top']), ('bottom', rec['bot'])):
         for i, z in enumerate(zs, 1):
             if kind == 'bottom' and abs(z - base) < 1e-9:
@@ -14747,6 +14750,51 @@ def _write_design(path, rec, R, scan='', named=True):
     if ws:
         sizes += ws[0]
         names += ws[1]
+    # Add-on 1.3 ('depthsize'): a pocket's floor (a raised block's top) is a level of its own, measured from the face
+    # round it: "pocket_1_depth". As a height from the level the part stands on, a plate made 2 mm thicker got a pocket
+    # 2 mm deeper. Only where the level is that pocket's alone. A plate with such pockets has one height left: its
+    # "thickness".
+    rest2_ = {}
+    if ws and getattr(_wall_sizes, 'pockets', None) and 'depthsize' not in os.environ.get('OAK_OFF', '') and rec.get('regions'):
+        tops_, regs_ = list(rec['top']), rec['regions']
+        lev_ = {}                                            # level -> [(name, the level round it, the region inside)]
+        for ci, nm_ in sorted(_wall_sizes.pockets.items(), key=lambda q: (q[1].split('_')[0], int(q[1].split('_')[1]))):
+            if nm_.startswith('opening') or ci >= len(rec['chains']):
+                continue
+            c = rec['chains'][ci]
+            in_ = [r_ for r_ in c['pair'] if r_ >= 0 and all(cj == ci or r_ not in o['pair'] for cj, o in enumerate(rec['chains']))]
+            out_ = [r_ for r_ in c['pair'] if r_ >= 0 and r_ not in in_]
+            if len(in_) == 1 and len(out_) == 1:
+                lev_.setdefault(regs_[in_[0]][0] + 1, []).append((nm_, regs_[out_[0]][0] + 1, in_[0]))
+        for ti, ps_ in sorted(lev_.items()):                 # (a level is said so when every region at it is such a pocket, all in one face)
+            to, nm_ = ps_[0][1], ps_[0][0]
+            d_ = float(tops_[to - 1] - tops_[ti - 1])
+            if (ti == to or to in lev_ or any(q[1] != to or q[0].split('_')[0] != nm_.split('_')[0] for q in ps_) or abs(d_) < 0.2 or (d_ > 0) != nm_.startswith('pocket')
+                    or {k for k, r_ in enumerate(regs_) if r_[0] + 1 == ti} != {q[2] for q in ps_}):
+                continue
+            line_ = next((k for k, q in enumerate(sizes) if q.startswith(f'top_{ti} = ')), None)
+            if line_ is None:
+                continue
+            dn_ = f'{nm_}_depth' if d_ > 0 else f'{nm_}_height'
+            n_ = len(ps_)
+            sizes[line_] = f'{dn_} = {f(abs(d_))}   # ' + ((('a pocket, how deep it is' if n_ == 1 else f'{n_} pockets, how deep they are') + ' below the face round it') if d_ > 0 else
+                                                           (('a raised block, how high it stands' if n_ == 1 else f'{n_} raised blocks, how high they stand') + ' over the face round it'))
+            names[names.index(f'top_{ti}')] = dn_
+            said_[ti] = (to, dn_, d_)
+        left_ = [i for i in range(1, len(tops_) + 1) if i not in said_]
+        if (said_ and len(left_) == 1 and len(rec['bot']) == 1 and abs(rec['bot'][0] - base) < 1e-9 and float(tops_[left_[0] - 1] - base) < 0.8 * float(min(ext_))
+                and not rec.get('sheet') and 'platename' not in os.environ.get('OAK_OFF', '')):
+            k_ = next(k for k, q in enumerate(sizes) if q.startswith(f'top_{left_[0]} = '))
+            sizes[k_] = f"thickness = {f(tops_[left_[0] - 1] - base)}   # the part's height, above the level it stands on"
+            names[names.index(f'top_{left_[0]}')] = 'thickness'
+            said_[left_[0]] = 'thickness'
+        for i, v_ in list(said_.items()):
+            if isinstance(v_, tuple):
+                to, dn_, d_ = v_
+                tn_ = said_[to] if isinstance(said_.get(to), str) else f'top_{to}'
+                said_[i] = f'{tn_} {"-" if d_ > 0 else "+"} {dn_}'
+                if EXACT and 'heightrest' not in os.environ.get('OAK_OFF', ''):
+                    rest2_[i] = float(tops_[i - 1]) - (float(base) + float(f(tops_[to - 1] - base)) - (1 if d_ > 0 else -1) * float(f(abs(d_))))
     cs_, cn_, dia, cen = _circle_sizes(rec, '', f)
     sizes += cs_
     names += cn_
@@ -14885,7 +14933,7 @@ def _write_design(path, rec, R, scan='', named=True):
            '# ---- the part, drawn from the sizes: levels, regions (top level, bottom level), borders between regions ------------',
            f'BASE = {repr(float(base) if EXACT else round(float(base), 4))}',
            *(['# (the small numbers are what the heights had beyond three decimals)'] if any(rest_(z) for z in list(rec['top']) + list(rec['bot'])) else []),
-           'TOP = [' + ', '.join(f'BASE + {tname_(i)}' + rest_(z) for i, z in enumerate(rec['top'], 1)) + ']',
+           'TOP = [' + ', '.join(f'BASE + {tname_(i)}' + (rest_(z, rest2_[i]) if i in rest2_ else rest_(z)) for i, z in enumerate(rec['top'], 1)) + ']',
            'BOTTOM = [' + ', '.join(f'BASE + bottom_{i}' + rest_(z) for i, z in enumerate(rec['bot'], 1)) + ']',
            f"REGIONS = {json.dumps(rec['regions'])}",
            *(["# the places of the straight walls along x (X0, X1, ...) and along y, from the sizes; the small numbers are what",

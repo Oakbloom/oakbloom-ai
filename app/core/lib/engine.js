@@ -158,6 +158,15 @@ function installCuda(onStatus = () => {}, onProgress = () => {}) {
   });
 }
 
+// Linux (2.218): is this the build for Nvidia cards? The installer picks it only when Nvidia's driver is there, so an engine from before the driver
+// stays the slow one until it is installed again. Looked at once per file.
+let buildOf = { key: '', is: null };
+function cudaBuild() {
+  let key = ''; try { const st = fs.statSync(state.exe); key = `${st.size}:${st.mtimeMs}`; } catch { return null; }
+  if (buildOf.key !== key) buildOf = { key, is: require('./nvidia').isCudaBuild(state.exe) };
+  return buildOf.is;
+}
+
 // What the engine ran on last time, from its log: "CUDA", "Vulkan" or "CPU" (null if no model was loaded yet).
 function backend() {
   let text = '';
@@ -423,6 +432,25 @@ function stopVoice() {
   return platform.killTree(c.pid).then(() => { try { fs.rmSync(voice.pidFile, { force: true }); } catch {} });
 }
 
+// 2.218: llama.app's script tries the builds in turn (CUDA, ROCm, Vulkan, the processor) and takes a download that did not get through for "not
+// for this computer". So one refusal of Hugging Face in that second gave a computer with an Nvidia card the slow engine, with no word of it, or no
+// engine at all. Now it is tried again a few times; the last result counts (a card can also be one that has no build of its own).
+const LOST = /Failed to download/i;
+const NOT_THROUGH = 'The engine could not be downloaded. Hugging Face, where it is, may be busy, or your network blocks it. Try again in a few minutes.';
+async function steady(onStatus, working, once, waits = [15, 45, 90]) {
+  for (let i = 0; ; i++) {
+    let text = '', error = null;
+    try { text = await once(i > 0); } catch (e) { error = e; text = e.text || ''; }
+    if (LOST.test(text) && i < waits.length) {
+      console.log(`[engine] part of the download did not get through (try ${i + 1})`);
+      onStatus(`Part of the engine did not get through. Oakbloom tries again by itself in ${waits[i]} seconds…`);
+      await new Promise(r => setTimeout(r, waits[i] * 1000)); onStatus(working); continue;
+    }
+    if (error) throw error;
+    return;
+  }
+}
+
 // Installs llama.exe with the official script from llama.app (the same way the Llama app does), pinned to
 // a tested version, then checks the signature before anything runs.
 async function install(onStatus = () => {}, { nvidia = false, force = false, onProgress = () => {}, build = PINNED } = {}) {
@@ -440,16 +468,17 @@ async function install(onStatus = () => {}, { nvidia = false, force = false, onP
   if (r.status !== 200) throw new Error(`llama.app answered HTTP ${r.status}.`);
   const script = await r.text();
   if (!script || script.length > 1024 * 1024) throw new Error('The installer script looks wrong.');
-  onStatus('Installing the engine (the right build for this graphics card is chosen automatically)…');
+  const working = 'Installing the engine (the right build for this graphics card is chosen automatically)…';
+  onStatus(working);
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
   const installEnv = await freshEnv();
-  await new Promise((resolve, reject) => {
+  await steady(onStatus, working, again => new Promise((resolve, reject) => {
     execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
-      { windowsHide: true, timeout: 20 * 60000, env: { ...installEnv, LLAMA_VERSION: build, ...(force ? { FORCE_UPDATE: '1' } : {}) }, maxBuffer: 16 * 1024 * 1024 }, (err, out, errOut) => {
-        const tail = `${out || ''}\n${errOut || ''}`.trim().split(/\r?\n/).slice(-4).join(' ');
-        if (err) reject(new Error(`The installer failed: ${tail || err.message}`)); else resolve();
+      { windowsHide: true, timeout: 20 * 60000, env: { ...installEnv, LLAMA_VERSION: build, ...(force || again ? { FORCE_UPDATE: '1' } : {}) }, maxBuffer: 16 * 1024 * 1024 }, (err, out, errOut) => {
+        const text = `${out || ''}\n${errOut || ''}`, tail = text.trim().split(/\r?\n/).slice(-4).join(' ');
+        if (err) reject(Object.assign(new Error(LOST.test(text) ? NOT_THROUGH : `The installer failed: ${tail || err.message}`), { text })); else resolve(text);
       });
-  });
+  }));
   state.verified = null; state.version = null;
   const v = await verify();
   if (!v.ok) throw new Error(`The installed engine did not pass the signature check (${v.reason}).`);
@@ -466,21 +495,22 @@ async function installLinux(onStatus, { force, build = PINNED }) {
   if (r.status !== 200) throw new Error(`llama.app answered HTTP ${r.status}.`);
   const script = await r.text();
   if (!script || script.length > 1024 * 1024 || !/\bLLAMA_VERSION\b/.test(script)) throw new Error('The installer script looks wrong.');
-  onStatus('Installing the engine (the right build for this graphics card is chosen automatically)…');
-  await new Promise((resolve, reject) => {
+  const working = 'Installing the engine (the right build for this graphics card is chosen automatically)…';
+  onStatus(working);
+  await steady(onStatus, working, () => new Promise((resolve, reject) => {
     const child = spawn('sh', ['-s'], { cwd: os.homedir(), env: { ...process.env, LLAMA_VERSION: build, FORCE_UPDATE: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
     let text = '';
     const take = d => { text = (text + d.toString('utf8')).slice(-8000); const last = text.trim().split(/\r?\n/).pop(); if (/^(Found|Downloading|Probing)/.test(last || '')) onStatus(`Installing the engine: ${last}`); };
     child.stdout.on('data', take); child.stderr.on('data', take);
     const timer = setTimeout(() => child.kill('SIGKILL'), 20 * 60000);
     child.on('error', e => { clearTimeout(timer); reject(new Error(`The installer could not start: ${e.message}`)); });
-    child.on('close', code => { clearTimeout(timer); if (code === 0) return resolve();
+    child.on('close', code => { clearTimeout(timer); if (code === 0) return resolve(text);
       // llama.app's script says "no prebuilt binary" also when a download was blocked: name the likelier cause too.
       const said = text.trim().split(/\r?\n/).slice(-3).join(' ') || `code ${code}`;
-      reject(new Error(/Failed to download/i.test(said) ? `The engine download did not get through (check the internet connection, or a firewall blocking huggingface.co). The installer said: ${said}` : `The installer failed: ${said}`)); });
+      reject(Object.assign(new Error(LOST.test(text) ? NOT_THROUGH : `The installer failed: ${said}`), { text })); });
     child.stdin.on('error', () => {});
     child.stdin.end(script);
-  });
+  }));
   try { fs.rmSync(sumFile(), { force: true }); } catch {}
   state.verified = null; state.version = null;
   const v = await verify();
@@ -502,7 +532,7 @@ async function status() {
   if (installed && !state.version) state.version = await version();
   return { installed, path: state.exe, verified: v.ok, signer: v.subject || null, problem: v.ok ? null : v.reason,
     version: state.version, running: await isUp(), port: PORT, pinned: PINNED, llamaApp: await llamaAppRunning(),
-    backend: backend(), cuda: cudaInstalled() };
+    backend: backend(), cuda: cudaInstalled(), cudaBuild: installed && !platform.WIN ? cudaBuild() : null };
 }
 
-module.exports = { tidyModels, PINNED, TESTED, supports, VOICE_MODEL, VOICE_URL, startVoice, voiceThreads, chatThreads, threadArgs, stopVoice, voiceUp, alsoStop, EXTERNAL, backend, cudaInstalled, configure, start, stop, restart, install, status, verify, isUp, URL: URL_, PORT, setModels, get HF_CACHE() { return chatModels; }, state };
+module.exports = { steady, tidyModels, PINNED, TESTED, supports, VOICE_MODEL, VOICE_URL, startVoice, voiceThreads, chatThreads, threadArgs, stopVoice, voiceUp, alsoStop, EXTERNAL, backend, cudaInstalled, configure, start, stop, restart, install, status, verify, isUp, URL: URL_, PORT, setModels, get HF_CACHE() { return chatModels; }, state };

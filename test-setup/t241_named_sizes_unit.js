@@ -93,7 +93,8 @@ if (process.env.OAK_TEST_DUMP) console.log(JSON.stringify(r));
 { const g = r.ell; ok(Math.abs(g.sizes.boss_1_x - 12) < 0.02 && Math.abs(g.sizes.boss_1_y - 12) < 0.02, 'the raised block has its own length and width as names: ' + JSON.stringify(g.sizes)); const c = Object.entries(g.sizes || {}).filter(([k]) => /^corner_\d+_r$/.test(k)).map(([, v]) => +v).sort((x, y) => x - y);
   ok(!g.err && g.valid, 'the L-shaped block builds: ' + g.err);
   ok(c.length === 2 && Math.abs(c[0] - 4) < 0.05 && Math.abs(c[1] - 8) < 0.05, 'its two corner sizes have a name each (r 4 and r 8): ' + JSON.stringify(g.sizes));
-  ok('top_1' in g.sizes && !('thickness' in g.sizes), 'a part of two heights keeps top_1 and top_2: ' + JSON.stringify(g.sizes));
+  // (add-on 1.3: the raised block's top is its height over the block, and the one height left is the "thickness"; before: top_1 and top_2)
+  ok(Math.abs(g.sizes.boss_1_height - 5) < 0.01 && Math.abs(g.sizes.thickness - 10) < 0.01, 'a part of two heights: the raised block has its height, the block its thickness: ' + JSON.stringify(g.sizes));
   const a = r.ell9;
   ok(!a.err && a.valid && a.radii.some(x => Math.abs(x - 9.5) < 0.011) && a.radii.some(x => Math.abs(x - 4) < 0.06), 'the inner corner alone made r 9.5: ' + JSON.stringify(a)); }
 { const g = r.pocket, t = r.tray;
