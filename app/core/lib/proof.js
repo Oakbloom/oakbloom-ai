@@ -188,6 +188,12 @@ function check({ text, rows, books, standing, canRun }) {
   const put = (was, now) => { if (mended.some(m => m.was === was)) return; t = t.replace(WHOLE(was), now); mended.push({ was, now }); };
   const user = rows.filter(r => r.role === 'user' && !(r.data && r.data.auto)).pop(), swedish = require('./offertext').swedish(String((user && user.content) || ''));
   const texts = rows.flatMap(r => (r.role === 'assistant' ? [] : [String(r.content || ''), JSON.stringify((r.data && r.data.args) || '')])), slips = mendTables(t, texts); t = slips.text; mended.push(...slips.mended);   // a digit copied wrong comes first
+  // a number that Oakbloom put right in the file in this very answer, still said the old way
+  const last = rows.map(r => r.role).lastIndexOf('user'), said0 = numbersIn(rows.filter(r => r.role === 'user').map(r => String(r.content || '')));
+  for (const r of rows.slice(last + 1)) if (r.role === 'tool') for (const [, was, now] of String(r.content || '').matchAll(/ said (-?\d+(?:\.\d+)?) and is now =[^,;\n]*, (-?\d+(?:\.\d+)?)(?![\d.]*\d)/g)) {
+    const n = Math.round(Math.abs(was) * 100); if (said0.has(n) || n < 10000) continue;
+    for (const m of [...t.matchAll(NUMBER)]) if (meanings(m[0]).includes(n) && !ABOUT.test(t.slice(Math.max(0, m.index - 20), m.index))) { const to = rewrite(m[0], Math.round(Math.abs(now) * 100)); if (to && to !== m[0]) put(m[0], to); }
+  }
   for (const m of besideBook(t, rows, books)) put(m.was, m.now);
   const known = numbersIn(texts);
   const earlier = new Set();                                 // what a sum above has already come to

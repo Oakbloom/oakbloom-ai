@@ -373,12 +373,33 @@ function whatIsLeft(rows, fixed) {
       const total = rows[t][ci], between = []; for (let r = t + 1; r < ri; r++) if (val(rows[r][ci]) != null) between.push(r);
       const first = +(/SUM\([A-Z]+(\d+)/.exec(total.formula) || [])[1] - 1, sum = total.was ?? val(total), ways = [];
       for (let r = 0; r < first; r++) { const x = val(rows[r][ci]); if (x == null || isTotal(rows[r])) continue; for (const some of between.length ? [between, []] : [[]]) if (Math.abs(x - sum - some.reduce((a, b) => a + val(rows[b][ci]), 0) - n) <= 0.005) ways.push([r, some]); }
+      // ("Savings goal" among the income rows, over the costs)
+      if (!ways.length) for (let r = 0; r < first; r++) for (let q = 0; q < first; q++) { const x = val(rows[r][ci]), y = val(rows[q][ci]); if (q === r || x == null || !y || isTotal(rows[r]) || isTotal(rows[q])) continue; for (const some of between.length ? [between, []] : [[]]) if (Math.abs(x - sum - y - some.reduce((a, b) => a + val(rows[b][ci]), 0) - n) <= 0.005) ways.push([r, [q, ...some]]); }
       if (ways.length !== 1) return v;
       const col = colName(ci), [r, some] = ways[0], formula = `=${[r, t, ...some].map(x => col + (x + 1)).join('-')}`, now = +(n + sum - val(total)).toFixed(6);
       if (fixed && now !== n) fixed.push(`${col}${ri + 1} said ${n} and is now ${formula}, ${now}`);
       return { formula, value: now, format: v && v.format };
     });
   });
+}
+// 2.224: what cannot be meant, in any sheet: pieces of the call itself in a cell ('Savings",4800],['), and a payment plan whose rows do not add up
+// (seen: 59 of 60 rows typed by hand where the payment was not principal and interest, and 22,944 left at the end; the answer promised 0).
+function oddRows(rows, worth = () => null) {
+  const out = [], bits = [], val = (r, c) => { const v = rows[r][c]; return v && v.formula ? worth(r, c) : numOf(v); };
+  rows.forEach((r, ri) => r.forEach((v, ci) => { if (typeof v === 'string' && v[0] !== '=' && /\]\s*,\s*\[|"\s*,\s*-?\d[\d.]*\s*\]/.test(v)) bits.push(`${colName(ci)}${ri + 1}`); }));
+  if (bits.length) out.push(`Broken pieces of your call stand as text in ${bits.slice(0, 4).join(', ')}: a quote or a bracket was wrong there. Check the rows and make the file again under the same name.`);
+  for (let h = 0; h < Math.min(rows.length, 15); h++) {
+    const at = re => rows[h].findIndex(v => typeof v === 'string' && re.test(v) && !/rate|total|cumul|sats|ack|extra|%/i.test(v)), p = at(/^\s*(?:monthly |loan )?(?:payment|betalning|annuitet|månadsbetalning|att betala|månadskostnad)/i), a = at(/^\s*(?:principal|amorti[sz]ation|amortering|capital)/i), i = at(/^\s*(?:interest|ränta)/i), b = at(/balance|remaining|restskuld|skuld|saldo|återstående/i);
+    if (a < 0 || i < 0 || p < 0) continue;
+    const list = []; for (let r = h + 1; r < rows.length && !isTotal(rows[r]); r++) { const x = [p, a, i].map(c => val(r, c)); if (x.every(n => n != null)) list.push([r, ...x, b < 0 ? null : val(r, b)]); }
+    if (list.length < 6) break;
+    const off = list.filter(([, x, y, z]) => Math.abs(Math.abs(x) - Math.abs(y) - Math.abs(z)) > 0.02 + Math.abs(x) * 0.0005), jump = list.filter((l, k) => k && l[4] != null && list[k - 1][4] != null && l[0] === list[k - 1][0] + 1 && Math.abs(list[k - 1][4] - Math.abs(l[2]) - l[4]) > 1 + Math.abs(l[4]) * 0.0005);
+    const say = (n, what) => `The plan does not add up: in ${n} of ${list.length} rows ${what}. Let a program or formulas work the rows out, and make the file again under the same name.`;
+    if (off.length > 1) { const [r, x, y, z] = off[0]; out.push(say(off.length, `the payment is not principal plus interest (row ${r + 1}: ${y} + ${z} is not ${x})`)); }
+    else if (jump.length > 1) out.push(say(jump.length, `what is left is not the row above less the principal (row ${jump[0][0] + 1}: ${jump[0][4]})`));
+    break;
+  }
+  return out;
 }
 // 2.224: the same look at a sheet that a program wrote: totals typed as numbers that are not the sum above them, and formulas kept as text.
 // worth(row, column): what a formula comes to, or null.
@@ -387,7 +408,7 @@ function inPrograms(rows, worth = () => null) {
   rows.forEach((r, ri) => r.forEach((v, ci) => { if (v && v.formula && /(?<![\p{L}\p{N}_\]'.])\[(?:\$?[A-Z]{1,3}\$?\d+|[A-Z]+\()/iu.test(v.formula)) odd.push(`${colName(ci)}${ri + 1} (=${v.formula.slice(0, 30)})`); }));
   rows.forEach((r, ri) => r.forEach((v, ci) => { if (typeof v === 'string' && /^\s*["']?=\s*(?:[A-Z]{2,}\(|[A-Z]{1,2}\d+\s*[-+*/])/.test(v)) texts.push(`${colName(ci)}${ri + 1} (${v.trim().slice(0, 30)})`); }));
   const off = wrong.filter(w => { const m = /^([A-Z]+)(\d+)$/.exec(w.cell); return !perOne(rows, colOf(m[1]), rows[m[2] - 1]); });
-  return { texts, odd, wrong: off, income: incomeLeftOut(rows) };
+  return { texts, odd, strange: oddRows(rows, worth), wrong: off, income: incomeLeftOut(rows) };
 }
 // The number Excel sees in a typed cell (see cell above).
 const typedNumber = v => {
@@ -686,7 +707,8 @@ function build(args, pics = new Map()) {
     const right = moved.length ? `A total stood in the wrong column and was moved: ${moved.slice(0, 5).join('; ')}.` : '';
     const aim = [stepped.length ? `A formula took the wrong row and was mended: ${stepped.slice(0, 5).join('; ')}.` : '', mended.length ? `A formula pointed at an empty row and was mended: ${mended.slice(0, 5).join('; ')}.` : '', nowhere.length ? `A formula points at an empty row: ${nowhere.slice(0, 5).join('; ')}. Make the file again with the right cell.` : ''].filter(Boolean).join(' ');
     const lost = nowhere.length || all.some(x => x.error) ? whereThings(sheets).trim() : '';
-    const note = [set, changed, right, aim, hollow, check, income, bare, values, lost, beside].filter(Boolean).join('\n');
+    const strange = counted(sheets.slice(0, 50).map((s, i) => ({ ...s, name: s.name || `Sheet${i + 1}` }))).rows.flatMap(rs => oddRows(rs, (r, c) => (typeof rs[r][c].value === 'number' ? rs[r][c].value : null))).slice(0, 2).join('\n');
+    const note = [strange, set, changed, right, aim, hollow, check, income, bare, values, lost, beside].filter(Boolean).join('\n');
     return { buffer, kind: 'excel', note, summary: `Excel workbook, ${sheets.length} sheet${sheets.length > 1 ? 's' : ''}, ${cells.toLocaleString('en-GB')} rows` };
   } catch (e) { return { error: e.message }; }
 }
