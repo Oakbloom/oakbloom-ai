@@ -155,11 +155,11 @@ const DEF_EDIT = { type: 'function', function: {
 // One tool, worded for the video model in use.
 const videoDef = ({ video: v }) => ({ type: 'function', function: {
   name: 'make_video',
-  description: `Make a ${v.long ? '' : '5-second '}video clip with${v.sound ? '' : 'out'} sound and show it in the chat. Only when asked for a video. Takes about ${v.minutes} minutes${v.long ? ' for 5 seconds' : ''}.`,
+  description: `Make a ${v.long ? '' : '5-second '}video clip with${v.sound ? '' : 'out'} sound, shown in the chat. Only when asked for a video. Takes about ${v.minutes} minutes${v.long ? ' for 5 seconds' : ''}.`,
   parameters: { type: 'object', properties: {
     prompt: { type: 'string', description: `What is seen${v.sound ? ' and heard' : ''}, ALWAYS IN ENGLISH, in 3-6 sentences in the order it happens: subject, place, light, movement, camera${v.sound ? ', sounds. Spoken words in double quotes' : ''}.` },
     shape: { type: 'string', enum: ['landscape', 'portrait'], description: 'Default landscape.' },
-    sharp: { type: 'boolean', description: `Sharper, about ${v.sharpMinutes} minutes. Only if asked.${v.long ? ' 5 seconds only.' : ''}` },
+    sharp: { type: 'boolean', description: `Sharper, about ${v.sharpMinutes} minutes, if asked.${v.long ? ' 5 seconds only.' : ''}` },
     ...(v.long ? { seconds: { type: 'integer', enum: [5, ...v.long], description: 'Default 5. More only if asked.' },
       scenes: { type: 'array', items: { type: 'string' }, description: 'For 15 or 30 seconds: 3 or 6 texts in English, one per 5 seconds, with cuts. Leave out for one unbroken shot. Each: one thing that happens, who (by name), where, light, sounds.' },
       who: { type: 'string', description: 'With scenes: looks and clothes of all who return: "the fox: small, red; Mira: ..."' } } : {}),

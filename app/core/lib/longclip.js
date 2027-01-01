@@ -47,12 +47,16 @@ function looksFrom(texts) {
 // "the fox: small, red, amber eyes; Mira: a girl with a braid", and they are put into every scene that names them. A scene that
 // says only "she" has the people of the scene before. Returns the new texts and who is in each of them.
 const PLAIN = new Set('the a an her his their my our and of with in on little small tiny big large tall short old young older younger new same red blue green yellow orange pink purple brown black white grey gray golden silver dark light'.split(' '));
+const BODY = /^['’]s?\s+(?:\p{L}+\s+)?(?:face|eyes?|nose|mouth|head|hair|hands?|arms?|fingers?|shoulders?|back|feet|legs?|ears?|fur|tail|paws?|whiskers|wings?)(?!\p{L})/u;
 function castIn(texts, who) {
   const wordsIn = t => [...t.matchAll(/[\p{L}\p{N}-]+/gu)].map(m => ({ w: m[0].toLowerCase(), at: m.index, end: m.index + m[0].length }));
   const cast = [...String(who || '').matchAll(/(?:^|[;\n])[\s\-*•]*([^:;\n]{2,50}):\s*([^;\n]+)/g)].map(m => {
-    const name = m[1].replace(/["“”]/g, '').trim().replace(/^(the|a|an|her|his|their)\s+/i, ''), all = wordsIn(name).map(x => x.w), keys = all.filter(w => !PLAIN.has(w));
-    return { name, looks: m[2].trim().replace(/[.,\s]+$/, ''), all, keys: keys.length ? keys : all.slice(-1) };
+    const name = m[1].replace(/["“”]/g, '').trim().replace(/^(the|a|an|her|his|their)\s+/i, ''), all = wordsIn(name).map(x => x.w), own = wordsIn(name).filter((x, i) => i && /^\p{Lu}/u.test(name.slice(x.at))).map(x => x.w);
+    return { name, looks: m[2].trim().replace(/[.,\s]+$/, ''), all, more: all.filter(w => !PLAIN.has(w)), keys: [...new Set([...all.slice(-1), ...own, ...(own.includes(all.at(-1)) ? all.slice(-2, -1).filter(w => !PLAIN.has(w)) : [])])] };
   });
+  // "grandmother mouse" is also "grandmother" when there are two mice; "cardboard rocket" is never just "cardboard".
+  for (const c of cast) if (cast.some(d => d !== c && d.keys.some(k => c.keys.includes(k)))) c.also = c.more;
+  for (const c of cast) if (c.also) c.keys = [...new Set([...c.keys, ...c.also])];
   const owners = w => cast.map((c, i) => i).filter(i => cast[i].keys.includes(w)), isHis = (x, i) => !!x && owners(x.w).length === 1 && owners(x.w)[0] === i;
   const told = (t, looks) => { const have = new Set(wordsIn(t).map(x => x.w)), want = wordsIn(looks).map(x => x.w).filter(w => w.length > 2); return want.length > 0 && want.filter(w => have.has(w)).length >= want.length * 0.7; };
   let before = [];
@@ -60,7 +64,7 @@ function castIn(texts, who) {
     const ws = wordsIn(text), here = [], put = [], late = [];
     for (let k = 0; k < ws.length; k++) {
       const own = owners(ws[k].w);
-      if (!own.length) continue;
+      if (!own.length || (/^['’]s?\s/.test(text.slice(ws[k].end)) && !BODY.test(text.slice(ws[k].end)))) continue;      // at "Grandma's cottage" she need not be there
       // Two mice: the word beside it says which ("grandmother mouse", "the mouse Pip"), else it is the first one in the list.
       const i = own.find(o => [ws[k - 1], ws[k - 2], ws[k + 1]].some(x => isHis(x, o))) ?? own.find(o => cast[o].all.length > 1 && ws[k - 1] && cast[o].all.includes(ws[k - 1].w) && !own.some(p => p !== o && cast[p].all.includes(ws[k - 1].w))) ?? own[0];
       while (ws[k + 1] && cast[i].all.includes(ws[k + 1].w) && /^\s+$/.test(text.slice(ws[k].end, ws[k + 1].at))) k++;
