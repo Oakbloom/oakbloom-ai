@@ -473,7 +473,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
     if (!dev) throw new Error('videos need a graphics card, and the engine found none');
     // A longer clip is made in parts, at the normal size. Any other number means the nearest length there is.
     const lengths = [5, ...(v.long || [])], want = Number(seconds) || 5;
-    const length = lengths.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a)), long = length > 5 ? longclip.planFor(prompt, length) : null;
+    const length = lengths.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a)), withPictures = prompt.includes('\n') && !!editor(), long = length > 5 ? longclip.planFor(prompt, length, withPictures ? longclip.PICTURED : undefined) : null;
     if (long) sharp = false;
     const [width, height] = (v.sizes[shape] || v.sizes.landscape)[sharp ? 'sharp' : 'normal'];
     const stages = long ? long.parts.flatMap(() => v.stages) : sharp ? v.sharpStages : v.stages, total = stages.reduce((n, x) => n + x, 0);

@@ -3,23 +3,23 @@
 // the part before, which stay as they are, so movement and sound carry on. Measured on an Arc B580: no join can be seen.
 // Later parts have 81 pictures: they need more memory for each picture, and longer ones only fit with slower settings.
 'use strict';
-const FPS = 24, FIRST = 121, LATER = 81, KEEP = 17, KEPT = 3;   // KEPT: the 17 pictures as the model counts them
+const FPS = 24, FIRST = 121, PICTURED = 105, LATER = 81, KEEP = 17, KEPT = 3;   // KEPT: the 17 pictures as the model counts them
 const NEW = LATER - KEEP, SOUND = 25;                           // SOUND: the model's sound steps in a second
 
-const picturesIn = parts => FIRST + (parts - 1) * NEW;
 
 // What a clip is made of: a list of parts, { scene, fresh }. A fresh part starts from nothing, the others carry on from the
 // part before. Several lines are scenes, one after the other, and each begins with a cut: a scene that carried on from the
 // last pictures of the one before stayed in its place, whatever its text said.
-function planFor(prompt, seconds) {
+// first: how many pictures a fresh part has. One that starts from a given picture needs more memory, so it is shorter (PICTURED).
+function planFor(prompt, seconds, first = FIRST) {
   let texts = prompt.split('\n').map(t => t.trim()).filter(Boolean);
-  const room = Math.max(1, Math.floor(seconds * FPS / FIRST + 0.1));           // scenes of 5 seconds that fit
+  const room = Math.max(1, Math.floor(seconds / 5 + 0.1));           // scenes of 5 seconds that fit
   if (texts.length > room) texts = Array.from({ length: room }, (_, i) => texts[room > 1 ? Math.round(i * (texts.length - 1) / (room - 1)) : 0]);   // the first and the last always stay
   // One part for each scene, and the rest of the time goes to the scenes from the first on.
-  const more = Math.max(0, Math.round((seconds * FPS - texts.length * FIRST) / NEW)), lengths = texts.map((_, i) => 1 + Math.floor((more + texts.length - 1 - i) / texts.length));
+  const more = Math.max(0, Math.round((seconds * FPS - texts.length * first) / NEW)), lengths = texts.map((_, i) => 1 + Math.floor((more + texts.length - 1 - i) / texts.length));
   const parts = lengths.flatMap((n, scene) => Array.from({ length: n }, (_, k) => ({ scene, fresh: !k })));
-  const ends = lengths.map((_, i) => lengths.slice(0, i + 1).reduce((n, x) => n + picturesIn(x), 0)), cuts = ends.slice(0, -1).map(n => n / FPS);   // where the cuts are, in seconds
-  return { texts, parts, cuts, pictures: ends.at(-1) };
+  const ends = lengths.map((_, i) => lengths.slice(0, i + 1).reduce((n, x) => n + first + (x - 1) * NEW, 0)), cuts = ends.slice(0, -1).map(n => n / FPS);   // where the cuts are, in seconds
+  return { texts, parts, cuts, first, pictures: ends.at(-1) };
 }
 
 // Which earlier scenes a scene's first picture is drawn from, so that the people keep their looks: those that describe someone
@@ -45,7 +45,7 @@ function looksFrom(texts) {
 // stills: the first picture of each scene (a PNG of the clip's size), or nothing for a scene that starts from its text alone.
 function script({ files, plan, stills = [], width, height, sigmas, seed, out, device }) {
   const q = s => JSON.stringify(String(s)), at = q(device || ''), slash = p => q(p.replace(/\\/g, '/'));
-  const soundOf = n => Math.ceil(n / FPS * SOUND), { texts, parts } = plan, size = k => (parts[k].fresh ? FIRST : LATER);
+  const soundOf = n => Math.ceil(n / FPS * SOUND), { texts, parts } = plan, size = k => (parts[k].fresh ? plan.first : LATER);
   const start = k => (parts[k].fresh ? 0 : start(k - 1) + size(k - 1) - KEEP);                              // where part k begins in its scene, in pictures
   const from = k => Math.round(start(k) / FPS * SOUND) - Math.round(start(k - 1) / FPS * SOUND);          // the same in the sound of the part before
   const s = [];
@@ -70,11 +70,11 @@ fn main() {
     vae = load_vae(${slash(files.vae)}, family = "ltxav", backend = ${at}, params_backend = "disk")
     rng = make_rng("cuda", seed = ${seed})
     sigmas = tensor::vector([${sigmas}])
-    empty0 = tensor::zeros(latent_shape(vae, width = ${width}, height = ${height}, frames = ${FIRST}))
+    empty0 = tensor::zeros(latent_shape(vae, width = ${width}, height = ${height}, frames = ${plan.first}))
     empty = tensor::zeros(latent_shape(vae, width = ${width}, height = ${height}, frames = ${LATER}))
     vs = tensor::shape(empty)
     ch = vs[3]
-    blank = pack_av(empty0, tensor::zeros([16, ${soundOf(FIRST)}, 8, 1]))
+    blank = pack_av(empty0, tensor::zeros([16, ${soundOf(plan.first)}, 8, 1]))
     silent = tensor::zeros([16, ${soundOf(LATER)}, 8, 1])`);
   for (let k = 0; k < parts.length; k++) {
     const len = soundOf(size(k)), before = k && soundOf(size(k - 1)), still = parts[k].fresh && stills[parts[k].scene], goesOn = !parts[k].fresh || still, base = goesOn ? `base${k}` : 'blank';
@@ -125,4 +125,4 @@ fn main() {
 }`);
   return s.join('\n') + '\n';
 }
-module.exports = { script, planFor, looksFrom, FPS };
+module.exports = { script, planFor, looksFrom, FPS, PICTURED };
