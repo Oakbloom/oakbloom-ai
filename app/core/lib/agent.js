@@ -83,7 +83,8 @@ const SPOKEN = '\n\n[I said this out loud, and a voice reads your answer to me w
 const SPOKEN_AGAIN = '\n\n[said out loud: answer in 1 to 4 spoken sentences, no lists]';
 // 2.223: the date of Easter, Midsummer Eve and the like, when the user names one (lib/feasts.js). From the time the message was sent, so it stays the same.
 const sentAt = at => (at instanceof Date ? at : new Date(String(at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(at)) ? '' : 'Z')));
-const feastDays = r => { const n = require('./feasts').note(r.content, sentAt(r.at)); return n && `\n\n${n}`; };
+// And how many slides were meant: "4 bilder" was taken for four drawings, which cost minutes, on six slides.
+const meant = r => { const n = require('./feasts').note(r.content, sentAt(r.at)), k = require('./pptx').slidesAsked(r.content); return (n && `\n\n${n}`) + (k ? `\n\n[${k} slide${k > 1 ? 's' : ''} in all, the title slide counted]` : ''); };
 function sentTag(at, said = '') {
   const d = sentAt(at);
   if (isNaN(d)) return '';
@@ -716,7 +717,7 @@ function toModelMessages(rows, dataUrl, { toolImages = true, budget = CONTEXT_CH
         (d.pagesBack && d.pagesBack.length ? `\n\n[The user put ${d.pagesBack.map(f => f.replace(/^\.\.\/Projects\/[^/]+\//, '')).join(', ')} back to an earlier version. Read it before changing it.]` : '');
       // 2.47: every message keeps the time it was sent (and the language rule) for good. Until 2.46 only the newest message
       // carried it, so each new message changed the one before it and the engine read that whole exchange again.
-      const tag = (d.talk ? (r === firstSaid ? SPOKEN : SPOKEN_AGAIN) : '') + (stamp && r.at && !(d.hidden) ? feastDays(r) + sentTag(r.at, String(r.content || '')) : '');
+      const tag = (d.talk ? (r === firstSaid ? SPOKEN : SPOKEN_AGAIN) : '') + (stamp && r.at && !(d.hidden) ? meant(r) + sentTag(r.at, String(r.content || '')) : '');
       if (!imgs.length) { out.push({ role: 'user', content: text + tag }); continue; }
       const urls = keep.has(r) && dataUrl ? imgs.map(dataUrl).filter(Boolean) : [];
       if (!urls.length) {
