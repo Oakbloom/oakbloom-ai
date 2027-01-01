@@ -161,7 +161,7 @@ const videoDef = ({ video: v }) => ({ type: 'function', function: {
     shape: { type: 'string', enum: ['landscape', 'portrait'], description: 'Default landscape.' },
     sharp: { type: 'boolean', description: `Sharper, about ${v.sharpMinutes} minutes. Only if the user asks for it.${v.long ? ' 5 seconds only.' : ''}` },
     ...(v.long ? { seconds: { type: 'integer', enum: [5, ...v.long], description: 'Default 5. More only if the user asks.' },
-      scenes: { type: 'array', items: { type: 'string' }, description: 'Needed for 15 or 30 seconds: 3 or 6 texts in English, one per 5 seconds, in order. Each is filmed from its own text alone, so each says one thing that happens and names again who (looks, clothes), where, light and sounds.' } } : {}),
+      scenes: { type: 'array', items: { type: 'string' }, description: 'For 15 or 30 seconds: 3 or 6 texts in English, one per 5 seconds, with cuts. Leave out for one unbroken shot. Each says one thing that happens and names again, in the same words, who (looks, clothes), where, light and sounds.' } } : {}),
   }, required: ['prompt'] } } });
 
 // 2.130: the video tool (about 315 tokens) is only offered in a chat about video, as the speech tool is in one about sound.
