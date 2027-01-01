@@ -57,7 +57,7 @@ const put = id => { for (const k of P.MODELS[id].files) { const f = path.join(ro
 
   // 2.119: a longer clip is made in parts by a script; the bar runs over all parts, and each part gets its scene
   const L = require('../app/core/lib/longclip'); 
-  // 2.222: every scene begins with a cut, one shot carries on, and the time is shared out between the scenes
+  // 2.223: every scene begins with a cut, one shot carries on, and the time is shared out between the scenes
   { const of = (n, sec) => L.planFor(Array.from({ length: n }, (_, i) => `s${i}`).join('\n'), sec), shape = pl => pl.parts.map(x => `${x.scene}${x.fresh ? '!' : ''}`).join(' '), secs = pl => Math.round(pl.pictures / 24);
     assert.deepStrictEqual([shape(of(1, 15)), shape(of(1, 30)), secs(of(1, 15)), secs(of(1, 30))], ['0! 0 0 0 0', '0! 0 0 0 0 0 0 0 0 0', 16, 29]);
     assert.strictEqual(shape(of(6, 30)), '0! 1! 2! 3! 4! 5!'); assert.strictEqual(shape(of(3, 15)), '0! 1! 2!'); assert.strictEqual(shape(of(4, 30)), '0! 0 1! 1 2! 2 3! 3');
@@ -73,7 +73,7 @@ const put = id => { for (const k of P.MODELS[id].files) { const f = path.join(ro
   assert.deepStrictEqual([...sc.matchAll(/predictor\(model, (scene\d)/g)].map(x => x[1]), ['scene0', 'scene1', 'scene2']); assert(!sc.includes('lora'));
   { const d = seen.filter(x => x.total).map(x => x.done); assert.strictEqual(seen.find(x => x.total).total, 24); assert.deepStrictEqual(d, [...d].sort((x, y) => x - y), 'the bar never goes back'); assert(seen.some(x => x.text === 'Making the video, step 24 of 24')); }
   assert.deepStrictEqual(fs.readdirSync(path.join(root, 'pictures/tmp')).filter(f => /dgl$/.test(f)), [], 'the script is gone'); { const f = path.join(root, 'pictures/state.json'), st = JSON.parse(fs.readFileSync(f, 'utf8')); assert('ltx-15' in st.seconds); st.seconds['ltx-15'] = 900; fs.writeFileSync(f, JSON.stringify(st)); assert.deepStrictEqual(p.status().models.find(x => x.id === 'ltx').longSeconds, [[15, 900]]); }
-  // 2.222: with FLUX.2 klein the first picture of each scene is drawn first, from the scenes that describe the same person
+  // 2.223: with FLUX.2 klein the first picture of each scene is drawn first, from the scenes that describe the same person
   assert.deepStrictEqual(L.looksFrom(['A man with a red beard bakes.', 'A cat sleeps.', 'The cat meets a man with a red beard.', 'A man with a red beard sings.', 'A cat sleeps on a man with a red beard.']), [[], [], [0], [0], [0]]);
   assert.deepStrictEqual(L.looksFrom(['A small yellow robot rolls.', 'A tiny grey kitten cries.', 'A small yellow robot holds a tiny grey kitten.']), [[], [], [0, 1]]);
   { const c = L.castIn(['The fox leaves the forest.', 'She sniffs a bin.', 'An old woman waves.', 'Mira hugs the small fox.', 'Rain falls.'], 'the small fox: red, amber eyes; Mira: a girl with a braid.');

@@ -451,7 +451,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
     a.push('-p', prompt);
     return a;
   }
-  // The first picture of each scene of a long clip (2.222). Made from its text alone, each scene had another man with a red
+  // The first picture of each scene of a long clip (2.223). Made from its text alone, each scene had another man with a red
   // beard, and one was a cartoon. So FLUX.2 klein, where it is downloaded, draws them: a scene whose text describes the same
   // person as an earlier one is drawn from that one's picture. A picture that fails is left out: the scene then starts from its text.
   async function drawStills(stills, texts, people, style, size, signal, onProgress) {

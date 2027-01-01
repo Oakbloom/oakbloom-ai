@@ -1,4 +1,4 @@
-// Oakbloom Core - makes the sound of a new clip loud enough to hear (2.222). The video model makes calm scenes almost silent:
+// Oakbloom Core - makes the sound of a new clip loud enough to hear (2.223). The video model makes calm scenes almost silent:
 // waves and wind at -40 dB, where a film has them near -25. This lifts what is quiet, second by second and scene by scene,
 // leaves what is loud enough alone, and keeps the top just under full strength. It works in the clip's AVI, before it
 // becomes an MP4. Real silence stays silent: lifted, it would only be hiss.
