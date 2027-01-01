@@ -15,7 +15,7 @@ os.chdir(${JSON.stringify(dir)})
 
 def seen(step):
     s = cq.importers.importStep(step).val()
-    return {'valid': bool(s.isValid()), 'faces': len(s.Faces()), 'volume': s.Volume()}
+    return {'valid': bool(s.isValid()), 'faces': len(s.Faces()), 'volume': s.Volume(), 'box': [round(s.BoundingBox().xlen, 2), round(s.BoundingBox().ylen, 2), round(s.BoundingBox().zlen, 2)]}
 
 def built(stl, name, off=''):
     os.environ['OAK_OFF'] = off
@@ -54,6 +54,25 @@ out['slant_true'] = sl.val().Volume()
 cq.exporters.export(sl, 'slant_in.stl', tolerance=0.005, angularTolerance=0.05)
 out['slant'] = built('slant_in.stl', 'slant')
 out['slant_off'] = built('slant_in.stl', 'slant_off', 'altplain')
+# add-on 1.6: a house: two straight sides 56 apart, a floor, a roof of two slanted lines; 6 thick, two holes
+ho = cq.Workplane('XY').polyline([(0, 0), (56, 0), (56, 26), (28, 44), (0, 26)]).close().extrude(6)
+ho = ho.cut(cq.Workplane('XY').pushPoints([(14, 12), (42, 12)]).circle(2.5).extrude(10))
+out['house_true'] = ho.val().Volume()
+cq.exporters.export(ho, 'house_in.stl', tolerance=0.005, angularTolerance=0.05)
+out['house'] = built('house_in.stl', 'house')
+out['house']['floor'] = sorted({(round(v.X, 4), round(v.Y, 4)) for v in cq.importers.importStep('house.step').val().Vertices() if abs(v.Y) < 1 and abs(v.Z) < 0.01})
+hx = [k for k in ('size_x', 'size_y') if abs(float(out['house'].get('sizes', {}).get(k, 0)) - 56) < 0.05]
+out['house_wide'] = changed('house', 'house_wide', **{hx[0]: 66.0}) if hx else {'err': 'no size of 56'}
+out['house_off'] = built('house_in.stl', 'house_off', 'runstretch')
+# the same on an outline alone, with a side wall that leans by a hair (seen on a real clip: the roof's end and the wall's end, one point,
+# were said two ways and came apart when the size changed)
+rec = {'chains': [{'closed': True, 'pieces': [('line', [40.0, 0.0], [40.0, 20.0]), ('line', [40.0, 20.0], [20.0, 32.0]), ('line', [20.0, 32.0], [-0.03, 20.0]),
+                                               ('line', [-0.03, 20.0], [0.03, 0.0]), ('line', [0.03, 0.0], [40.0, 0.0])]}], 'nodes': {}}
+ws = L._wall_sizes(rec, lambda v: repr(round(float(v), 3)))
+env = {}
+exec(re.sub(r'(?m)^(size_x = )[-0-9.]+', r'\\g<1>50.0', '\\n'.join(list(ws[0]) + list(ws[2]))), env)
+pts = [[eval(ws[3](0, pi, k), env) for k in (1, 2)] for pi in range(5)]
+out['lean'] = {'names': ws[1], 'gap': max(abs(pts[pi][1][a] - pts[(pi + 1) % 5][0][a]) for pi in range(5) for a in (0, 1)), 'ridge': pts[1][1]}
 print(json.dumps(out))
 `], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 1800000 }).trim().split('\n').pop());
 if (process.env.OAK_TEST_DUMP) console.log(JSON.stringify(r, null, 1));
@@ -69,5 +88,15 @@ if (process.env.OAK_TEST_DUMP) console.log(JSON.stringify(r, null, 1));
   ok(!g.err && g.valid && g.faces === 12, 'a plate with two differently slanted sides: its 12 faces: ' + JSON.stringify(g));
   ok(Math.abs(g.volume - t) < 0.0002 * t, 'and its volume to 0.02 %: ' + JSON.stringify([g.volume, t]));
   ok(!f.err && f.faces > g.faces, 'switched off (OAK_OFF=altplain): the build turned to the mean of all its walls, with more faces: ' + JSON.stringify(f.faces)); }
+{ const g = r.house, w = r.house_wide, f = r.house_off, t = r.house_true;
+  const is56 = z => ['size_x', 'size_y'].some(k => Math.abs(z.sizes[k] - 56) < 0.05);
+  ok(!g.err && g.valid && is56(g) && Math.abs(g.volume - t) < 0.0005 * t, 'a house-shaped plate has the distance between its two sides as a size: ' + JSON.stringify([g.sizes, g.volume, t]));
+  ok(g.floor.length === 2 && g.floor.every(p => Math.abs(p[1]) < 0.005) && Math.abs(g.floor[0][0]) < 0.005 && Math.abs(g.floor[1][0] - 56) < 0.005, 'square in its scan, it is drawn square: the floor\'s two corners at 0 and 56 to 0.005 (they were 0.06 off, the drawing 0.11 degrees turned): ' + JSON.stringify(g.floor));
+  // (10 mm wider: the walls' part grows by 10 x 26, the roof's by 10 x 18 / 2, times the thickness)
+  ok(!w.err && w.valid && w.faces === g.faces && Math.max(w.box[0], w.box[1]) > 65.9 && Math.abs(w.volume - (g.volume + 6 * 10 * (26 + 9))) < 2, 'that size = 66: the sides 10 mm further apart, the roof stretched between them: ' + JSON.stringify([w, g.volume]));
+  ok(!f.err && !is56(f) && f.faces === g.faces && Math.abs(f.volume - g.volume) < 1e-6 * g.volume, 'switched off (OAK_OFF=runstretch): the same part without that name: ' + JSON.stringify(f.sizes)); }
+{ const g = r.lean;
+  ok(g.names.includes('size_x') && g.gap < 1e-9, 'an outline whose side wall leans by a hair: with size_x = 50 every piece still ends where the next begins: ' + JSON.stringify(g));
+  ok(Math.abs(g.ridge[0] - 25) < 0.01 && Math.abs(g.ridge[1] - 32) < 1e-9, 'and the ridge stays half way between the two sides: ' + JSON.stringify(g.ridge)); }
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('t251_square_walls_unit: ' + n + ' passed');

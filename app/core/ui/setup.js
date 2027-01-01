@@ -1134,11 +1134,9 @@ async function refreshVoiceCard() {
 }
 
 // ---------- Voice → Your own voice (2.120: Chatterbox, see core/lib/speech.js) ----------
-const SPEECH_TEXT = {
-  sv: 'I går gick jag en lång promenad längs sjön. Det var kallt men soligt, och på vägen hem köpte jag färskt bröd. Nu sitter jag vid köksbordet med en kopp kaffe och funderar på vad jag ska göra i morgon.',
-  en: 'Yesterday I went for a long walk by the lake. It was cold but sunny, and on the way home I bought some fresh bread. Now I am sitting at the kitchen table with a cup of coffee, thinking about what to do tomorrow.',
-};
-const likesSwedish = () => /^sv/i.test(navigator.language) || (navigator.languages || []).some(l => /^sv/i.test(l));
+// English whatever the computer's language: Chatterbox says Swedish words less surely. The text is only for the user to read; it is not
+// sent along with the recording.
+const SPEECH_TEXT = 'Yesterday I went for a long walk by the lake. It was cold but sunny, and on the way home I bought some fresh bread. Now I am sitting at the kitchen table with a cup of coffee, thinking about what to do tomorrow.';
 async function refreshSpeech() {
   let s; try { s = await getJson('/api/speech'); } catch (e) { $('speech-status').textContent = e.message; return; }
   voiceState.speech = s;
@@ -1169,7 +1167,7 @@ async function refreshSpeech() {
     const label = el('div', 'voice-name'); label.append(el('span', '', v.name), el('span', 'quiet small', own ? 'Your recording' : 'Standard'));
     const test = button('Test', 'btn-quiet small-btn voice-test', e => {
       const b = e.currentTarget;
-      speak(likesSwedish() ? 'Hej! Så här låter jag när jag läser upp en text på svenska.' : 'Hi! This is how I sound when I read a text aloud.', b, { voice: v.id });
+      speak('Hi! This is how I sound when I read a text aloud.', b, { voice: v.id });
       clearInterval(b._poll);
       const show = () => { const on = b.classList.contains('on'); b.textContent = b.classList.contains('working') ? 'Making…' : on ? 'Stop' : 'Test'; if (!on) clearInterval(b._poll); };
       show(); b._poll = setInterval(show, 200);
@@ -1193,7 +1191,7 @@ function newVoiceState(text = '', bad = false) { $('sv-state').textContent = tex
 function stopNewVoice() { clearInterval(newVoice.timer); const r = newVoice.rec; newVoice.rec = null; if (r) { try { r.stop(); } catch { /* ended */ } } if (newVoice.stream) for (const t of newVoice.stream.getTracks()) t.stop(); newVoice.stream = null; $('sv-rec').textContent = newVoice.wav ? 'Record again' : 'Record'; $('sv-pick').disabled = false; }
 function resetNewVoice() {
   newVoice.chunks = []; newVoice.wav = null; stopNewVoice();
-  $('sv-name').value = ''; $('sv-ok').checked = false; $('sv-text').textContent = SPEECH_TEXT[likesSwedish() ? 'sv' : 'en'];
+  $('sv-name').value = ''; $('sv-ok').checked = false; $('sv-text').textContent = SPEECH_TEXT;
   const a = $('sv-play'); if (a.src) URL.revokeObjectURL(a.src); a.removeAttribute('src'); a.hidden = true; newVoiceState();
 }
 async function takeVoice(audio) {
