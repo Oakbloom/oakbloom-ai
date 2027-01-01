@@ -239,7 +239,7 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; border: 1px solid var(--
 .m-bar { height: 6px; border-radius: 9px; background: var(--line); overflow: hidden; }
 .m-bar > div { height: 100%; border-radius: 9px; background: var(--quiet); }
 .m-card.on .m-bar > div { background: var(--accent); }
-.m-text { flex: 1; line-height: 1.45; }
+.m-text { flex: 1; line-height: 1.45; } .m-best { color: var(--ink); font-weight: 600; margin-bottom: 4px; }
 .m-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: var(--edge); border-radius: var(--r-seg); background: var(--panel); }
 .m-seg button { border: 0; border-radius: var(--r-seg-in); background: none; color: var(--quiet); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 2px; white-space: nowrap; cursor: pointer; }
 .m-seg button:hover { color: var(--ink); }

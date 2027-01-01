@@ -432,7 +432,8 @@ function readSettings() {
   const altUnc = s.alt && SETUP_LIB.altOf(s.alt) && SETUP_LIB.altOf(s.alt).uncensored;
   s.model = s.alt && s.uncensored === true && altUnc && altReady(altUnc.id) ? altUnc.id
     : s.alt && altReady(s.alt) ? s.alt : s.uncensored === true && mn.v ? mn.unc : mn.plain;
-  // 2.107: a graphics card below 8 GB and no Qwen 4 here: Gemma 4 E4B is this computer's model, without choosing it.
+  // 2.107: a graphics card below 8 GB and no Qwen 4 here: Gemma 4 E4B is this computer's model, without choosing it. The same for
+  // Glimmer on a 24 GB card in a computer with too little memory for Qwen 4.
   const auto = SETUP_LIB.autoFor(hwKnown);
   if (SETUP_LIB.altOf(auto.id) && !SETUP_LIB.altOf(s.model) && !haveModel(s.model)) s.model = s.uncensored === true && altReady(auto.uncensored.id) ? auto.uncensored.id : auto.id;
   // 2.218: the other way round: set up while the card's driver was missing, so with Gemma 4 E4B, and now the card counts. Qwen 4 is this computer's
@@ -441,11 +442,12 @@ function readSettings() {
   if (!s.alt && !haveModel(s.model)) s.model = s.uncensored === true && altReady(small.uncensored.id) ? small.uncensored.id : altReady(small.id) ? small.id : s.model;
   return s;
 }
-// The engine build to install: the pinned one, or a newer tested one when a chosen or downloaded model needs it.
+// The engine build to install: the pinned one, or a newer tested one when a chosen or downloaded model, or this computer's own, needs it.
 function engineBuild() {
   let want = require('./lib/engine').PINNED;
   const s = (() => { try { return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch { return {}; } })();
-  for (const a of SETUP_LIB.ALTS) if ((s.alt === a.id || haveModel(a.id) || (a.uncensored && haveModel(a.uncensored.id))) && SETUP_LIB.buildNo(a.engine) > SETUP_LIB.buildNo(want)) want = a.engine;
+  const auto = SETUP_LIB.autoFor(hwKnown);
+  for (const a of SETUP_LIB.ALTS) if ((a === auto || s.alt === a.id || haveModel(a.id) || (a.uncensored && haveModel(a.uncensored.id))) && SETUP_LIB.buildNo(a.engine) > SETUP_LIB.buildNo(want)) want = a.engine;
   return want;
 }
 function writeSettings(patch) {
@@ -1548,6 +1550,7 @@ async function setupRoute(req, res, p, M) {
       const b = await setup.hfSize(T.id), U = T.uncensored, ub = U ? await setup.hfSize(U.id) : 0;
       const o = { id: T.id, name: T.name, quant: T.quant, size: T.size, vision: T.vision, blurb: T.blurb, needs: T.needs, speed: setup.speedOf(T, hw.error ? null : hw), maker: T.maker, bytes: (b ? b + (T.visionBytes || 0.9e9) + (T.sidecarBytes || 0) : T.approxBytes) + (T.drafter ? T.drafter.bytes : 0),   // + its vision file (and guess-ahead file)
         installed: installed.has(T.id), fits: hw.error ? null : T.fits(hw) };
+      if (!hw.error && setup.bestFor(T, hw)) o.best = setup.bestFor(T, hw);   // what to choose it for, where there is a choice
       if (!hw.error) o.fit = setup.fitOf(hw, o.bytes);
       if (!o.installed) o.kept = Math.min(modelget.kept(engine.HF_CACHE, T.id), o.bytes);   // 2.218: what a stopped download left
       if (!U) return o;
@@ -1569,7 +1572,7 @@ async function setupRoute(req, res, p, M) {
       if (!fits && !hw.error) a.lack = A.lack(hw);
       a.engine = A.engine; a.chosen = readSettings().alt === A.id;
       if (a.uncensored && a.uncensored.installed) a.uncensored.pin = pinState(A.uncensored.id);
-      a.auto = A === auto;   // 2.107: this computer's own model (Gemma 4 E4B below 8 GB)
+      a.auto = A === auto;   // 2.107: this computer's own model (Gemma 4 E4B below 8 GB, Glimmer with 24 GB and too little memory for Qwen 4)
       const G2 = setup.GEMMAS.includes(A) && setup.GEMMAS.find(x => x !== A);   // the other size, when its files are here
       if (G2) { const o = await info(G2); if (o.installed || o.uncensored.installed) a.other = o; }
       a.engineOk = !app.version || setup.buildNo(app.version) >= setup.buildNo(A.engine) || !!app.external;
