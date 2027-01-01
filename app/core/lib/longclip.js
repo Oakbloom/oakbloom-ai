@@ -82,12 +82,18 @@ function castIn(texts, who) {
   });
   return { texts: out, people };
 }
-// The earliest scene of each one who is in a scene, at most two; where nobody was named, the scenes with the same words.
+// Which earlier scenes a scene's first picture is drawn from, at most two: for each one in it the earliest scene where they are
+// alone. Somebody never seen alone comes from a picture with others, and if all who are here are in it, from that one only:
+// drawn from that and one more, a mouse's last scene had two grandmothers and no mouse. Where nobody is named, the same words count.
 function sourcesFor(texts, people = []) {
   const words = looksFrom(texts);
   return texts.map((_, n) => {
-    const from = [...new Set((people[n] || []).map(i => people.findIndex(p => p.includes(i))).filter(k => k < n))];
-    return (from.length ? from : (people[n] || []).length ? [] : words[n]).slice(0, 2);
+    const here = people[n] || [], earlier = people.slice(0, n);
+    if (!here.length) return words[n];
+    const alone = here.map(i => earlier.findIndex(p => p.length === 1 && p[0] === i)), seen = here.filter(i => earlier.some(p => p.includes(i)));
+    const all = seen.length > 1 && here.some((i, k) => alone[k] < 0 && seen.includes(i)) ? earlier.findIndex(p => seen.every(i => p.includes(i))) : -1;
+    if (all >= 0) return [all];
+    return [...new Set(here.map((i, k) => (alone[k] >= 0 ? alone[k] : earlier.findIndex(p => p.includes(i)))).filter(k => k >= 0))].slice(0, 2);
   });
 }
 

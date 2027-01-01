@@ -13,6 +13,9 @@ const tone = loud => { const all = loud.flatMap(([sec, d]) => Array.from({ lengt
   const s = tone([[4, -25], [0.6, -72], [3.4, -25], [4, -60]]), was = db(s, 4.1, 4.3); level(s, 2, rate, [4, 8]);
   assert(was < -70 && db(s, 4.1, 4.3) > -32, 'no hole: ' + db(s, 4.1, 4.3)); assert(db(s, 8.2, 8.5) < -40, 'the calm scene: ' + db(s, 8.2, 8.5));
 }
+{ // a hole of 1.2 s that is not quite silent
+  const s = tone([[4, -22], [1.2, -46], [3.8, -20]]); level(s, 2, rate, [4]); assert(db(s, 4.2, 4.6) > -30, 'a long hole: ' + db(s, 4.2, 4.6));
+}
 { // one clip without cuts: what is loud stays as it is, and no peak goes over the top
   const s = tone([[3, -14]]), was = s.slice(); level(s, 2, rate); assert.deepStrictEqual(s.slice(rate, rate * 3), was.slice(rate, rate * 3));
   const q = tone([[2, -40]]); for (let i = 0; i < 400; i++) q[rate * 2 + i] = i % 4 < 2 ? 20000 : -20000;

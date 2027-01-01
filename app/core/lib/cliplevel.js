@@ -19,15 +19,17 @@ const liftFor = (db, lower) => {
 // A scene that starts from a still picture can be silent until something moves, for half a second or so, and after a scene with
 // sound that is heard as a fault. There the end of the scene before rings on: its last moment backwards, which joins without
 // a click, fading out. Only where the scene before and the scene itself have sound.
-const HOLE = -48, HEARD = -42, LONGEST = 1;    // dB, dB and seconds
+const HOLE = -48, UNDER = 18, HEARD = -42, LONGEST = 1.5;    // dB, dB under the rest of the scene, dB and seconds
 function bridge(samples, channels, rate, edges) {
   const loud = (a, b) => { let n = 0; for (let i = a * channels; i < b * channels; i++) n += samples[i] * samples[i]; return 10 * Math.log10(n / Math.max(1, (b - a) * channels) / 32768 ** 2); };
   const hop = Math.round(rate * 0.1);
   for (let e = 1; e + 1 < edges.length; e++) {
     const at = edges[e], most = Math.round(rate * LONGEST);
-    if (at - edges[e - 1] < most * 2 || edges[e + 1] - at < most * 3) continue;
-    let gap = 0; while (gap < most && loud(at + gap, at + gap + hop) < HOLE) gap += hop;
-    if (gap < hop * 2 || gap >= most || loud(at - gap, at) < HEARD || loud(at + gap, at + gap + most) < HEARD) continue;
+    if (at - edges[e - 1] < most * 2 || edges[e + 1] - at < most * 2) continue;
+    const rest = loud(at + most, edges[e + 1]), hole = Math.max(HOLE, rest - UNDER);
+    if (rest < HEARD) continue;
+    let gap = 0; while (gap < most && loud(at + gap, at + gap + hop) < hole) gap += hop;
+    if (gap < hop * 2 || gap >= most || loud(at - gap, at) < HEARD) continue;
     const over = Math.min(most, gap + hop);
     for (let i = 0; i < over; i++) for (let c = 0; c < channels; c++) {
       const to = (at + i) * channels + c, x = samples[to] + samples[(at - 1 - i) * channels + c] * Math.cos(i / over * Math.PI / 2);
