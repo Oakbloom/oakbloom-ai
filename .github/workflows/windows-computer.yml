@@ -3,7 +3,7 @@ name: Windows computer
 
 on:
   pull_request:
-    paths: ['app/core/update.ps1', 'app/core/fullspeed.ps1', 'test-setup/fullspeed_windows_test.js', 'app/core/lib/update.js', 'test-setup/update_*windows_test.ps1', 'app/core/lib/computer.js', 'app/core/lib/computerwin.js', 'app/core/lib/readonlywin.js', 'app/core/lib/samejob.js', 'app/core/lib/searchfiles.js', 'app/core/lib/pdf.js', 'app/core/lib/programs.js', 'app/core/lib/installs.js', 'app/core/lib/ownpages.js', 'app/core/lib/preview.js', 'test-setup/t188_*', 'test-setup/t182_programs_unit.js', 'app/core/terminal.js', 'app/core/lib/platform.js', 'app/core/lib/chatfiles.js', 'test-setup/t184_*', 'app/core/picture.ps1', 'app/start.ps1', 'app/stop.ps1', 'app/uninstall.ps1', 'test-setup/t176_*', 'test-setup/t178_documents_unit.js', 'app/core/lib/mcp.js', 'app/core/cad/oak_speed.py', 'app/core/cad/oak_cq.py', 'test-setup/t204_*', 'app/core/lib/attached.js', 'app/core/lib/notasked.js', 'test-setup/t212_*', 'test-setup/t213_*', 'app/core/lib/engine.js', 'app/core/lib/setup.js', 'app/core/lib/cards.js', 'app/core/lib/nvidia.js', 'app/core/lib/modelget.js', 'test-setup/t246_*', 'test-setup/t247_*', 'test-setup/t221_*', '.github/workflows/windows-computer.yml']
+    paths: ['app/core/update.ps1', 'app/core/fullspeed.ps1', 'test-setup/fullspeed_windows_test.js', 'app/core/lib/update.js', 'test-setup/update_*windows_test.ps1', 'app/core/lib/computer.js', 'app/core/lib/computerwin.js', 'app/core/lib/readonlywin.js', 'app/core/lib/samejob.js', 'app/core/lib/searchfiles.js', 'app/core/lib/pdf.js', 'app/core/lib/programs.js', 'app/core/lib/installs.js', 'app/core/lib/ownpages.js', 'app/core/lib/preview.js', 'app/core/lib/livepage.js', 'test-setup/t252_*', 'test-setup/t188_*', 'test-setup/t182_programs_unit.js', 'app/core/terminal.js', 'app/core/lib/platform.js', 'app/core/lib/chatfiles.js', 'test-setup/t184_*', 'app/core/picture.ps1', 'app/start.ps1', 'app/stop.ps1', 'app/uninstall.ps1', 'test-setup/t176_*', 'test-setup/t178_documents_unit.js', 'app/core/lib/mcp.js', 'app/core/cad/oak_speed.py', 'app/core/cad/oak_cq.py', 'test-setup/t204_*', 'app/core/lib/attached.js', 'app/core/lib/notasked.js', 'test-setup/t212_*', 'test-setup/t213_*', 'app/core/lib/engine.js', 'app/core/lib/setup.js', 'app/core/lib/cards.js', 'app/core/lib/nvidia.js', 'app/core/lib/modelget.js', 'test-setup/t246_*', 'test-setup/t247_*', 'test-setup/t221_*', '.github/workflows/windows-computer.yml']
   workflow_dispatch:
 
 # A newer push to a pull request takes the place of the run before it.
@@ -41,6 +41,17 @@ jobs:
       - run: node test-setup/t176_computer_windows_test.js
         env:
           OAK_ADMIN_TEST: 1
+
+  # 2.221: a hidden browser with a new profile tried the user's Windows password at every start, and ten tries lock the account.
+  sign-in:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node test-setup/t252_password_try_windows_test.js
 
   update:
     runs-on: windows-latest
