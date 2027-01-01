@@ -23,6 +23,7 @@ const py = await loadPyodide({
   stderr: s => process.stderr.write(s + '\n'),
   stdin: () => null,                                   // input() gets end-of-file: nobody is there to type
 });
+const { textLang } = (await import(new URL('./textlang.cjs', import.meta.url))).default;
 // From here on, no more built-in modules that could leave the sandbox.
 registerHooks({ resolve(spec, ctx, next) { if (BLOCKED.test(spec)) throw new Error(`The workspace does not allow ${spec}`); return next(spec, ctx); } });
 
@@ -72,6 +73,27 @@ try {
   if (missed) process.stderr.write('Could not download the packages this program imports: they come from the internet the first time they are used, and that did not work now.\n');
 } catch (e) { process.stderr.write(`Could not load a package: ${String(e && e.message || e).split('\n').pop()}\n`); }
 if (again.length) try { await py.loadPackage('micropip', { messageCallback: () => {}, errorCallback: () => {} }); await py.pyimport('micropip').install(again); } catch { /* the program says what is missing */ }
+// 2.222: a Word file that python-docx makes says English (its own template's mark), whatever the text: Word then checks it with the wrong dictionary.
+if (/^\s*(?:from|import)\s[^#\n]*\bdocx\b/m.test(program)) try {
+  py.globals.set('__oak_lang', textLang);
+  py.runPython(`
+def __oak_docx():
+    from docx.document import Document
+    from docx.oxml.ns import qn
+    was = Document.save
+    def save(self, to):
+        try:
+            mark = self.styles.element.find('.//' + qn('w:docDefaults') + '//' + qn('w:lang'))
+            if mark is not None and mark.get(qn('w:val')) == 'en-US':
+                text = '\\n'.join(''.join(t.text or '' for t in p.iter(qn('w:t'))) for p in self.element.body.iter(qn('w:p')))
+                lang = __oak_lang(text)
+                if lang and not lang.startswith('en'): mark.set(qn('w:val'), lang)
+        except Exception: pass
+        return was(self, to)
+    Document.save = save
+__oak_docx()
+`);
+} catch { /* without python-docx the program says so itself */ }
 // Run it from Python, so sys.exit() and errors are handled there; the traceback hides Pyodide's own frames.
 py.globals.set('__oak_src', program);
 py.globals.set('__oak_name', file === '-' ? '<program>' : file);
