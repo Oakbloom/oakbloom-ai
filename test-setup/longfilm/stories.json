@@ -1,0 +1,26 @@
+{
+  "bakery": { "seconds": 30, "prompt": "A day with a baker, from the bakery to the market and the harbour.", "scenes": [
+    "A baker with a red beard, a white apron and a blue cap kneads dough on a floury wooden table in a small bakery before dawn. Warm lamp light. The camera is close. Dough slaps on the table and a radio hums quietly.",
+    "A baker with a red beard, a white apron and a blue cap pulls golden loaves out of a glowing stone oven with a long wooden paddle. Orange light from the fire. The fire crackles and the loaves crunch.",
+    "A baker with a red beard, a white apron and a blue cap rides a bicycle with a basket full of bread through a narrow cobbled street at sunrise. The camera follows beside him. The wheels rattle over the stones and a bell rings.",
+    "A baker with a red beard, a white apron and a blue cap sells bread at a busy outdoor market stall in bright morning sun. An old woman in a green coat takes a loaf. People talk and laugh around them.",
+    "An old woman in a green coat sits on a park bench under a big tree and bites into a fresh loaf of bread. Soft daylight. Birds sing and the crust cracks.",
+    "A baker with a red beard, a white apron and a blue cap sits on a wooden pier by the sea at sunset and eats a bun while gulls fly around him. Golden light. Waves splash against the pier and gulls cry."
+  ] },
+  "robot": { "seconds": 30, "prompt": "A small robot leaves its garage, finds a kitten in the rain and brings it home.", "scenes": [
+    "A small round yellow robot with two big blue eyes wakes up on a shelf in a dark garage full of tools. Its eyes light up one after the other. Electric humming and two soft beeps are heard.",
+    "A small round yellow robot with two big blue eyes rolls along a wet city street at night in heavy rain. Neon signs shine in the puddles. Rain patters loudly and cars drive past.",
+    "A tiny grey kitten sits in a cardboard box in a dark alley in the rain and meows. Light from a street lamp. Rain drips on the cardboard.",
+    "A small round yellow robot with two big blue eyes holds a red umbrella over a tiny grey kitten in a cardboard box in a dark alley. Rain drums on the umbrella and the kitten purrs.",
+    "A small round yellow robot with two big blue eyes rolls across a long bridge at dawn with a tiny grey kitten sitting on its head. The rain has stopped and the sky is pink. Small wheels whir and a ship's horn sounds.",
+    "A small round yellow robot with two big blue eyes and a tiny grey kitten sit together in front of a fireplace in a cosy living room. Warm light flickers. The fire crackles and the kitten purrs loudly."
+  ] },
+  "beach": { "seconds": 30, "prompt": "An older woman and her dog on a windy beach, with a stick.", "scenes": [
+    "An older woman with short grey hair in a yellow raincoat walks a brown dog along a sandy beach on a windy, overcast day. The camera moves beside them at walking pace. Waves roll in, wind blows and gulls call.",
+    "An older woman with short grey hair in a yellow raincoat bends down on a windy, overcast beach, picks up a stick and shows it to her brown dog. The dog barks happily.",
+    "An older woman with short grey hair in a yellow raincoat throws a stick on a windy, overcast beach. Her brown dog runs after it along the edge of the water, splashing.",
+    "A brown dog runs back along a windy, overcast beach with a stick in its mouth towards an older woman in a yellow raincoat. Water splashes and the wind blows.",
+    "An older woman with short grey hair in a yellow raincoat laughs and strokes her brown dog on a windy, overcast beach. The dog wags its tail. Waves roll in.",
+    "An older woman in a yellow raincoat and her brown dog walk away along the windy, overcast beach towards a lighthouse in the distance. The camera stays behind and slowly rises. Waves and gulls are heard."
+  ] }
+}

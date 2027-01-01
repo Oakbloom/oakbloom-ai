@@ -246,6 +246,8 @@ jobs:
           node test-setup/t251_square_walls_unit.js
           node test-setup/t253_empty_solids_unit.js
           node test-setup/t254_text_language_unit.js
+          node test-setup/t255_feasts_unit.js
+          node test-setup/t256_slides_asked_unit.js
           node test-setup/t206_ball_boss_unit.js
           node test-setup/t206_scan_say_unit.js
           node test-setup/t206_outline_sizes_unit.js
@@ -291,3 +293,4 @@ jobs:
           node test-setup/t227_looks_unit.js
           node test-setup/t228_guides_unit.js
           node test-setup/t229_scan_addon_unit.js
+          node test-setup/t240_cliplevel_unit.js

@@ -342,4 +342,14 @@ function makePptx(markdown, { title = '', zip, pics = new Map() } = {}) {
   return { buffer, slides: slides.length };
 }
 
-module.exports = { makePptx, splitSlides, parseSlide };
+// 2.223: how many slides the user asked for, else 0. Seen: "4 bilder" became 6 slides, and "5 slides" 6, the title slide not counted.
+const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, en: 1, två: 2, tre: 3, fyra: 4, fem: 5, sex: 6, sju: 7, åtta: 8, nio: 9, tio: 10 };
+function slidesAsked(words) {
+  const t = String(words || '').toLowerCase();
+  if (!/power ?point|pptx?(?!\p{L})|presentation|slide|bildspel/u.test(t) || /(?<!\p{L})(?:more|add|another|extra|change|update|remove|delete|fler|till fler|lägg till|ändra|ta bort|uppdatera|title slide|titelbild|titelsida|plus)(?!\p{L})/u.test(t)) return 0;
+  const all = [...t.matchAll(new RegExp(`(?<![\\p{L}\\d.,–-])(\\d{1,2}|${Object.keys(NUMBERS).join('|')})(?: |-)(?:slides?|bilder|diabilder|sidor|pages)(?!\\p{L})(?! (?:på|av|från|or|eller|max|at most|högst|per|minute))`, 'gu'))];
+  // "about 5", "5 to 7", "at least 5", "5 or 6": not one number
+  if (all.length !== 1 || /(?:about|around|roughly|approximately|least|most|than|max(?:imum)?|up to|or|to|and|ca\.?|cirka|ungefär|runt|minst|högst|upp till|eller|till|och)\s*$/u.test(t.slice(0, all[0].index))) return 0;
+  return NUMBERS[all[0][1]] || +all[0][1];
+}
+module.exports = { makePptx, splitSlides, parseSlide, slidesAsked };

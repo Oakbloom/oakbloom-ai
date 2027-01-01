@@ -11,7 +11,7 @@ const setup = require('../../app/core/lib/setup'), modelhome = require('../../ap
 const say = t => console.log(`${new Date().toISOString().slice(11, 19)} ${t}`);
 const mine = [];
 // Models that others have loaded: llama.cpp's model processes, ArcAngel, pictures. An engine that is on without a model takes no room.
-const MODEL = /\bllama(\.exe)? serve(-child)?\b(?!.*--models-preset)|arcangel\/serve\.py|sd-server/;   // the one with --models-preset only starts the others
+const MODEL = /\bllama(\.exe)? serve(-child)?\b(?!.*--models-preset)|arcangel\/serve\.py|sd-(server|cli)\b/;   // the one with --models-preset only starts the others
 function loaded() {
   const all = execFileSync('ps', ['-eo', 'pid,ppid,args'], { encoding: 'utf8' }).split('\n').map(l => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter(Boolean).map(m => ({ pid: +m[1], ppid: +m[2], args: m[3] }));
   return all.filter(p => MODEL.test(p.args) && !mine.includes(p.ppid) && !p.args.includes(FOLDER) && !/^\S*\b(ba)?sh /.test(p.args)).map(p => p.args.slice(0, 160));
