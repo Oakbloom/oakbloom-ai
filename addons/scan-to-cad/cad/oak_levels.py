@@ -5698,7 +5698,7 @@ def short_lines(chains, log=lambda s: None):
     return n
 
 
-def snap(chains, log, axes=False, sides=False):
+def snap(chains, log, axes=False, sides=False, true_=False):
     """What is meant to be the same is made the same: lines along the part's main directions (every 45 degrees), lines on
     one straight wall, circles and arcs about one centre, radii of one size, and bumps under 0.45 mm on a straight wall."""
     prims = [p for c in chains for p in c.get('prims') or []]
@@ -5711,6 +5711,8 @@ def snap(chains, log, axes=False, sides=False):
             wl_ = np.array([p['len'] for p in lines])
             dv_ = np.abs(np.angle(np.exp(4j * (ang - t0))) / 4)
             in_ = dv_ < math.radians(2.0)
+            # (add-on 1.5: this limit at 0.34 was tried for a plate with two slanted sides, 55 % of its outline along its axes.
+            # It made a bed mount's sides build 8 points less close; the walls' own way ('wallpeak', below) does it instead.)
             if in_.sum() >= 2 and wl_[in_].sum() >= 0.6 * wl_.sum() and not in_.all():
                 t1_ = np.angle(np.sum(wl_[in_] * np.exp(4j * ang[in_]))) / 4
                 if os.environ.get('OAK_SDBG'):
@@ -5720,6 +5722,11 @@ def snap(chains, log, axes=False, sides=False):
                     # lies on them (0.02 degrees left hair-thin steps where this side's walls meet another side's: the
                     # race bracket, 155 -> 185 faces)
                     t0 = 0.0 if sides and SQUARE and abs(t1_) < math.radians(0.3) and 'dironaxis' not in os.environ.get('OAK_OFF', '') else t1_
+        # Add-on 1.5 ('wallpeak'): the maps stand the way a quarter or more of the part's upright surface stands to a tenth
+        # of a degree: the outlines' lines, traced to a few tenths, are squared to that and not to their own mean.
+        # (only a direction clearly off, 0.15 degrees or more: nearer, the lines' own mean stays, as every part was built so far)
+        if true_ and SQUARE and math.radians(0.15) <= abs(t0) < math.radians(2.0) and 'wallpeak' not in os.environ.get('OAK_OFF', ''):
+            t0 = 0.0
         snap.t0 = float(t0)
         if axes and SQUARE and abs(t0) < math.radians(1.0):   # the maps are already turned to the part's walls: its axes are the main directions
             t0 = 0.0
@@ -7650,7 +7657,7 @@ def recipe(m, log=lambda s: None, plain=False):
             arc_flats(chains, P, Np, log if attempt == 0 else (lambda s_: None))
             arc_bend(chains, P, Np, log if attempt == 0 else (lambda s_: None))
         moved = refine(chains, P, Np)
-        snap(chains, log, sides=plain)
+        snap(chains, log, sides=plain, true_=bool((m.get('info') or {}).get('walls_true')) and not plain)
         main_dir = float(getattr(snap, 't0', 0.0))            # 2.124: the direction the walls were squared to (a hair off the grid's)
         edge_on_lines(chains, m, log)
         sharpen(chains, P, log, Np)
@@ -7925,6 +7932,21 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
                 mk, r, body, near = alt
             elif alt[2] is not None:                         # (still the truer base for what the other sides cut into it)
                 cands.append((alt[3], alt[1], alt[0], alt[2], k))
+        elif body is not None and mk['info'].get('alt_turn') and 'altplain' not in os.environ.get('OAK_OFF', ''):
+            # Add-on 1.5 ('altplain'): the mean's way gave the part, but most of its flat walls stand another way (a
+            # plate with two slanted sides stood 4 degrees turned: every wall leaned in the drawing, 16 faces for 12 and
+            # no size with a name). Built square to those walls too: taken when it is the plainer part (fewer faces)
+            # and as close to the scan.
+            try:
+                alt = one('walls')
+            except Exception as e:
+                alt = (None, {'err': str(e)[:80]}, None, 0.0)
+            if alt[2] is not None:
+                fa_, fb_ = len(alt[2].Faces()), len(body.Faces())
+                took = fa_ < fb_ and alt[3] >= near - 0.002
+                log(f"levels along {'xyz'[k]}, square to its flat walls ({mk['info']['alt_turn']} degrees turned): {round(100 * alt[3], 1)} % of the scan within 0.3 mm, {fa_} faces (else {round(100 * near, 1)} %, {fb_} faces): {'the plainer part, taken' if took else 'not taken'}")
+                if took:
+                    mk, r, body, near = alt
         if FACETS and (body is None or near < 0.9):          # 2.141: its sloping flat faces as planes that meet in straight creases
             has = lambda r_: any(sd and sd.get('facet') is not None for sd in (r_.get('tsurf') or []) + (r_.get('bsurf') or []))
             for sq_ in [True] + (['walls'] if mk['info'].get('alt_turn') else []):
@@ -8908,8 +8930,29 @@ def _wall_sizes(rec, f):
                 r_ = 0.5 * (r1 + r2)
                 cen_ = np.array([o1[0] if abs(o1[0]) > abs(o1[1]) else o2[0], o1[1] if abs(o1[1]) > abs(o1[0]) else o2[1]])
                 # (the build's walls stand up to a few hundredths off their places, and so do the arc's ends: each keeps that hair)
-                if (r_ >= 0.5 and abs(r1 - r2) < 0.08 and max(float(np.abs(o1).min()), float(np.abs(o2).min())) < 0.05
-                        and abs(float(np.hypot(*(om - cen_))) - r_) < 0.06 and abs(float(np.hypot(*om)) - r_ * (math.sqrt(2.0) - 1.0)) < 0.06):
+                ok_ = (r_ >= 0.5 and abs(r1 - r2) < 0.08 and max(float(np.abs(o1).min()), float(np.abs(o2).min())) < 0.05
+                       and abs(float(np.hypot(*(om - cen_))) - r_) < 0.06 and abs(float(np.hypot(*om)) - r_ * (math.sqrt(2.0) - 1.0)) < 0.06)
+                # Add-on 1.5 ('cornerown'): an outline that stands a fraction of a degree turned in its drawing has its
+                # walls' ends some hundredths off their places, and its true corners failed the check above: measure the
+                # corner against its own two walls (where their lines cross) instead.
+                if not ok_ and r_ >= 0.5 and 'cornerown' not in os.environ.get('OAK_OFF', ''):
+                    w1, w2 = c['pieces'][order[(i - 1) % n]], c['pieces'][order[j % n]]
+                    if w1[0] == 'line' and w2[0] == 'line':
+                        a1, b1, a2, b2 = (np.asarray(q_, float)[:2] for q_ in (w1[1], w1[2], w2[1], w2[2]))
+                        d1, d2 = b1 - a1, b2 - a2
+                        l1, l2 = float(np.hypot(*d1)), float(np.hypot(*d2))
+                        den = float(d1[0] * d2[1] - d1[1] * d2[0])
+                        if min(l1, l2) > 1e-6 and abs(float(d1 @ d2)) < 0.004 * l1 * l2 and abs(den) > 1e-9 and max(abs(float(d1[1])) / l1, abs(float(d1[0])) / l1) > 0.9999:
+                            X = a1 + d1 * float((a2 - a1)[0] * d2[1] - (a2 - a1)[1] * d2[0]) / den   # where the two walls' lines cross
+                            p1, p2, pm = (np.asarray(pc[q_], float)[:2] for q_ in (1, 3, 2))
+                            s1, s2 = float(np.hypot(*(p1 - X))), float(np.hypot(*(p2 - X)))
+                            rr = 0.5 * (s1 + s2)
+                            cc = X + (p1 - X) + (p2 - X)                 # the corner's centre
+                            if (abs(s1 - s2) < 0.08 and float(np.hypot(*(p1 - b1))) < 0.02 and float(np.hypot(*(p2 - a2))) < 0.02
+                                    and abs(float(np.hypot(*(pm - cc))) - rr) < 0.06 and abs(float(np.hypot(*(pm - X))) - rr * (math.sqrt(2.0) - 1.0)) < 0.06
+                                    and abs(r_ - rr) < 0.25 * rr and min(r1, r2) > 0.5 * rr):
+                                ok_ = True
+                if ok_:
                     corner[(ci, order[i])] = r_
             i = j
     free = [sorted({root(a, i) for i in range(len(place[a]))} - {FIX}, key=lambda i: place[a][i]) for a in (0, 1)]
@@ -9008,8 +9051,9 @@ def _wall_sizes(rec, f):
     groups_ = []                                             # (equal within 0.15 of the group's first: the build draws equal corners up to a tenth apart)
     for key_ in sorted(corner, key=lambda q: corner[q]):
         an_ = anchor[key_]
-        if root(0, an_[0]) not in var[0] or root(1, an_[1]) not in var[1]:
-            continue
+        if (root(0, an_[0]) not in var[0] or root(1, an_[1]) not in var[1]) and ('cornerown' in os.environ.get('OAK_OFF', '')
+                                                                                or (root(0, an_[0]) not in var[0] and root(1, an_[1]) not in var[1])):
+            continue                                         # (add-on 1.5: one of the two walls may be one that has no name: the corner is said from its number)
         if groups_ and corner[key_] - corner[groups_[-1][0]] < 0.15:
             groups_[-1].append(key_)
         else:
@@ -9030,6 +9074,8 @@ def _wall_sizes(rec, f):
             return num(v)
         r = root(a, i)
         if r not in var[a]:
+            if cn is not None and r != FIX and abs(v - place[a][i]) > 0.25 * cval[cn]:   # (add-on 1.5: a corner on a wall without a name)
+                return f'{num(place[a][i])} {"+" if v > place[a][i] else "-"} {cn} * {num(abs(v - place[a][i]) / cval[cn])}'
             return num(v)
         d = v - place[a][r]
         di = v - place[a][i]                                 # (from the corner's own wall: tied to another, that one leads)
