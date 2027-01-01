@@ -7,5 +7,5 @@ for (const [n, t] of [[5, 'Make a PowerPoint with 5 slides about how to look aft
   [0, 'Write 5 pages about bees'], [0, 'a 10 minute presentation'], [0, 'change slide 3 in the presentation'], [0, 'at most 8 slides'], [0, 'Gör en presentation om bin'], [0, '']]) assert.strictEqual(a(t), n, t);
 const send = (content, at = '2027-01-01 14:50:00') => JSON.stringify(toModelMessages([{ role: 'user', content, at }], null, { stamp: true }));
 assert(/Friday 25 June 2027.*\[sent /.test(send('make a page with a countdown to midsummer eve 2027')), send('make a page with a countdown to midsummer eve 2027')); assert(!/worked out/.test(send('make a page with a countdown')));
-assert(/\[4 slides in all, the title slide counted\]/.test(send('Gör en PowerPoint med 4 bilder om hur man sköter en cykel.'))); assert(!/slides in all/.test(send('Gör en PowerPoint om bin')));
+assert(/\[5 slides in all/.test(send('a presentation with 5 slides'))); assert(/not pictures: 4 slides in all, the title slide counted\]/.test(send('Gör en PowerPoint med 4 bilder om hur man sköter en cykel.'))); assert(!/slides in all/.test(send('Gör en PowerPoint om bin')));
 console.log('T256 SLIDES ASKED PASSED');
