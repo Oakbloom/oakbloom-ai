@@ -1296,7 +1296,7 @@ async function run(opts) {
       : `[Automatic message from Oakbloom, not from the user] ${atLimit() && !stopNow ? 'The step limit of this answer is reached. ' : inCircles ? (head.repeats ? 'The same step was asked for again and again, so the work was stopped here. ' : 'The same error came back again and again, so the work was stopped here. Say honestly what does not work. ') : ''}Please answer now with what you have found so far. Do not call any more tools.` });
 
     const again = !stuck && stepLooped; stepLooped = '';
-    if (again) messages.push({ role: 'user', content: `[Automatic message from Oakbloom] Your last step (${again}) repeated the same text over and over and was stopped before it was run. Write it again, much shorter: let a program make what repeats.` });
+    if (again) messages.push({ role: 'user', content: `[Automatic message from Oakbloom] Your last step (${again}) repeated the same text over and over and was stopped before it was run. Write it again, much shorter: let a program make what repeats.${again === 'create_document' && toolNames.includes('run_python') ? ' A long table is not typed row by row: make the file with run_python, its rows worked out in a loop.' : ''}` });
     if (stuck) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] Your last attempt got stuck repeating the same text and was stopped. ' +
       'Do not think at length now: write your final answer directly, from what you have found so far.' });
     if (hurry) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] You thought for a long time without doing anything, so that was stopped. ' +
@@ -1339,7 +1339,8 @@ async function run(opts) {
           if (looped || overthought) return;
           if (ev.type === 'step') {
             if (ev.name !== stepName) { stepName = ev.name; stepText = ''; stepSeen = 0; }
-            stepText += ev.text; if (stepText.length > stepSeen + 1500) { stepSeen = stepText.length; if (loopingLong(stepText.slice(-24000))) { looped = true; round.abort(); } }
+            // 2.224: once it went in circles, a document this long is no repetition of itself but rows that count on (seen: 17 minutes of a loan plan).
+            stepText += ev.text; if (stepText.length > stepSeen + 1500) { stepSeen = stepText.length; if (loopingLong(stepText.slice(-24000)) || (stepLoops && ev.name === 'create_document' && stepText.length > 24000)) { looped = true; round.abort(); } }
             return;
           }
           if (ev.type === 'text') partial.content += ev.text;

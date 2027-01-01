@@ -182,6 +182,13 @@ async function go(ask, steps) {
   r = await go('What are 3 tickets for 45 kr?', ['3 × 45 = 135 kr.']); assert.equal(r.calls, 1); assert.equal(r.answer, '3 × 45 = 135 kr.');
   r = await go('Skriv till chefen att jag är sjuk', [`Hej! Jag är sjuk idag.\n\n${SLIPS[1][0]}`, '1. Lycka till med återhämtningen och krya på dig.']); assert.equal(r.calls, 2);
   assert.equal(r.answer, 'Hej! Jag är sjuk idag.\n\nLycka till med återhämtningen och krya på dig.'); assert.equal(r.rows.filter(x => x.role === 'assistant').length, 1); assert(r.events.some(e => e.type === 'mended' && e.text === r.answer));
+  // a document that goes in circles, and then counts its rows on and on: stopped, and asked for as a program
+  { const rows = [{ id: 1, role: 'user', content: 'A payment plan in Excel', data: {} }], asked = []; let n = 0, id = 1, wrote = 0;
+    const store = { messages: () => rows, addMessage: (c, role, content, data) => { rows.push({ id: ++id, role, content, data: data || {} }); return id; }, getChat: () => null }, tools = makeTools({ web: false, chatId: 'c', files: { writeBytes: async p => p, readBytes: async () => null, fileExists: async () => false } });
+    const llama = { streamChat: async o => { asked.push(o.messages.at(-1).content); if (++n > 2) return { content: 'I could not make it.', thinking: '', toolCalls: [], finishReason: 'stop', stats: {} };
+      for (let i = 0; i < 4000; i++) { if (o.signal.aborted) throw new Error('aborted'); const text = n === 1 ? '["61",100,200,300],' : `["${i}",${i * 37 % 1009},${i * 91 % 3001}],`; if (n === 2) wrote += text.length; o.onEvent({ type: 'step', name: 'create_document', text }); } return { content: 'never stopped', thinking: '', toolCalls: [], stats: {} }; } };
+    await agent.run({ llama, store, tools, chatId: 'c', model: 'm', signal: new AbortController().signal, emit() {}, dataUrl: null });
+    assert.match(asked[1], /\(create_document\) repeated the same text/); assert(wrote > 20000 && wrote < 30000, 'stopped after ' + wrote); assert.match(asked[2], /\(create_document\)/); assert.equal(n, 3); }
   // the workbook that was wrong is replaced
   const wrong = { path: 'budget.xlsx', sheets: [{ name: 'B', rows: BUDGET(15000, 13800) }] }, right = { path: 'budget-2027.xlsx', sheets: [{ name: 'B', rows: BUDGET('=SUM(B3:B6)', '=B2-B7-B8') }] };
   r = await go('Make a monthly budget in Excel', [wrong, right, 'The budget is in budget.xlsx: 9,801 is left.']); assert.match(r.rows.find(x => x.role === 'tool').content, /file again/);
