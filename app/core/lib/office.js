@@ -5,6 +5,7 @@
 const zlib = require('node:zlib');
 const { makePptx } = require('./pptx');
 const { makePdf } = require('./pdf');
+const { textLang } = require('./textlang.cjs');
 const { spans, blocks, pictures } = require('./markdown'), docpics = require('./docpics');
 
 // ---------- zip (stored entries deflated; CRC-32 own table, works on every Node) ----------
@@ -125,11 +126,11 @@ function docxBody(md, ctx) {
   }).join('\n');
 }
 
-function docxStyles() {
+function docxStyles(lang) {
   const h = (id, name, size, color, before, after, extra = '') => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/>` +
     `<w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="${before}" w:after="${after}"/>${extra}</w:pPr><w:rPr><w:b/><w:color w:val="${color}"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:style>`;
   return XML + `<w:styles ${W_NS}>` +
-    `<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${FONT}" w:hAnsi="${FONT}" w:eastAsia="${FONT}" w:cs="${FONT}"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>` +
+    `<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${FONT}" w:hAnsi="${FONT}" w:eastAsia="${FONT}" w:cs="${FONT}"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="${lang}"/></w:rPr></w:rPrDefault>` +
     '<w:pPrDefault><w:pPr><w:spacing w:after="140" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
     '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:color w:val="1F3B2D"/><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr></w:style>' +
@@ -190,7 +191,7 @@ function makeDocx(markdown, { title = '', pics = new Map() } = {}) {
       media.map((p, i) => `<Relationship Id="rPic${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/picture${i + 1}.${p.type}"/>`).join('') + '</Relationships>'],
     ...media.map((p, i) => [`word/media/picture${i + 1}.${p.type}`, p.data]),
     ['word/document.xml', XML + `<w:document ${W_NS}><w:body>${body}${sect}</w:body></w:document>`],
-    ['word/styles.xml', docxStyles()],
+    ['word/styles.xml', docxStyles(textLang(`${title}\n${markdown}`) || 'en-GB')],
     ['word/numbering.xml', docxNumbering(lists)],
   ]);
 }

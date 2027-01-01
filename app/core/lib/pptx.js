@@ -3,6 +3,7 @@
 // lists, text, tables, two columns (two ## headings on a slide) and "Notes:" for the speaker notes.
 'use strict';
 const { picsOn } = require('./markdown');
+const { textLang } = require('./textlang.cjs');
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const esc = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
@@ -314,6 +315,9 @@ function makePptx(markdown, { title = '', zip, pics = new Map() } = {}) {
     }
     files.push([`ppt/slides/slide${n}.xml`, XML + `<p:sld ${NS}><p:cSld><p:spTree>${EMPTY}${shapes}${num}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`], [`ppt/slides/_rels/slide${n}.xml.rels`, rels(r)]);
   });
+  // The language whose dictionary checks the spelling (2.222; English before, whatever the text).
+  const lang = textLang(`${title}\n${markdown}`);
+  if (lang && lang !== 'en-GB') for (const f of files) if (typeof f[1] === 'string') f[1] = f[1].replace(/(<a:(?:rPr|endParaRPr) lang=")en-US"/g, `$1${lang}"`);
   const type = (p, t) => `<Override PartName="/${p}.xml" ContentType="application/vnd.openxmlformats-${t}+xml"/>`, P = 'officedocument.presentationml.';
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z'), has = notes.length > 0;
   const buffer = zip([
