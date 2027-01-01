@@ -1,26 +1,13 @@
 // 2.221: on a throwaway Windows (administrator): looking at pages is no failed sign-in of the user's Windows account. Counts the Security
 // log's failed sign-ins (event 4625) by a browser: first with the protection taken out, so that it is known that this test sees the fault.
 'use strict';
-const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), { execFileSync, spawn } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), { execFileSync } = require('child_process');
 if (process.platform !== 'win32') { console.log('Windows only'); process.exit(0); }
-const LIB = path.join(__dirname, '../app/core/lib'), T = fs.mkdtempSync(path.join(os.tmpdir(), 't252-')), page = path.join(T, 'page.html');
+const LIB = path.join(__dirname, '../app/core/lib'), { client } = require(path.join(__dirname, '../app/core/lib/mcp.js')), T = fs.mkdtempSync(path.join(os.tmpdir(), 't252-')), page = path.join(T, 'page.html');
 const sleep = ms => new Promise(r => setTimeout(r, ms)), ps = c => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', c], { encoding: 'utf8' }).trim();
 const failed = () => Number(ps("@(Get-WinEvent -FilterHashtable @{LogName='Security';Id=4625} -ErrorAction SilentlyContinue | Where-Object { $_.Properties[18].Value -match '(msedge|chrome|brave)\\.exe$' }).Count"));
 const bad = () => ps("([ADSI]\"WinNT://./$env:USERNAME,user\").BadPasswordAttempts.Value");
 fs.writeFileSync(page, '<title>A page</title><button onclick="document.title=1">Go</button><h1>Hello</h1>');
-
-// Starts the connector, opens the page's address in its browser and ends it.
-function playwright(conn) {
-  return new Promise((resolve, reject) => {
-    const c = spawn(conn.command, conn.args, { shell: true, stdio: ['pipe', 'pipe', 'inherit'] }), say = o => c.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n'); let got = '';
-    const end = async e => { clearTimeout(late); c.stdin.end(); await sleep(3000); try { execFileSync('taskkill.exe', ['/PID', String(c.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* it has ended */ } e ? reject(e) : resolve(); };
-    const late = setTimeout(() => end(new Error('the Playwright connector did not answer')), 120000);
-    c.stdout.on('data', d => { got += d; const lines = got.split('\n'); got = lines.pop(); for (const l of lines) { let m; try { m = JSON.parse(l); } catch { continue; }
-      if (m.id === 1) { say({ method: 'notifications/initialized' }); say({ id: 2, method: 'tools/call', params: { name: 'browser_navigate', arguments: { url: 'data:text/html,<title>A page</title>' } } }); }
-      if (m.id === 2) { const t = JSON.stringify(m); sleep(4000).then(() => end(/A page/.test(t) && !/"isError":true/.test(t) ? null : new Error(t.slice(0, 600)))); } } });
-    say({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } });
-  });
-}
 
 (async () => {
   execFileSync('auditpol.exe', ['/set', '/subcategory:{0CCE9215-69AE-11D9-BED3-505054503030}', '/failure:enable']);   // "Logon", in any language
@@ -33,9 +20,14 @@ function playwright(conn) {
   const before = await round('a look without the protection', looks(old.exports)), after = await round('a look', looks(now));
   const pages = require(path.join(LIB, 'livepage.js')).make({ dataDir: T });
   const live = await round('a page kept open', async i => { const p = await pages.open(`kept${i}`, { url: 'file:///' + page.replace(/\\/g, '/') }); await sleep(3000); p.close(); await sleep(1500); }, 2);
-  // The Playwright connector, with the arguments Oakbloom starts it with.
-  const entry = require(path.join(LIB, 'toolbox.js')).CATALOG.find(d => d.id === 'playwright'), conn = entry.connector(path.join(T, 'pw', '1'), { browser: now.browserPath() }, entry.fallback);
-  const pw = await round('the Playwright browser', () => playwright(conn), 2);
-  assert(before > 0, 'this Windows does not show the fault, so the rounds after it prove nothing'); assert.equal(after, 0); assert.equal(live, 0); assert.equal(pw, 0);
+  // The Playwright connector, started the way Oakbloom starts it.
+  const entry = require(path.join(LIB, 'toolbox.js')).CATALOG.find(d => d.id === 'playwright'), conn = { id: 'pw', ...entry.connector(path.join(T, 'pw', '1'), { browser: now.browserPath() }, entry.fallback) };
+  const left = () => fs.readdirSync(os.tmpdir()).filter(f => f.startsWith('oakbloom-connector-')).length;
+  const pw = await round('the Playwright browser', async () => {
+    const c = client(conn, t => console.log(t)); await c.start(); const r = JSON.stringify(await c.call('browser_navigate', { url: 'data:text/html,<title>A page</title>' }));
+    assert(/A page/.test(r) && !/"isError":true/.test(r), r.slice(0, 600)); assert.equal(left(), 1); await sleep(4000); await c.stop(); await sleep(7000);
+  }, 2);
+  console.log('connector profiles left behind:', left());
+  assert(before > 0, 'this Windows does not show the fault, so the rounds after it prove nothing'); assert.equal(after, 0); assert.equal(live, 0); assert.equal(pw, 0); assert.equal(left(), 0);
   console.log('T252 PASSWORD TRY PASSED'); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
