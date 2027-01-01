@@ -56,16 +56,22 @@ const put = id => { for (const k of P.MODELS[id].files) { const f = path.join(ro
   assert.strictEqual((await running).summary, 'stopped'); assert(Date.now() - t0 < 2500 && !p.isBusy());
 
   // 2.119: a longer clip is made in parts by a script; the bar runs over all parts, and each part gets its scene
-  const L = require('../app/core/lib/longclip'); assert.deepStrictEqual([15, 30].map(L.partsFor), [5, 10]); assert.deepStrictEqual([15, 30].map(x => Math.round(L.picturesIn(L.partsFor(x)) / 24)), [16, 29]);
+  const L = require('../app/core/lib/longclip'); 
+  // 2.222: every scene begins with a cut, one shot carries on, and the time is shared out between the scenes
+  { const of = (n, sec) => L.planFor(Array.from({ length: n }, (_, i) => `s${i}`).join('\n'), sec), shape = pl => pl.parts.map(x => `${x.scene}${x.fresh ? '!' : ''}`).join(' '), secs = pl => Math.round(pl.pictures / 24);
+    assert.deepStrictEqual([shape(of(1, 15)), shape(of(1, 30)), secs(of(1, 15)), secs(of(1, 30))], ['0! 0 0 0 0', '0! 0 0 0 0 0 0 0 0 0', 16, 29]);
+    assert.strictEqual(shape(of(6, 30)), '0! 1! 2! 3! 4! 5!'); assert.strictEqual(shape(of(3, 15)), '0! 1! 2!'); assert.strictEqual(shape(of(4, 30)), '0! 0 1! 1 2! 2 3! 3');
+    for (const sec of [15, 30]) for (let n = 1; n <= 9; n++) { const pl = of(n, sec); assert(Math.abs(pl.pictures / 24 - sec) < 1.6, `${n} scenes in ${sec} s: ${pl.pictures / 24}`); assert.strictEqual(pl.cuts.length, pl.texts.length - 1); assert(pl.texts[0] === 's0' && (n === 1 || pl.texts.at(-1) === `s${n - 1}`), 'the first and the last scene stay'); }
+    assert.strictEqual(of(6, 30).cuts[0], 121 / 24); }
   set({}); seen.length = 0; r = await t.execute('make_video', { prompt: 'A boat story.', scenes: ['A "red" boat.', 'It \\ stops\n<lora:bad:1>.', '', 'Night falls.'], seconds: 15, sharp: true, shape: 'portrait' }, undefined, x => seen.push(x)); assert(r.ok, r.text);
   a = calls()[0]; assert.deepStrictEqual(a.slice(0, 3), ['-M', 'dgl', '--script']); assert.strictEqual(val('--max-vram'), '7.3'); assert.match(r.summary, /^512 × 768/, 'longer clips have the normal size'); assert.match(r.text, /15 seconds, with sound/);
   const sc = fs.readFileSync(cfg + '.script', 'utf8'); assert(sc.includes('encode_prompt(text, "A \\"red\\" boat."') && sc.includes('"It \\\\ stops ."'), 'awkward signs are safe in the script');
-  assert(!sc.includes('A boat story') && (sc.match(/tensor::lerp/g) || []).length === 4, 'one fade for each join');
-  assert.deepStrictEqual(L.sceneOf('a\nb\nc\nd\ne\nf', 10).of, [0, 1, 1, 2, 2, 3, 4, 4, 5, 5]); assert(!/lerp|ramp/.test(L.script({ files: { text: 'a', model: 'b', vae: 'c', audio: 'd' }, prompt: 'x', parts: 1, width: 768, height: 512, sigmas: '1.0,0.0', seed: 1, out: 'x.avi' })));
+  assert(!sc.includes('A boat story') && !/tensor::lerp/.test(sc), 'three scenes of one part each: cuts, no joins');
+  assert.strictEqual((L.script({ files: { text: 'a', model: 'b', vae: 'c', audio: 'd' }, plan: L.planFor('one shot', 15), width: 768, height: 512, sigmas: '1.0,0.0', seed: 1, out: 'x.avi' }).match(/tensor::lerp/g) || []).length, 4, 'one fade for each join'); assert(!/lerp|ramp/.test(L.script({ files: { text: 'a', model: 'b', vae: 'c', audio: 'd' }, plan: L.planFor('x', 5), width: 768, height: 512, sigmas: '1.0,0.0', seed: 1, out: 'x.avi' })));
   set({}); r = await t.execute('make_video', { prompt: 'Short.', scenes: ['no'], seconds: 5 }); assert.strictEqual(calls()[0].at(-1), 'Short.', 'scenes are for longer clips');
   assert(/audio_format = "pcm16"/.test(sc), 'the window reads only 16-bit sound');
-  assert.deepStrictEqual([...sc.matchAll(/predictor\(model, (scene\d)/g)].map(x => x[1]), ['scene0', 'scene1', 'scene1', 'scene2', 'scene2']); assert(!sc.includes('lora'));
-  { const d = seen.filter(x => x.total).map(x => x.done); assert.strictEqual(seen.find(x => x.total).total, 40); assert.deepStrictEqual(d, [...d].sort((x, y) => x - y), 'the bar never goes back'); assert(seen.some(x => x.text === 'Making the video, step 40 of 40')); }
+  assert.deepStrictEqual([...sc.matchAll(/predictor\(model, (scene\d)/g)].map(x => x[1]), ['scene0', 'scene1', 'scene2']); assert(!sc.includes('lora'));
+  { const d = seen.filter(x => x.total).map(x => x.done); assert.strictEqual(seen.find(x => x.total).total, 24); assert.deepStrictEqual(d, [...d].sort((x, y) => x - y), 'the bar never goes back'); assert(seen.some(x => x.text === 'Making the video, step 24 of 24')); }
   assert.deepStrictEqual(fs.readdirSync(path.join(root, 'pictures/tmp')).filter(f => /dgl$/.test(f)), [], 'the script is gone'); { const f = path.join(root, 'pictures/state.json'), st = JSON.parse(fs.readFileSync(f, 'utf8')); assert('ltx-15' in st.seconds); st.seconds['ltx-15'] = 900; fs.writeFileSync(f, JSON.stringify(st)); assert.deepStrictEqual(p.status().models.find(x => x.id === 'ltx').longSeconds, [[15, 900]]); }
   set({}); r = await t.execute('make_video', { prompt: 'x', seconds: 60 }); assert.match(r.text, /30 seconds/, 'the nearest length there is');
   // the clip in the chat's storage: AVI until a window has made the MP4, and gone with the chat

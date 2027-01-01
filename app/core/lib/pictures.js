@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
 const download = require('./download');
 const longclip = require('./longclip');
+const cliplevel = require('./cliplevel');
 
 // One tested build, checked against its SHA-256. Newer builds change options often, so a new one is tested first.
 // The program is NOT signed: Smart App Control blocks it when that is on (see blockedText).
@@ -454,19 +455,19 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
     if (!dev) throw new Error('videos need a graphics card, and the engine found none');
     // A longer clip is made in parts, at the normal size. Any other number means the nearest length there is.
     const lengths = [5, ...(v.long || [])], want = Number(seconds) || 5;
-    const length = lengths.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a)), parts = length > 5 ? longclip.partsFor(length) : 1;
-    if (parts > 1) sharp = false;
+    const length = lengths.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a)), long = length > 5 ? longclip.planFor(prompt, length) : null;
+    if (long) sharp = false;
     const [width, height] = (v.sizes[shape] || v.sizes.landscape)[sharp ? 'sharp' : 'normal'];
-    const stages = parts > 1 ? Array(parts).fill(v.stages).flat() : sharp ? v.sharpStages : v.stages, total = stages.reduce((n, x) => n + x, 0);
+    const stages = long ? long.parts.flatMap(() => v.stages) : sharp ? v.sharpStages : v.stages, total = stages.reduce((n, x) => n + x, 0);
     fs.mkdirSync(tmp, { recursive: true });
-    const out = path.join(tmp, `${crypto.randomUUID()}.avi`), plan = parts > 1 ? out.replace(/avi$/, 'dgl') : '';
+    const out = path.join(tmp, `${crypto.randomUUID()}.avi`), plan = long ? out.replace(/avi$/, 'dgl') : '';
     try {
       for (let attempt = 1; ; attempt++) {
         if (await freeChatModel(MODELS[id].usesMiB).catch(() => false)) { log('[pictures] took the chat model off the graphics card for a video'); await new Promise(x => setTimeout(x, run ? 20 : 1500)); }
         if (signal && signal.aborted) throw new Error('stopped');
         let stage = -1, before = 0, steps = 0, gone = false;     // before: steps done in the earlier stages
         const seed = crypto.randomInt(2 ** 31), device = devices.length > 1 ? dev.id : '';
-        if (plan) fs.writeFileSync(plan, longclip.script({ files: { text: fileOf('ltxtext'), model: fileOf('ltx'), vae: fileOf('ltxvae'), audio: fileOf('ltxaudio') }, prompt, parts, width, height, sigmas: SIGMAS, seed, out, device }));
+        if (plan) fs.writeFileSync(plan, longclip.script({ files: { text: fileOf('ltxtext'), model: fileOf('ltx'), vae: fileOf('ltxvae'), audio: fileOf('ltxaudio') }, plan: long, width, height, sigmas: SIGMAS, seed, out, device }));
         const r = await exec(plan ? ['-M', 'dgl', '--script', plan, '-v', ...CARD_SHARE] : filmArgs(id, { prompt, width, height, sharp, out, seed, device }), { signal, onLine: l => {
           if (/device ?lost/i.test(l)) gone = true;
           if (/sampling started/.test(l)) { if (stage + 1 < stages.length) { before += stages[stage] || 0; stage++; steps = 0; } onProgress({ text: `Making the video, step ${before + 1} of ${total}`, done: before, total }); return; }
@@ -484,7 +485,8 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
         onProgress({ text: gone ? 'The graphics driver reset the card. Trying again' : 'The video engine stopped. Trying again' });
         await new Promise(x => setTimeout(x, run ? 50 : 3000));
       }
-      const seconds = (Date.now() - t0) / 1000, key = parts > 1 ? `${id}-${length}` : sharp ? `${id}-sharp` : id;
+      if (v.sound) { try { const db = cliplevel.levelFile(out, long ? long.cuts : []); if (db >= 1) log(`[pictures] made the clip's sound up to ${Math.round(db)} dB louder`); } catch (e) { log(`[pictures] the clip's sound stays as it is: ${e.message}`); } }
+      const seconds = (Date.now() - t0) / 1000, key = long ? `${id}-${length}` : sharp ? `${id}-sharp` : id;
       writeState({ seconds: { ...(readState().seconds || {}), [key]: Math.round(seconds) } });
       log(`[pictures] ${id}: ${width}x${height} in ${seconds.toFixed(1)} s`);
       return { file: out, width, height, seconds, sound: v.sound, length };
