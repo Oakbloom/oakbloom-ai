@@ -389,7 +389,7 @@ function oddRows(rows, worth = () => null) {
   rows.forEach((r, ri) => r.forEach((v, ci) => { if (typeof v === 'string' && v[0] !== '=' && /\]\s*,\s*\[|"\s*,\s*-?\d[\d.]*\s*\]/.test(v)) bits.push(`${colName(ci)}${ri + 1}`); }));
   if (bits.length) out.push(`Broken pieces of your call stand as text in ${bits.slice(0, 4).join(', ')}: a quote or a bracket was wrong there. Check the rows and make the file again under the same name.`);
   for (let h = 0; h < Math.min(rows.length, 15); h++) {
-    const at = re => rows[h].findIndex(v => typeof v === 'string' && re.test(v) && !/rate|total|cumul|sats|ack|extra|%/i.test(v)), p = at(/^\s*(?:monthly |loan )?(?:payment|betalning|annuitet|månadsbetalning|att betala|månadskostnad)/i), a = at(/^\s*(?:principal|amorti[sz]ation|amortering|capital)/i), i = at(/^\s*(?:interest|ränta)/i), b = at(/balance|remaining|restskuld|skuld|saldo|återstående/i);
+    const at = re => rows[h].findIndex(v => typeof v === 'string' && re.test(v) && !/rate|total|cumul|sats|ack|extra|%|#|(?<!\p{L})(?:no|nr|number|nummer|date|datum|day|dag|opening|start|starting|begin|beginning|before|ingående|början|före|ib)(?!\p{L})/iu.test(v)), p = at(/^\s*(?:monthly |loan )?(?:payment|betalning|annuitet|månadsbetalning|att betala|månadskostnad)/i), a = at(/^\s*(?:principal|amorti[sz]ation|amortering|capital)/i), i = at(/^\s*(?:interest|ränta)/i), b = at(/balance|remaining|restskuld|skuld|saldo|återstående/i);
     if (a < 0 || i < 0 || p < 0) continue;
     const list = []; for (let r = h + 1; r < rows.length && !isTotal(rows[r]); r++) { const x = [p, a, i].map(c => val(r, c)); if (x.every(n => n != null)) list.push([r, ...x, b < 0 ? null : val(r, b)]); }
     if (list.length < 6) break;
