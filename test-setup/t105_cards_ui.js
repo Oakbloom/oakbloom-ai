@@ -51,6 +51,8 @@ async function mine() {
   const pc = await computer({ ram: 63.9, card: 23.9, models: [Q.id, Q.uncensored.id], settings: { uncensored: true, uncensoredAccepted: 'x' }, drafter: true });
   await both(pc, 'now');
   let pg = await open(pc), q = card(pg, 'Qwen 4'), n = card(pg, 'Muse Glimmer 1.5');
+  check(/Best for questions and chat/.test(await text(q)) && /Best for files, code and CAD/.test(await text(n)) && !/Best for/.test(await text(card(pg, 'Gemma 4 12B'))) && /Changing takes about 20 seconds/.test(await text(pg.locator('#unc-about'))), '24 GB card: what Qwen 4 and Glimmer are best for');
+  check(/Speed Medium/.test(await text(n)), 'Glimmer has a speed');
   check(await q.evaluate(e => e.classList.contains('on')) && /In use/.test(await text(q)) && /OS.Software/.test(await text(q)), 'uncensored Qwen 4 in use, as before the update');
   check(await n.locator('button', { hasText: 'Download' }).count() === 1, 'Glimmer offers Download');
   await q.locator('[data-version="std"]').click();
@@ -134,11 +136,31 @@ async function fresh() {
   check(pc.settings().uncensored === true, 'the first model downloaded is used');
   await pg.context().close(); await pc.stop();
 }
+async function mem16() {
+  // A 24 GB card with 16 GB of memory: too little for Qwen 4, so the first guide sets up Glimmer (it said "too small").
+  const pc = await computer({ ram: 15.8, card: 23.9, models: [], settings: { welcomed: false } });
+  for (const c of ['light', 'dark']) {
+    const ctx = await (await b0).newContext({ viewport: { width: 1100, height: 760 }, colorScheme: c, deviceScaleFactor: 2 }), pg = await ctx.newPage(); pg.setDefaultTimeout(30000);
+    await pg.goto(pc.url); await pg.locator('#wl-go').waitFor(); await shot(pg, `mem16_guide_${c}`);
+    if (c === 'dark') {
+      check(/Muse Glimmer 1.5/.test(await text(pg.locator('#wl-plan'))) && !/too small/.test(await text(pg.locator('#welcome'))), '24 GB card, 16 GB memory: the guide offers Glimmer');
+      if (await pg.locator('#wl-voice').isChecked()) await pg.locator('#wl-voice').uncheck();
+      await pg.click('#wl-go'); await pg.waitForFunction(() => !document.getElementById('wl-go').disabled && wl.done); await pg.click('#wl-go'); await pg.waitForFunction(() => /^Ask Glimmer/.test(document.getElementById('input').placeholder));
+      check(!pc.settings().alt && (pc.ini()[N.id] || {})['ctx-size'] === '65536', 'downloaded and in use, without a stored choice');
+    }
+    await ctx.close();
+  }
+  const pg = await open(pc), n = card(pg, 'Muse Glimmer 1.5');
+  check(/Muse Glimmer 1.5/.test(await text(pg.locator('#picks .m-card').first())) && await n.locator('.in-use').count() === 1, 'Glimmer comes first and is in use');
+  check(!/Best for|Changing takes/.test(await text(pg.locator('#picks')) + await text(pg.locator('#unc-about'))) && /32 GB of memory/.test(await text(card(pg, 'Qwen 4').locator('.m-lack'))), 'no "Best for" where Qwen 4 does not run, and it says why');
+  await pg.context().close(); await pc.stop();
+}
 async function small() {
   // A 32 GB laptop: Glimmer greyed with the reason; the smaller Qwen 4.
   const pc = await computer({ ram: 31.7, card: 8, models: [S.id], settings: {} });
   await both(pc, 'small'); const pg = await open(pc), n = card(pg, 'Muse Glimmer 1.5');
   check(/Needs a graphics card with 24 GB./.test(await text(n)) && await n.locator('button').count() === 0, 'Glimmer is greyed with the reason, no buttons');
+  check(!/Best for/.test(await text(pg.locator('#picks'))) && await pg.locator('#swap-about').isHidden(), 'no "Best for" on a smaller card');
   check(await card(pg, 'Qwen 4').locator('.in-use').count() === 1, 'the smaller Qwen 4 is in use');
   check(await card(pg, 'Gemma 4 12B').count() === 0 && await card(pg, 'Gemma 4 E4B').locator('button', { hasText: 'Download' }).count() === 1 && /Fastest/.test(await text(card(pg, 'Gemma 4 E4B'))), 'the fast Gemma there is the E4B (2.107.2)');
   const r = await pg.evaluate(async id => (await api('/api/setup/model', { method: 'POST', body: JSON.stringify({ id }) })).status, N.id);
@@ -204,7 +226,7 @@ async function off() {
 }
 // The computers have their own Core, engine and data folder, so they run at the same time.
 (async () => {
-  const all = { mine, fromNano, fresh, small, laptop, laptop8, newCard, off, from1050 };
+  const all = { mine, mem16, fromNano, fresh, small, laptop, laptop8, newCard, off, from1050 };
   await Promise.all(Object.keys(all).filter(k => !process.env.ONLY || process.env.ONLY.split(',').includes(k)).map(k => all[k]()));
   await (await b0).close(); console.log(bad ? `${bad} failed` : 't105_cards_ui: ok', OUT); process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); kidsAll.forEach(k => k.kill()); process.exit(1); });
