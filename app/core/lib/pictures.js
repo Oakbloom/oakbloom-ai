@@ -80,7 +80,7 @@ const MODELS = {
   // needs: measured on an Arc B580 (12 GB) with 64 GB: about 11 GB of the card and 39 GB of memory while it works.
   ltx: { id: 'ltx', name: 'LTX-2.5', maker: 'Lightricks', license: 'LTX-2 Community', files: ['ltx', 'ltxvae', 'ltxaudio', 'ltxup', 'ltxtext'], usesMiB: 11000, needs: { vram: 11e9, ram: 60e9, say: '64 GB' },
     video: { fps: 24, frames: 121, sound: true, minutes: 4, sharpMinutes: 9, long: [15, 30], stages: [8], sharpStages: [8, 3], sizes: { landscape: { normal: [768, 512], sharp: [1280, 704] }, portrait: { normal: [512, 768], sharp: [704, 1280] } } },
-    typical: 240, does: 'Makes video clips with sound: 5 seconds, or 15 or 30 when you ask for it. Good at places, people, animals and things that move; not at text in the picture.',
+    typical: 240, does: 'Makes video clips with sound: 5 seconds, or 15 or 30 when you ask for it, with a cut to each scene. With FLUX.2 klein downloaded too, people look the same from scene to scene. Good at places, people, animals and things that move; not at text in the picture.',
     terms: 'Free for private use, and for companies with less than $10 million in yearly revenue. Say that a clip is made with AI when you share it.' },
   // Two models that work one after the other: the first lays out the movement, the second draws the detail. The two small
   // 4-step files make it do in 4 steps what takes 40 without them. About 11 GB of the card and 21 GB of memory.

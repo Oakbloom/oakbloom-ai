@@ -9,6 +9,10 @@ const tone = loud => { const all = loud.flatMap(([sec, d]) => Array.from({ lengt
   assert(most > 15 && most <= 26, String(most)); assert(Math.abs(db(s, 1, 2) + 26) < 1.5, 'lifted: ' + db(s, 1, 2)); assert(Math.abs(db(s, 4, 5) + 19) < 1.5, 'brought down: ' + db(s, 4, 5));
   assert(db(s, 7, 8) < -74, 'silence stays silence'); assert(Math.abs(s[3 * rate * 2]) < 400, 'nearly nothing at the cut, so no click');
 }
+{ // a scene that is silent for its first 0.6 s, after one with sound: the sound before rings on; a calm scene is left calm
+  const s = tone([[4, -25], [0.6, -72], [3.4, -25], [4, -60]]), was = db(s, 4.1, 4.3); level(s, 2, rate, [4, 8]);
+  assert(was < -70 && db(s, 4.1, 4.3) > -32, 'no hole: ' + db(s, 4.1, 4.3)); assert(db(s, 8.2, 8.5) < -40, 'the calm scene: ' + db(s, 8.2, 8.5));
+}
 { // one clip without cuts: what is loud stays as it is, and no peak goes over the top
   const s = tone([[3, -14]]), was = s.slice(); level(s, 2, rate); assert.deepStrictEqual(s.slice(rate, rate * 3), was.slice(rate, rate * 3));
   const q = tone([[2, -40]]); for (let i = 0; i < 400; i++) q[rate * 2 + i] = i % 4 < 2 ? 20000 : -20000;

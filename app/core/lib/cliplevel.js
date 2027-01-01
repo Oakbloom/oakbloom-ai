@@ -16,11 +16,32 @@ const liftFor = (db, lower) => {
   return way < 0 ? (lower ? way : 0) : Math.min(MOST, way) * Math.min(1, (db - SILENT) / (QUIET - SILENT));
 };
 
+// A scene that starts from a still picture can be silent until something moves, for half a second or so, and after a scene with
+// sound that is heard as a fault. There the end of the scene before rings on: its last moment backwards, which joins without
+// a click, fading out. Only where the scene before and the scene itself have sound.
+const HOLE = -48, HEARD = -42, LONGEST = 1;    // dB, dB and seconds
+function bridge(samples, channels, rate, edges) {
+  const loud = (a, b) => { let n = 0; for (let i = a * channels; i < b * channels; i++) n += samples[i] * samples[i]; return 10 * Math.log10(n / Math.max(1, (b - a) * channels) / 32768 ** 2); };
+  const hop = Math.round(rate * 0.1);
+  for (let e = 1; e + 1 < edges.length; e++) {
+    const at = edges[e], most = Math.round(rate * LONGEST);
+    if (at - edges[e - 1] < most * 2 || edges[e + 1] - at < most * 3) continue;
+    let gap = 0; while (gap < most && loud(at + gap, at + gap + hop) < HOLE) gap += hop;
+    if (gap < hop * 2 || gap >= most || loud(at - gap, at) < HEARD || loud(at + gap, at + gap + most) < HEARD) continue;
+    const over = Math.min(most, gap + hop);
+    for (let i = 0; i < over; i++) for (let c = 0; c < channels; c++) {
+      const to = (at + i) * channels + c, x = samples[to] + samples[(at - 1 - i) * channels + c] * Math.cos(i / over * Math.PI / 2);
+      samples[to] = Math.max(-32768, Math.min(32767, Math.round(x)));
+    }
+  }
+}
+
 // samples: Int16Array, channels side by side. cuts: seconds where a new scene begins. Changes samples; returns the most it lifted, in dB.
 function level(samples, channels, rate, cuts = []) {
   const total = Math.floor(samples.length / channels), hop = Math.round(rate * STEP);
   if (!total) return 0;
   const edges = [0, ...cuts.map(c => Math.round(c * rate)).filter(c => c > 0 && c < total), total];
+  bridge(samples, channels, rate, edges);
   const gain = new Float32Array(total);
   let most = 0;
   for (let e = 0; e + 1 < edges.length; e++) {
