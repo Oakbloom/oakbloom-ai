@@ -44,6 +44,27 @@ function besideBook(text, rows, books) {
   return out;
 }
 
+// The answer's table against the workbook it speaks of, row by row (seen: the months in the file right, 0.00 for three of them in the answer). Rows with
+// the same name and one number each in the file; one right and two wrong, or more, so that a table of something else is left alone.
+function otherThanBook(text, books) {
+  const rows = new Map(), put = (k, v) => rows.set(k, rows.has(k) ? null : v), key = s => String(s || '').replace(/\*\*|__|`/g, '').trim().toLowerCase();
+  for (const b of books || []) { let got; try { got = require('./sheetfix').read(b.buffer); } catch { continue; }
+    for (const s of got.sheets) { const by = new Map(); for (const c of s.cells.values()) { const r = /\d+$/.exec(c.ref)[0]; by.set(r, [...(by.get(r) || []), c]); }
+      for (const l of by.values()) { const w = l.filter(c => typeof c.value === 'string' && !c.hasFormula), n = l.filter(c => typeof c.value === 'number' || c.hasFormula); if (w.length === 1 && n.length === 1 && typeof n[0].value === 'number') put(key(w[0].value), n[0].value); } } }
+  for (const [head, ...list] of tablesOf(text, 3)) {
+    const same = [], off = []; if (head.length !== 2) continue;
+    for (const r of list) { const k = key(r[0]), v = rows.get(k), m = CELL.exec(key(r[1]).replace(/^\D{0,4}(?=\d)/, '')); if (v == null || !m) continue; const all = meanings(m[1]); if (!all.length) continue; (all.some(n => Math.abs(n / 100 - Math.abs(v)) <= (/[.,]\d{1,2}$/.test(m[1]) ? 0.006 : 0.51)) ? same : off).push([String(r[0]).replace(/\*\*/g, '').trim(), +v.toFixed(2)]); }
+    if (same.length && off.length > 1) return [...same, ...off].sort((a, b) => list.findIndex(r => key(r[0]) === key(a[0])) - list.findIndex(r => key(r[0]) === key(b[0])));
+  }
+  return [];
+}
+// A program in the answer, and "the result is 523.7", with nothing run: the number is a guess.
+function notRun(text, rows) {
+  const t = String(text || ''), at = rows.map(r => r.role).lastIndexOf('user'), ask = at < 0 ? '' : String(rows[at].content || '');
+  if (!/```(?:python|py)\n/.test(t) || rows.slice(at + 1).some(r => r.role === 'tool' && /^run_/.test((r.data && r.data.name) || '')) || /\b(?:code|kod\w*|python|script\w*|skript\w*|program\w*|function\w*|funktion\w*)\b|```/iu.test(ask)) return false;
+  return /(?<!\p{L})(?:result|answer|total|sum|output|resultat\w*|svaret|summan?)(?!\p{L})[^.\n]{0,40}\d/iu.test(t.replace(/```[\s\S]*?(?:```|$)/g, ' '));
+}
+
 // ---------- tables that count something ----------
 const TOTAL = /^[\s*_]*(?:grand\s+|order\s+|invoice\s+)?(?:total(?:t|s|er|a|summa)?|sum|summa|att betala|amount due|to pay)(?![\p{L}])/iu, SUBTOTAL = /^[\s*_]*(?:sub[- ]?total|delsumma|netto|net|summa exkl|total exkl|total excl|sum excl)/iu;
 const ONE = /\b(?:rate|price|per|each|unit|average|mean|percent|share|year|date|no|nr|pris|sats|snitt|andel|år|datum|styck|st|cost per|balance|saldo|left|kvar|remaining|cumulative|ackumulerat|week|vecka|age|ålder|score|time|tid|temp\w*)\b|(?:pris|lön|sats|rate)\b|%|[/à@#]/iu;
@@ -162,7 +183,7 @@ function putLines(text, lines, reply) {
   });
   return done.length ? { text: t, mended: done } : null;
 }
-function check({ text, rows, books, standing }) {
+function check({ text, rows, books, standing, canRun }) {
   const mended = [], wrong = []; let t = String(text || '');
   const put = (was, now) => { if (mended.some(m => m.was === was)) return; t = t.replace(WHOLE(was), now); mended.push({ was, now }); };
   const user = rows.filter(r => r.role === 'user' && !(r.data && r.data.auto)).pop(), swedish = require('./offertext').swedish(String((user && user.content) || ''));
@@ -190,6 +211,8 @@ function check({ text, rows, books, standing }) {
     if (wrong.length < 3) wrong.push({ tell: `"${d.said}": ${d.date} is a ${DAYS_EN[new Date(d.date).getUTCDay()]}. Check which of the two is meant.`, show: swedish ? `${d.said}: ${d.date} är en ${d.now.toLowerCase()}` : `${d.said}: ${d.date} is a ${d.now}` });
   }
   if (nothingDone(t, rows)) wrong.push({ tell: 'You wrote that it is changed, but no tool was used in this answer, so no file was changed. Change it now with your tools, or say plainly that it is not done.', show: swedish ? 'inget ändrades i någon fil i det här svaret' : 'no file was changed in this answer', again: true });
+  const book = otherThanBook(t, books); if (book.length) wrong.push({ tell: `The table in your answer is not what the workbook says. In the workbook: ${book.slice(0, 15).map(([k, v]) => `${k} ${v}`).join(', ')}.`, show: swedish ? `tabellen ovan stämmer inte med filen: ${book.slice(0, 15).map(([k, v]) => `${k} ${v}`).join(', ')}` : `the table above is not what the file says: ${book.slice(0, 15).map(([k, v]) => `${k} ${v}`).join(', ')}` });
+  if (canRun && notRun(t, rows)) wrong.push({ tell: 'You gave a program and a result, but the program was never run. Run it with run_python and answer with what it prints.', show: swedish ? 'programmet kördes aldrig, så resultatet är en gissning' : 'the program was never run, so the result is a guess', again: true });
   const gone = notThere(t, rows); if (gone.length) wrong.push({ tell: `You say that ${gone.join(' and ')} is there, but no step of this chat made it. Make it now with your tools, or name the file that is there.`, show: swedish ? `filen ${gone.join(', ')} finns inte` : `there is no file ${gone.join(', ')}`, again: true });
   const mine = rows.filter(r => r.role === 'user' && !(r.data && r.data.auto)), strange = foreignLetters(t, `${mine.map(r => r.content || '').join('\n')}\n${standing || ''}`, rows.filter(r => r.role !== 'assistant').map(r => `${r.content || ''} ${((r.data && r.data.files) || []).map(f => f.text || '').join(' ')}`).join('\n'));
   const other = otherLanguage(t, rows, standing); if (other) wrong.push({ tell: `The user wrote in ${other.from}, but your answer is in ${other.to}. Write the whole answer again in ${other.from}.`, show: '', again: true });
@@ -210,4 +233,4 @@ function inDocument(md) {
   const say = f => `${f.row}${f.col ? `, ${f.col}` : ''}: ${f.was}, but ${f.why} ${f.why.endsWith('price') ? 'gives' : 'add up to'} ${f.now}`;
   return { text: t, note: [set.length ? `Put right in the file: ${set.map(say).join('; ')}. Use these numbers in your answer.` : '', tell.length ? `Check the table: ${tell.map(say).join('; ')}. Mend it and what follows from it, and make the file again under the same name.` : '', daysNote(t), unfilled(t)].filter(Boolean).join('\n') };
 }
-module.exports = { check, inDocument, tableFaults, lostNumbers, toFill, nothingDone, besideBook, daysNote, foreignLetters, linesWith, putLines, otherLanguage, notThere };
+module.exports = { check, inDocument, tableFaults, lostNumbers, toFill, nothingDone, besideBook, otherThanBook, notRun, daysNote, foreignLetters, linesWith, putLines, otherLanguage, notThere };

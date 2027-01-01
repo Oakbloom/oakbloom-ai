@@ -1557,7 +1557,7 @@ async function run(opts) {
     // 2.224: the finished answer against what was really made (lib/proof.js): what can only be one thing is put right, the rest goes back to the model once.
     let doubt = null;
     if (!calls.length && !goesOn && !signal.aborted && String(last.content || '').trim() && !OFF.has('proof')) {
-      try { const now = rowsNow(); doubt = proof.check({ text: last.content, rows: now, books: await madeBooks(now), standing: [instructions, project && project.instructions, memories && JSON.stringify(memories)].filter(Boolean).join('\n') }); } catch (e) { console.log(`[proof] ${e.message}`); }
+      try { const now = rowsNow(); doubt = proof.check({ text: last.content, rows: now, books: await madeBooks(now), canRun: !bare && toolNames.includes('run_python'), standing: [instructions, project && project.instructions, memories && JSON.stringify(memories)].filter(Boolean).join('\n') }); } catch (e) { console.log(`[proof] ${e.message}`); }
       if (doubt && doubt.wrong.length && !noProof && !finalRound && !talk) {
         noProof = 1; proofAsk = { answer: last.content, tell: doubt.wrong.map(w => w.tell).join(' '), again: doubt.wrong.some(w => w.again) };
         console.log(`[proof] ${String(chatId).slice(0, 8)}: sent back: ${proofAsk.tell.slice(0, 300)}`);
@@ -1577,7 +1577,7 @@ async function run(opts) {
         last.content = doubt.text; emit({ type: 'mended', text: doubt.text, numbers: doubt.mended });
       }
       const notes = doubt && !talk ? [...doubt.wrong.map(w => w.show).filter(Boolean), ...(doubt.fill || []).map(f => `${doubt.swedish ? `att fylla i i ${f.name}` : `still to fill in, in ${f.name}`}: ${f.holes.slice(0, 6).join(', ')}`)] : [];
-      if (notes.length) { const note = `\n\n*Oakbloom: ${notes.map(n => n.replace(/[*_]/g, '\\$&')).join('; ')}.*`; last.content += note; emit({ type: 'text', text: note }); }
+      if (notes.length) { console.log(`[proof] ${String(chatId).slice(0, 8)}: said under the answer: ${notes.join('; ').slice(0, 300)}`); const note = `\n\n*Oakbloom: ${notes.map(n => n.replace(/[*_]/g, '\\$&')).join('; ')}.*`; last.content += note; emit({ type: 'text', text: note }); }
     }
     if (noProof) noProof = 2;
     if (noSave) noSave = 2;

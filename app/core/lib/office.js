@@ -329,7 +329,8 @@ function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere,
         if (empty && (v == null || v === '') && ci && !perOne(rows, ci, row) && [1, 2].every(k => ri - k >= top && !isTotal(rows[ri - k]) && counts(rows[ri - k][ci])) && row.some((x, i) => i !== ci && counts(x))) empty.push(colName(ci) + (ri + 1));
         return v;
       }
-      let from = ri; const above = [];
+      // 2.224: over one or two empty rows too (seen: 22200 typed for 22,199, with air above it, and nobody said a word)
+      let from = ri, air = 0; const above = []; while (air < 2 && from > top + 2 && (rows[from - 1] || []).every(x => x == null || (typeof x === 'string' && !x.trim()))) { from--; air++; } const end = ri - air;
       while (from > top && !isTotal(rows[from - 1]) && numOf(rows[from - 1][ci]) != null) { from--; above.push(numOf(rows[from][ci])); }
       // 2.224: an income on top of the costs is no part of them (seen: "add up to 50999", with the income in it, for 18,999).
       const named = r => String((r || []).find(x => x != null && x !== '') ?? ''); if (!INCOME.test(named(row))) while (above.length > 2 && INCOME.test(named(rows[from]))) { from++; above.pop(); }
@@ -340,10 +341,10 @@ function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere,
       const standing = /(?<!\p{L})(?:remaining|balance|debt|left|cumulative|running|saldo|kvar\p{L}*|återstående|skuld|ackumuler\p{L}*)(?!\p{L})/iu.test(String(rows[0][ci] ?? ''));
       // 2.204: the rows right above it alone may be what it adds up (the costs of a budget, with the income over them).
       const near = x => Math.abs(x - n) <= 0.005 + Math.abs(n) * 1e-9; let sum = above.reduce((a, b) => a + b, 0);
-      if (!near(sum)) { let part = above[0]; for (let k = 1; k < above.length; k++) { part += above[k]; if (near(part)) { sum = part; from = ri - k - 1; break; } } }
+      if (!near(sum)) { let part = above[0]; for (let k = 1; k < above.length; k++) { part += above[k]; if (near(part)) { sum = part; from = end - k - 1; break; } } }
       // None is right: the one that comes closest says more than the sum with the income in it (seen: 19000 for 18999).
       // (2.224: not in a list with more columns of numbers: there every row counts)
-      if (!near(sum) && rows[ri - 1].filter(counts).length < 2) { let part = above[0], best = Math.abs(sum - n), at = from; for (let k = 1; k < above.length; k++) { part += above[k]; if (Math.abs(part - n) < best && Math.abs(part - n) <= Math.abs(n) * 0.15) { best = Math.abs(part - n); sum = part; at = ri - k - 1; } } from = at; }
+      if (!near(sum) && rows[end - 1].filter(counts).length < 2) { let part = above[0], best = Math.abs(sum - n), at = from; for (let k = 1; k < above.length; k++) { part += above[k]; if (Math.abs(part - n) < best && Math.abs(part - n) <= Math.abs(n) * 0.15) { best = Math.abs(part - n); sum = part; at = end - k - 1; } } from = at; }
       if (!near(sum) && facts(rows, ri, ci)) return v;
       // 2.224: a typed total a hair beside its sum is that sum, rounded or counted wrong (seen: 19000 over 18999; the answer was put right, the file not).
       // Any other number may be the truer one, from amounts that stand there rounded: that is told.
