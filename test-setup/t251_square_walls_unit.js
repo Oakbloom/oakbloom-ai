@@ -60,6 +60,7 @@ ho = ho.cut(cq.Workplane('XY').pushPoints([(14, 12), (42, 12)]).circle(2.5).extr
 out['house_true'] = ho.val().Volume()
 cq.exporters.export(ho, 'house_in.stl', tolerance=0.005, angularTolerance=0.05)
 out['house'] = built('house_in.stl', 'house')
+out['house']['floor'] = sorted({(round(v.X, 4), round(v.Y, 4)) for v in cq.importers.importStep('house.step').val().Vertices() if abs(v.Y) < 1 and abs(v.Z) < 0.01})
 hx = [k for k in ('size_x', 'size_y') if abs(float(out['house'].get('sizes', {}).get(k, 0)) - 56) < 0.05]
 out['house_wide'] = changed('house', 'house_wide', **{hx[0]: 66.0}) if hx else {'err': 'no size of 56'}
 out['house_off'] = built('house_in.stl', 'house_off', 'runstretch')
@@ -90,6 +91,7 @@ if (process.env.OAK_TEST_DUMP) console.log(JSON.stringify(r, null, 1));
 { const g = r.house, w = r.house_wide, f = r.house_off, t = r.house_true;
   const is56 = z => ['size_x', 'size_y'].some(k => Math.abs(z.sizes[k] - 56) < 0.05);
   ok(!g.err && g.valid && is56(g) && Math.abs(g.volume - t) < 0.0005 * t, 'a house-shaped plate has the distance between its two sides as a size: ' + JSON.stringify([g.sizes, g.volume, t]));
+  ok(g.floor.length === 2 && g.floor.every(p => Math.abs(p[1]) < 0.005) && Math.abs(g.floor[0][0]) < 0.005 && Math.abs(g.floor[1][0] - 56) < 0.005, 'square in its scan, it is drawn square: the floor\'s two corners at 0 and 56 to 0.005 (they were 0.06 off, the drawing 0.11 degrees turned): ' + JSON.stringify(g.floor));
   // (10 mm wider: the walls' part grows by 10 x 26, the roof's by 10 x 18 / 2, times the thickness)
   ok(!w.err && w.valid && w.faces === g.faces && Math.max(w.box[0], w.box[1]) > 65.9 && Math.abs(w.volume - (g.volume + 6 * 10 * (26 + 9))) < 2, 'that size = 66: the sides 10 mm further apart, the roof stretched between them: ' + JSON.stringify([w, g.volume]));
   ok(!f.err && !is56(f) && f.faces === g.faces && Math.abs(f.volume - g.volume) < 1e-6 * g.volume, 'switched off (OAK_OFF=runstretch): the same part without that name: ' + JSON.stringify(f.sizes)); }

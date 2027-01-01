@@ -5724,8 +5724,10 @@ def snap(chains, log, axes=False, sides=False, true_=False):
                     t0 = 0.0 if sides and SQUARE and abs(t1_) < math.radians(0.3) and 'dironaxis' not in os.environ.get('OAK_OFF', '') else t1_
         # Add-on 1.5 ('wallpeak'): the maps stand the way a quarter or more of the part's upright surface stands to a tenth
         # of a degree: the outlines' lines, traced to a few tenths, are squared to that and not to their own mean.
-        # (only a direction clearly off, 0.15 degrees or more: nearer, the lines' own mean stays, as every part was built so far)
-        if true_ and SQUARE and math.radians(0.15) <= abs(t0) < math.radians(2.0) and 'wallpeak' not in os.environ.get('OAK_OFF', ''):
+        # (add-on 1.6: from 0.06 degrees on, was 0.15: a house-shaped plate, square in its scan, was drawn 0.11 degrees turned
+        # by its two roof lines, its floor's corners 0.06 off. Not nearer: the axes are known to be the walls' way to 0.03
+        # degrees only, and from 0.02 on a joint drawn 0.037 degrees off lost its good build, 154 -> 172 faces.)
+        if true_ and SQUARE and math.radians(0.06) <= abs(t0) < math.radians(2.0) and 'wallpeak' not in os.environ.get('OAK_OFF', ''):
             t0 = 0.0
         snap.t0 = float(t0)
         if axes and SQUARE and abs(t0) < math.radians(1.0):   # the maps are already turned to the part's walls: its axes are the main directions
@@ -6007,7 +6009,9 @@ def sharpen(chains, P, log, Np=None):
                         wb_ = w_ @ bis_
                         rr = (kk_ * wb_ + np.sqrt(np.maximum(kk_ ** 2 * wb_ ** 2 - (kk_ ** 2 - 1) * (w_ ** 2).sum(1), 0.0))) / (kk_ ** 2 - 1)
                         r = float(np.median(rr))
-                        if 1.2 <= r <= (12.0 if wide else 6.0 if SQ_ONLY else 8.0) and 0.5 * r * (1 if SQ_ONLY else math.sqrt(1 - cf_)) < qlen < 2.2 * r and (np.abs(rr - r) < (0.2 if SQ_ONLY else max(0.2, 0.06 * r))).mean() > (0.6 if wide else 0.75):
+                        # (add-on 1.6, 'cornermax': up to 8.25, was 8.0: a corner of exactly r 8 measured 7.996 or 8.001 by the
+                        # hair its walls were drawn at, and was made round or left as traced, r 8.12, by that hair)
+                        if 1.2 <= r <= (12.0 if wide else 6.0 if SQ_ONLY else 8.0 if 'cornermax' in os.environ.get('OAK_OFF', '') else 8.25) and 0.5 * r * (1 if SQ_ONLY else math.sqrt(1 - cf_)) < qlen < 2.2 * r and (np.abs(rr - r) < (0.2 if SQ_ONLY else max(0.2, 0.06 * r))).mean() > (0.6 if wide else 0.75):
                             cen = x + r * kk_ * bis_
                             # 2.138.2: or it is what it was drawn as, a straight face across the corner (a chamfer between
                             # walls at a wide angle lies within 0.2 of such a round almost everywhere: a clip's nose,
