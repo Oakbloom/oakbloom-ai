@@ -85,6 +85,7 @@ const SPOKEN_AGAIN = '\n\n[said out loud: answer in 1 to 4 spoken sentences, no 
 const sentAt = at => (at instanceof Date ? at : new Date(String(at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(at)) ? '' : 'Z')));
 // And how many slides were meant: "4 bilder" (Swedish for slides too) was taken for four drawings, which cost minutes, on six slides.
 const meant = r => { const n = require('./feasts').note(r.content, sentAt(r.at)), k = require('./pptx').slidesAsked(r.content); return (n && `\n\n${n}`) + (k ? `\n\n[${/(?:bild|bilder)(?!\p{L})/iu.test(r.content) ? '"Bilder" means slides here, not pictures: ' : ''}${k} slide${k > 1 ? 's' : ''} in all, the title slide counted]` : ''); };
+const noteTwice = rows => rows.slice(rows.map(r => r.role).lastIndexOf('user') + 1).filter(r => r.role === 'tool' && / slides in all, the title slide counted\.$/m.test(String(r.content))).length < 2;
 function sentTag(at, said = '') {
   const d = sentAt(at);
   if (isNaN(d)) return '';
@@ -1855,10 +1856,10 @@ async function run(opts) {
       if (!refused) done.push({ name: call.name, ok: connectors && connectors.has(call.name) ? !BP.failed(result) : result.ok !== false, text: result.text, notWritten: result.notWritten });
       // 2.209: the same document under a second name: the user finds two files, and the answer names one (seen with a translated contract).
       if (call.name === 'create_document' && args && result.ok && !refused) { const twin = sameDocument(tried, args); if (twin) result.text += `\nNote: ${twin}, made a moment ago in this answer, holds nearly the same ${/\.xlsx$/i.test(twin) ? 'rows, with the fault,' : 'text'} and is still there. Say in your answer that there are two files and which one to use.`; }
-      // 2.223: another number of slides than the user asked for: said once in an answer.
+      // 2.223: another number of slides than the user asked for: said at most twice in an answer (the first new one had the same number again).
       if (call.name === 'create_document' && args && result.ok && !refused && /\.pptx$/i.test(String(args.path || ''))) {
         const want = require('./pptx').slidesAsked((store.messages(chatId).filter(m => m.role === 'user').pop() || {}).content), got = +(/presentation, (\d+) slides?/.exec(String(result.text)) || [])[1];
-        if (want && got && want !== got && !tried.some(t => / slides in all, the title slide counted/.test(String(t.text)))) result.text += `\nNote: the user asked for ${want} slide${want > 1 ? 's' : ''} and this file has ${got}. Make it again under the same name with ${want} slides in all, the title slide counted.`;
+        if (want && got && want !== got && noteTwice(store.messages(chatId))) result.text += `\nNote: the user asked for ${want} slide${want > 1 ? 's' : ''} and this file has ${got}. Make it again under the same name with ${want} slides in all, the title slide counted.`;
       }
       tried.push({ name: call.name, args, ok: result.ok, text: result.text, setup: result.setup, notWritten: !!refused || result.notWritten, made: !!(result.file || (result.files && result.files.length)), bad: !!(result.faults && result.faults.length) || /^\d+ error/.test(String(result.summary || '')), onComputer });
       let sketchEnd;                                         // 2.130: where the sketches end in the result of a finished build
@@ -1940,4 +1941,4 @@ async function run(opts) {
   emit({ type: 'done', stats: totals() });
 }
 
-module.exports = { saysDone, ownMesh, builtDesigns, plainEdit, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, othersFile, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
+module.exports = { noteTwice, saysDone, ownMesh, builtDesigns, plainEdit, sameDocument, editedTwice, asksWhyNot, run, RESEARCH_CHARS, spelledCall, jsonCall, noNote, reasonOf, continuesText, missedRemember, unopenedAddress, idleMemory, speaksOfFormulas, isNotes, SENT_COPY, searchTools, checkArgs, isGuide, claimsMissingFile, claimsMissingStep, rebuiltPart, finishedStep, overScan, sameDef, openDesign, othersFile, toModelMessages, systemPrompt, sentTag, resolveName, closestTools, readResult, toolHelp, READ_RESULT, TOOL_HELP, APP_HELP, ABOUT, ABOUT_TERMINAL, MAX_ROUNDS, CONTEXT_CHARS };
