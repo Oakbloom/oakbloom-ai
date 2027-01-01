@@ -16,6 +16,20 @@ const SOFT_3D = '--enable-unsafe-swiftshader';
 // not know these names. Of two --disable-features on one command line only the last counts: add to this one.
 const NO_SIGN_IN = '--disable-features=msImplicitSignin,msForceBrowserSignIn';
 
+// 2.221: On Windows, Edge, Chrome and Brave find out if the user's Windows password is blank by trying to sign in with an empty one, and keep the
+// answer in the profile's "Local State" (Chromium: CheckBlankPasswordWithPrefs). In a new profile every start is one failed sign-in, and ten of
+// them within ten minutes of each other lock the user's Windows account. So the answer is there before the browser starts: not blank, and asked
+// later than any change of the password (microseconds since 1601, written as text). Nothing that a hidden browser does depends on it.
+function noPasswordTry(profileDir, win = process.platform === 'win32') {
+  if (!win) return;
+  const file = path.join(profileDir, 'Local State'); let state = {};
+  try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* a new profile */ }
+  if (!state || typeof state !== 'object' || Array.isArray(state)) state = {};
+  const inTenYears = (BigInt(Date.now()) + 11644473600000n + 315360000000n) * 1000n;
+  state.password_manager = { ...state.password_manager, os_password_blank: false, os_password_last_changed: String(inTenYears) };
+  fs.mkdirSync(profileDir, { recursive: true }); fs.writeFileSync(file, JSON.stringify(state));
+}
+
 function browserPath() {
   if (process.env.OAK_BROWSER) return process.env.OAK_BROWSER;
   const pf = process.env.ProgramFiles || 'C:\\Program Files', pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
@@ -103,6 +117,7 @@ async function look({ file, url, press = false, keys = [], click = false, wait =
   const target = url || require('node:url').pathToFileURL(file).href;
   fs.rmSync(profileDir, { recursive: true, force: true });
   fs.mkdirSync(profileDir, { recursive: true });
+  noPasswordTry(profileDir);
   const args = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--disable-sync', NO_SIGN_IN, '--disable-background-networking', '--mute-audio', SOFT_3D, '--hide-scrollbars', `--window-size=${width},${height}`,
     // "<-loopback>": this computer's own addresses go through the proxy too, not around it.
@@ -270,7 +285,7 @@ function sweepProfiles(dataDir, { tmp = os.tmpdir(), now = Date.now() } = {}) {
   return gone;
 }
 
-module.exports = { sweepProfiles, look, browserPath, keyInfo, SOFT_3D, NO_SIGN_IN, oneColour };
+module.exports = { sweepProfiles, look, browserPath, keyInfo, SOFT_3D, NO_SIGN_IN, noPasswordTry, oneColour };
 
 // ---------- the tool the model uses ----------
 const DEF = { type: 'function', function: { name: 'look_at_page',

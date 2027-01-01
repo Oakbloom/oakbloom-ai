@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
-const { browserPath, SOFT_3D, NO_SIGN_IN } = require('./preview');
+const { browserPath, SOFT_3D, NO_SIGN_IN, noPasswordTry } = require('./preview');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const WIDTH = 1300, HEIGHT = 950;
@@ -38,6 +38,7 @@ function make({ dataDir, log = () => {} }) {
     let child, info = null;
     const start = async () => {
       try { fs.rmSync(portFile, { force: true }); } catch {}
+      noPasswordTry(profileDir);
       const c = child = spawn(exe, args, { windowsHide: true, stdio: 'ignore' });
       // The process started here may hand over to a browser it relaunches and exit at once (seen with Edge): the port file
       // is what tells that a browser is up, so it is waited for a little longer after that exit too.
