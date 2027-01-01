@@ -117,7 +117,8 @@ const NAMES = { 'sv-SE': 'Swedish', 'en-GB': 'English', 'de-DE': 'German', 'nb-N
 function otherLanguage(text, rows, standing) {
   const users = rows.filter(r => r.role === 'user' && !(r.data && r.data.auto)).map(r => ({ said: String(r.content || ''), d: r.data || {} })), ask = users[users.length - 1]; if (!ask || ask.said.length > 1500) return null;
   const said = String(text || '').replace(/```[\s\S]*?(?:```|$)/g, ' ').replace(/^\s*[>|].*$/gm, ' ').replace(/"[^"\n]*"|“[^”\n]*”/g, ' '); if ((said.match(/\p{L}{2,}/gu) || []).length < 40) return null;
-  const from = textLang(ask.said), to = textLang(said); if (!from || !to || from === to || (from !== 'en-GB' && to !== 'en-GB')) return null;
+  const own = ask.said.replace(/["“”„«»][^"“”„«»\n]+["“”„«»]|(?<!\p{L})['‘’][^'‘’\n]+['‘’](?!\p{L})|```[\s\S]*?(?:```|$)/gu, ' ');   // 'What does "jag har inte tid" mean?' is English
+  const from = textLang(own), to = textLang(said); if (!from || !to || from === to || (from !== 'en-GB' && to !== 'en-GB')) return null;
   if (LANGUAGE.test(`${users.map(u => u.said).join('\n')}\n${standing || ''}`) || users.some(u => (u.d.files || []).some(f => textLang(f.text) === to) || (u.d.images || []).length)) return null;
   if (users.some(u => u.said.split(/\n+/).some(p => { const l = textLang(p); return l === to; }))) return null;
   return { from: NAMES[from], to: NAMES[to] };
@@ -127,8 +128,9 @@ function notThere(text, rows) {
   const t = String(text || '').replace(/```[\s\S]*?(?:```|$)/g, ' '), known = rows.filter(r => r.role !== 'assistant').map(r => `${r.content || ''} ${JSON.stringify(r.data || {})}`).join('\n').toLowerCase(), out = [];
   if (!rows.some(r => r.role === 'tool')) return out;
   for (const m of t.matchAll(/(?:\*\*|`)([\p{L}\p{N}][\p{L}\p{N} _().-]{0,60}\.(?:zip|docx|xlsx|pptx|pdf|png|jpe?g|csv|mp4|stl|step))(?:\*\*|`)/giu)) {
-    const line = t.slice(t.lastIndexOf('\n', m.index) + 1, m.index), name = m[1].toLowerCase(); if (known.includes(name) || known.includes(name.replace(/ /g, '%20'))) continue;
-    if (/\b(?:saved?|created|made|packed|ready|here (?:is|are)|attached|sparat|sparad\w*|skapat|skapad\w*|gjort|packat|klar\w*|här (?:är|finns)|bifogad\w*)\b/iu.test(line) && !/\b(?:can|could|if|would|for example|kan|kunde|om|skulle|till exempel|t\.ex)\b/iu.test(line)) out.push(m[1]);
+    // the sentence it stands in: an offer or a question is no claim ("want me to save this as `x.step`?")
+    const line = t.slice(t.lastIndexOf('\n', m.index) + 1, m.index).split(/[.!?:]\s+(?=\p{Lu})/u).pop(), rest = /^[^\n]*?(?:[.!?](?=\W*(?:\s|$))|\n|$)/u.exec(t.slice(m.index + m[0].length))[0], name = m[1].toLowerCase(); if (known.includes(name) || known.includes(name.replace(/ /g, '%20'))) continue;
+    if (!/\?\s*$/.test(rest) && /\b(?:saved?|created|made|packed|ready|here (?:is|are)|attached|sparat|sparad\w*|skapat|skapad\w*|gjort|packat|klar\w*|här (?:är|finns)|bifogad\w*)\b/iu.test(line) && !/\b(?:can|could|if|would|want|shall|should|for example|such as|like|e\.g|kan|kunde|om|skulle|ska|vill|till exempel|t\.ex)\b/iu.test(line)) out.push(m[1]);
   }
   return [...new Set(out)];
 }

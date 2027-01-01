@@ -115,6 +115,11 @@ b = make([['A', 'B'], [2, 3], ['=[A2]*B2', 1]]); assert.equal(b.at('A3')[0], 'A2
 const own = rows => (sheet.finish(office.makeXlsx([{ name: 'H', rows, asTyped: true }])) || {}).note || '', PAY = (h, p) => [['Name', 'Hours', 'Rate', 'Pay'], ['A', 40, 150, 6000], ['B', 37.5, 120, 4500], ['C', 10, 53.75, 537.5], ['Total', h, null, p]];
 assert.equal(own(PAY(87.5, 11037.5)), ''); assert.match(own(PAY(97.5, 21037.5)), /^Check the totals: B5 says 97\.5, .*87\.5.*D5 says 21037\.5, .*11037\.5/);
 assert.match(own([['N', 'H'], ['A', '"=SUM(B3:B4)"'], ['B', 2]]), /^Written as text/);
+assert.match(own([['N', 'H', 'R', 'Pay'], ['A', 32, 210, '=B2*C2'], ['B', 17.5, 185, '=B3*C3'], ['C', 40, 240, 9600], ['D', 8, 185, 1480], ['Total', 97.5, null, 11037.5]]), /D6 says 11037\.5, but the numbers above it add up to 21037\.5 \(=SUM\(D2:D5\)\)/, 'formulas over typed numbers are part of the sum');
+const mixed = make([['N', 'H', 'Pay'], ['A', 32, '=B2*10'], ['B', 17.5, 50], ['C', 40, 60], ['Total', 89.5, 430]]); assert(!/Check the total/.test(mixed.note), 'not known: not told');
+assert.match(own([['A', 'B', 'C'], [2, 3, '=[A2]*B2']]), /square brackets around a cell: C2 \(=\[A2\]\*B2\)/); assert.equal(own([['Item', 'Rest'], ['Table1', '=SUM(Table1[Cost])']]), '');
+assert.match(own([['Item', 'kr'], ['Income', 32000], ['Rent', 11500], ['Food', 4800], ['Remaining', '=SUM(B3:B4)']]), /Check what is left: B5/);
+assert.match(sheet.finish(live0().subarray(0, 300)).note, /broken/); function live0() { return office.makeXlsx([{ name: 'a', rows: [[1, 2]] }]); }
 // conditions that fit no row
 const sales = f => office.build({ path: 's.xlsx', sheets: [{ name: 'S', rows: [['Date', 'What', 'Kr'], ['2026-01-05', 'Tea', 100], ['2026-01-31', 'Coffee', 50], ['2026-02-02', 'tea pot', 70]] }, { name: 'M', rows: [['Month', 'Kr'], ['January', f]] }] }).note;
 assert.match(sales('=SUMIFS(S!C:C,S!A:A,"2026-01-*")'), /M!B2 = 0.*finds no row: .*">="&DATE\(2026,1,1\) and "<"&DATE\(2026,2,1\)/s);
@@ -140,8 +145,11 @@ assert.equal(look('I changed the colour because blue is calmer.', [...PAGE, user
 const EN = 'I have made the budget for you. It shows that the costs are 22,199 kr a month and that you have 9,801 kr left when all of it is paid. You can change the numbers in the sheet, and the sums will follow by themselves when you do.';
 const other = (ask, more, t = EN) => (proof.otherLanguage(t, [user(ask, more)]) || {}).to, SV_ASK = 'Gör en budget åt mig i Excel, jag har 32000 kr och det ska vara för en månad';
 assert.equal(other(SV_ASK), 'English'); assert.equal(other(SV_ASK + ', på engelska'), undefined); assert.equal(other(SV_ASK, { files: [{ text: EN }] }), undefined); assert.equal(other(`Rätta det här och gör det bättre för mig:\n\n${EN}`), undefined); assert.equal(other('Make a budget for me and put it in Excel with the costs'), undefined);
+assert.equal(other('What does "jag har inte tid att komma" mean in this text that I got from her?', {}, 'Det betyder att hon inte har tid att komma, och det är ett vanligt sätt att säga det på. Det kan också vara ett sätt att säga nej utan att det låter hårt, så att du inte ska bli ledsen för det som hon har skrivit till dig.'), 'Swedish');
+assert.equal(other('What does "jag har inte tid att komma" mean?'), undefined);
 const ZIP = [user('pack my pictures'), did('run_python', { code: 'x' }, 'saved pictures.zip')];
-assert.deepEqual(proof.notThere('It is saved in **pictures.zip**.', ZIP), []); assert.deepEqual(proof.notThere('It is saved in **photos.zip**.', ZIP), ['photos.zip']); assert.deepEqual(proof.notThere('You can save it as **photos.zip**.', ZIP), []);
+assert.deepEqual(proof.notThere('It is saved in **pictures.zip**.', ZIP), []); assert.deepEqual(proof.notThere('It is saved in **photos.zip**.', ZIP), ['photos.zip']); for (const t of ['Want me to save this as a separate copy (e.g. `l-foot-7.zip`)?', 'The part is made. Want me to also save this longer version under a separate name (e.g. `bracket-x63.zip`) so both are kept?', 'It is saved. Ska jag packa dem i **bilder.zip**?', 'Everything is saved here. Should I pack it as `all.zip`?']) assert.deepEqual(proof.notThere(t, ZIP), [], t);
+assert.deepEqual(proof.notThere('You can save it as **photos.zip**.', ZIP), []);
 const LEASE = 'Rent 8,450 kr, deposit 16,900 kr, 10 kg, 3 months, 2026-03-01';
 assert.deepEqual(proof.lostNumbers(LEASE, 'Hyra 8 450 kr, deposition 16 400 kr, 10 kg, 2026-03-01', 'Translate this to Swedish'), ['16,900']);
 assert.deepEqual(proof.lostNumbers(LEASE, 'Hyra 8 450 kr, deposition 16.900 kr, 10 kg, 2026-03-01', 'Translate this to Swedish'), []); assert.deepEqual(proof.lostNumbers(LEASE, 'Hyra 8 450 kr', 'Make a short summary in Swedish'), []);

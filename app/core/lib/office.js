@@ -331,19 +331,22 @@ function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere,
       // 2.224: an income on top of the costs is no part of them (seen: "add up to 50999", with the income in it, for 18,999).
       const named = r => String((r || []).find(x => x != null && x !== '') ?? ''); if (!INCOME.test(named(row))) while (above.length > 2 && INCOME.test(named(rows[from]))) { from++; above.pop(); }
       if (above.length < 2) return v;
+      // 2.224: with formulas over these numbers the sum is more than them: not told (seen: "add up to 11080 (=SUM(D4:D5))" where D2 and D3 were formulas).
+      const more = from > top && !isTotal(rows[from - 1]) && numOf(rows[from - 1][ci]) == null && counts(rows[from - 1][ci]);
       // 2.204: the rows right above it alone may be what it adds up (the costs of a budget, with the income over them).
       const near = x => Math.abs(x - n) <= 0.005 + Math.abs(n) * 1e-9; let sum = above.reduce((a, b) => a + b, 0);
       if (!near(sum)) { let part = above[0]; for (let k = 1; k < above.length; k++) { part += above[k]; if (near(part)) { sum = part; from = ri - k - 1; break; } } }
       // None is right: the one that comes closest says more than the sum with the income in it (seen: 19000 for 18999).
-      if (!near(sum)) { let part = above[0], best = Math.abs(sum - n), at = from; for (let k = 1; k < above.length; k++) { part += above[k]; if (Math.abs(part - n) < best && Math.abs(part - n) <= Math.abs(n) * 0.15) { best = Math.abs(part - n); sum = part; at = ri - k - 1; } } from = at; }
+      // (2.224: not in a list with more columns of numbers: there every row counts)
+      if (!near(sum) && rows[ri - 1].filter(counts).length < 2) { let part = above[0], best = Math.abs(sum - n), at = from; for (let k = 1; k < above.length; k++) { part += above[k]; if (Math.abs(part - n) < best && Math.abs(part - n) <= Math.abs(n) * 0.15) { best = Math.abs(part - n); sum = part; at = ri - k - 1; } } from = at; }
       if (!near(sum) && facts(rows, ri, ci)) return v;
       // 2.224: a typed total a hair beside its sum is that sum, rounded or counted wrong (seen: 19000 over 18999; the answer was put right, the file not).
       // Any other number may be the truer one, from amounts that stand there rounded: that is told.
-      if (!near(sum) && !asTyped && above.length > 2 && Math.abs(n - sum) <= Math.abs(sum) * 0.003 && n % 10 === 0 && +sum.toFixed(6) % 10 !== 0) {
+      if (!near(sum) && !more && !asTyped && above.length > 2 && Math.abs(n - sum) <= Math.abs(sum) * 0.003 && n % 10 === 0 && +sum.toFixed(6) % 10 !== 0) {
         const formula = `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})`; if (fixed) fixed.push(`${colName(ci)}${ri + 1} said ${n} and is now ${formula}, ${+sum.toFixed(6)}`);
         return { formula, value: +sum.toFixed(6), was: n, format: v && v.format };
       }
-      if (!near(sum)) { if (wrong) wrong.push({ cell: colName(ci) + (ri + 1), n, sum: +sum.toFixed(6), formula: `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})` }); return v; }
+      if (!near(sum)) { if (wrong && !more) wrong.push({ cell: colName(ci) + (ri + 1), n, sum: +sum.toFixed(6), formula: `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})` }); return v; }
       if (asTyped) return v;
       const formula = `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})`;
       if (made) made.push(`${colName(ci)}${ri + 1} ${formula}`);
@@ -372,11 +375,13 @@ function whatIsLeft(rows, fixed) {
   });
 }
 // 2.224: the same look at a sheet that a program wrote: totals typed as numbers that are not the sum above them, and formulas kept as text.
-function inPrograms(rows) {
-  const wrong = [], texts = []; withTotals(rows, { wrong, asTyped: true });
+// worth(row, column): what a formula comes to, or null.
+function inPrograms(rows, worth = () => null) {
+  const wrong = [], texts = [], odd = []; withTotals(rows.map((r, ri) => (isTotal(r) ? r : r.map((v, ci) => (v && v.formula ? worth(ri, ci) ?? v : v)))), { wrong, asTyped: true });
+  rows.forEach((r, ri) => r.forEach((v, ci) => { if (v && v.formula && /(?<![\p{L}\p{N}_\]'.])\[(?:\$?[A-Z]{1,3}\$?\d+|[A-Z]+\()/iu.test(v.formula)) odd.push(`${colName(ci)}${ri + 1} (=${v.formula.slice(0, 30)})`); }));
   rows.forEach((r, ri) => r.forEach((v, ci) => { if (typeof v === 'string' && /^\s*["']?=\s*(?:[A-Z]{2,}\(|[A-Z]{1,2}\d+\s*[-+*/])/.test(v)) texts.push(`${colName(ci)}${ri + 1} (${v.trim().slice(0, 30)})`); }));
   const off = wrong.filter(w => { const m = /^([A-Z]+)(\d+)$/.exec(w.cell); return !perOne(rows, colOf(m[1]), rows[m[2] - 1]); });
-  return { texts, wrong: off };
+  return { texts, odd, wrong: off, income: incomeLeftOut(rows) };
 }
 // The number Excel sees in a typed cell (see cell above).
 const typedNumber = v => {
@@ -391,7 +396,7 @@ const LEFT = /^\s*(?:(?:money|amount|what(?:'s| is))\s+)?(?:remaining|left|balan
 function incomeLeftOut(rows) {
   const found = [], label = r => (Array.isArray(r) ? r.find(v => v != null && v !== '') : null);
   rows.forEach((r, ri) => { if (LEFT.test(String(label(r) ?? ''))) r.forEach((v, ci) => {
-    const f = String((v && typeof v === 'object' ? v.formula : v) ?? '').replace(/\$/g, ''), m = /^\s*=\s*SUM\(\s*([A-Z]{1,3})(\d+)\s*:\s*([A-Z]{1,3})(\d+)\s*\)\s*$/i.exec(f), me = colName(ci);
+    const f = String((v && typeof v === 'object' ? v.formula : v) ?? '').replace(/\$/g, ''), m = /^\s*=?\s*SUM\(\s*([A-Z]{1,3})(\d+)\s*:\s*([A-Z]{1,3})(\d+)\s*\)\s*$/i.exec(f), me = colName(ci);
     if (!m || m[1].toUpperCase() !== me || m[3].toUpperCase() !== me || +m[4] > ri || +m[2] < 2) return;
     const above = rows[+m[2] - 2]; if (Array.isArray(above) && INCOME.test(String(label(above) ?? '')) && numOf(above[ci]) > 0) found.push({ cell: me + (ri + 1), formula: f.trim(), income: me + (+m[2] - 1) });
   }); });
