@@ -37,6 +37,6 @@ function note(text, at) {
   const today = utc(now.getFullYear(), now.getMonth() + 1, now.getDate()), years = [...new Set([...t.matchAll(/(?<![\d.,/-])(20\d\d)(?![\d/]|[.,-]\d)/g)].map(m => +m[1]))];
   const hits = FEASTS.filter(f => new RegExp(`(?<!\\p{L})(?:${f[2].source})`, 'iu').test(t)); if (!hits.length || hits.length > 4 || years.length > 3) return '';
   const days = hits.flatMap(([name, where, , day]) => (years.length ? years : [day(today.getUTCFullYear()) < today ? today.getUTCFullYear() + 1 : today.getUTCFullYear()]).map(y => `${name}${where ? ` (${where})` : ''}: ${said(day(y))}`));
-  return `[From Oakbloom's calendar, not from the user: ${days.join('; ')}]`;
+  return `[The right date, worked out by Oakbloom: ${days.join('; ')}]`;
 }
 module.exports = { note, easter };
