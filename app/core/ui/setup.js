@@ -290,7 +290,7 @@ async function refreshUpgrade() {
     c.append(el('p', null, `${n.pinned.map(modelName).join(', ')} ${n.pinned.length === 1 ? 'has' : 'have'} a fixed split between the graphics card and the memory, made for the old hardware. Oakbloom can work it out again.`));
     act.append(button('Work it out again', 'btn-main', () => upgradeDo('unpin', 'Done. It is used the next time the model loads.')));
   }
-  const big = s.model;   // 2.218: the card's driver came after the set-up, which had picked the small model
+  const big = (s.alts || []).find(a => a.auto) || s.model;   // 2.218: the card's driver came after the set-up, which had picked the small model
   if (n.gpu && big && big.fits && !big.installed && /gemma-4-E4B/i.test(s.defaultModel || '')) c.append(el('p', null, `${big.name} fits this computer now and gives better answers. Download it below (${fmtGB(big.bytes)}). Until then ${modelName(s.defaultModel)} goes on answering.`));
   if (n.nvidia && s.engine && (LINUX ? s.engine.cudaBuild === false : s.engine.backend !== 'CUDA')) {
     c.append(el('p', null, 'The engine has a faster version for Nvidia cards.'));
@@ -327,6 +327,7 @@ function drawModels(s, win, installing) {
   // 2.107: this computer's own model comes first (Qwen 4, or Gemma 4 E4B on a graphics card below 8 GB).
   const all = [s.model, ...(s.alts || [])].filter(Boolean).sort((a, b) => !!b.auto - !!a.auto), first = all.find(m => m.fits !== false);
   for (const m of all) box.append(modelCard(s, m, total, win, m === first));
+  $('swap-about').hidden = !all.some(m => m.best);
 }
 function modelCard(s, m, total, win, first) {
   const u = m.uncensored, name = shortName(m), o = m === s.model ? m.other : null;   // Qwen 4's sizes are one card; Gemma's other size is another model
@@ -344,7 +345,9 @@ function modelCard(s, m, total, win, first) {
   if (m.speed) bar('Speed', m.speed.pct, m.speed.text, m.speed.pct ? 'How soon an answer is ready, compared with the other models' : 'Not measured in Oakbloom yet on a graphics card like this');
   bar('Memory', total ? v.bytes / total * 100 : 50, fmtGB(v.bytes), total ? `Of the ${fmtGB(total)} this computer has (memory and graphics card)` : 'Memory it needs');
   const about = m === s.model && m.size === 'smaller' && m.fits !== false ? `${m.blurb} Uses most of this computer's memory: slow with a big program open next to it.` : m.blurb;   // 2.100.1
-  card.append(bars, el('div', 'quiet small m-text', about));
+  const does = el('div', 'quiet small m-text');
+  if (m.best) does.append(el('div', 'm-best', m.best));
+  does.append(about); card.append(bars, does);
   if (none) { card.append(el('div', 'small m-lack', m.lack || `Needs ${m.needs}.`)); return card; }
 
   if (u) {
@@ -677,7 +680,7 @@ function welcomePicturesBytes() {
 function showWelcome(s) {
   wl.s = s; setupInfo = s;
   const h = s.hardware || {};
-  wl.pick = (s.alts || []).find(a => a.auto) || s.model || null;   // this computer's own model (2.107: Gemma 4 E4B below 8 GB)
+  wl.pick = (s.alts || []).find(a => a.auto) || s.model || null;   // this computer's own model (setup.autoFor)
   wl.tiny = s.listener || null;   // listening (whisper.cpp, 2.81)
   // 2.218: an Nvidia card without its driver: say so before the small model is downloaded, and how to get the card going.
   const waits = !h.error && h.waits;

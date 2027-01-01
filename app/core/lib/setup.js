@@ -208,7 +208,7 @@ const total = h => vram(h) + ((h && h.ram) || 0);
 const BIG_TOTAL = 46 * GiB;
 const enough = h => ((h && h.ram) || 0) >= 31 * GiB && vram(h) >= 7.5 * GiB;
 const MODEL = { id: 'unsloth/Qwen4-35B-A3B-GGUF:Q4_K_M', name: 'Qwen 4 35B-A3B', quant: 'Q4_K_M', size: 'larger', vision: true, approxBytes: 36.08e9,
-  maker: 'Alibaba', speed: { pct: 26, text: 'Medium' }, blurb: 'Very good answers and tool use. Sees images.',
+  maker: 'Alibaba', speed: { pct: 26, text: 'Medium' }, best: 'Best for questions and chat', blurb: 'Very good answers and tool use. Sees images.',
   needs: 'a graphics card with 8 GB, and graphics card and memory together of about 46 GB (for example 16 GB + 32 GB, or 64 GB of memory)',
   fits: h => enough(h) && total(h) >= BIG_TOTAL,
   // The one switch left (2.35, kept in 2.71): the same model with its refusals taken out by OS-Software
@@ -221,7 +221,7 @@ const MODEL = { id: 'unsloth/Qwen4-35B-A3B-GGUF:Q4_K_M', name: 'Qwen 4 35B-A3B',
 // 2.100: the same model, smaller (Unsloth UD-IQ4_XS: 20.52 + 11.52 GB + 0.90 GB vision), for 8-15 GB cards with 32 GB.
 // Its uncensored version is the same Heretic v3 in UD-IQ4_XS (same sizes; part 2 is byte for byte Unsloth's shared part).
 const SMALL = { id: 'unsloth/Qwen4-35B-A3B-GGUF:IQ4_XS', name: 'Qwen 4 35B-A3B', quant: 'IQ4_XS', size: 'smaller', vision: true, approxBytes: 32.94e9,
-  maker: 'Alibaba', speed: { pct: 26, text: 'Medium' }, blurb: 'Very good answers and tool use. Sees images.',
+  maker: 'Alibaba', speed: { pct: 26, text: 'Medium' }, best: 'Best for questions and chat', blurb: 'Very good answers and tool use. Sees images.',
   needs: 'a graphics card with 8 GB and 32 GB of memory',
   fits: h => enough(h),
   uncensored: { id: 'OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF:IQ4_XS', by: 'OS-Software', quant: 'UD-IQ4_XS', approxBytes: 32.94e9 } };
@@ -235,15 +235,17 @@ const pickFor = h => (!h || h.error || MODEL.fits(h) ? MODEL : SMALL);
 // 2.117 (2026-12-23): Muse Glimmer 1.5 30B instead of Mistral 5 Nano, which made mistakes and was very slow on the test PC.
 // Meta's own files, trained for 4 bits: 15.69 GB + 1.66 GB picture file + 1.88 GB guess-ahead file (DFlash-2). Every word
 // goes through the whole model (it is not a mixture of experts like Qwen 4), so it is only quick when all of it is on the
-// graphics card: with 24 GB. Published measurements, none by Oakbloom yet: 18.6 GB of card memory at most without the
+// graphics card: with 24 GB. Published measurements: 18.6 GB of card memory at most without the
 // guess-ahead file and 19.3-20.3 GB with it (Nvidia L4 24 GB, 64k-128k context, no pictures); that file took writing from
-// 14.5 to 24.4 tok/s there, and on an RTX 3090 from 46 to 191. So its speed says "Not tested" until it is measured here.
+// 14.5 to 24.4 tok/s there, and on an RTX 3090 from 46 to 191.
 // Tried 2026-12-23 with the signed b13499 (the 2-bit size, on a processor): all three files load, guessing ahead works.
 // Pictures need b13489 or newer.
 const GLIMMER = { id: 'meta-models/Muse-Glimmer-1.5-30B-GGUF:Q4_K', name: 'Muse Glimmer 1.5', short: 'Glimmer', maker: 'Meta', quant: 'INT4-Q4_K',
   vision: true, visionBytes: 1.66e9, approxBytes: 19.23e9, engine: 'b13499',
-  speed: { pct: 0, text: 'Not tested' },
-  blurb: 'Strong at code and jobs with many steps. Runs whole on a 24 GB graphics card. Sees images.',
+  // Measured on an RTX 5090 Laptop (24 GB, CUDA, b13499, 64k, 2027-01-01): reads about 1,780 tok/s and writes 92-162 (Qwen 4 there 1,420
+  // and 61-95), but it thinks more: 34 everyday jobs took 710 s, Qwen 4's 651 and 687. So the same bar as Qwen 4. 20.3 GB of the card in use.
+  speed: { pct: 26, text: 'Medium' }, best: 'Best for files, code and CAD',
+  blurb: 'Thinks longer before it answers. Sees images.',
   needs: 'a graphics card with 24 GB and 16 GB of memory',
   fits: h => ((h && h.ram) || 0) >= 15 * GiB && vram(h) >= 22 * GiB,
   // 2.105: why it is greyed on this computer.
@@ -320,8 +322,13 @@ const GEMMAS = [GEMMA, GEMMA_SMALL];
 const gemmaFor = h => (!h || h.error || fitOf(h, GEMMA.approxBytes) === 'gpu' ? GEMMA : GEMMA_SMALL);
 const ALTS = [GEMMA, GEMMA_SMALL, GLIMMER];        // every model besides Qwen 4 that Oakbloom knows
 const altsFor = h => [gemmaFor(h), GLIMMER];       // the ones with a card on this computer
-// The model Oakbloom uses when nobody chose one: Qwen 4 in its size, or Gemma 4 E4B on a card below 8 GB.
-const autoFor = h => (h && !h.error && vram(h) < 7.5 * GiB && GEMMA_SMALL.fits(h) ? GEMMA_SMALL : pickFor(h));
+// The model Oakbloom uses when nobody chose one: Qwen 4 in its size, or where it does not fit (a card below 8 GB, or less than
+// 32 GB of memory) Glimmer on a 24 GB card and else Gemma 4 in its size. The first guide said "too small" with an 8 GB card or more and
+// 16 GB of memory, though these fit. Nothing fits: Qwen 4, with what it needs.
+const autoFor = h => (!h || h.error || SMALL.fits(h) ? pickFor(h) : [GLIMMER, gemmaFor(h)].find(m => m.fits(h)) || pickFor(h));
+// What to choose a model for, only where both Qwen 4 and Glimmer run. From one comparison (see GLIMMER.speed): the passed jobs were about
+// the same, Glimmer's files had fewer serious mistakes and Qwen 4 was quicker on plain questions. Never switched by itself: loading took 18 s.
+const bestFor = (m, h) => (h && !h.error && SMALL.fits(h) && GLIMMER.fits(h) && m.best) || '';
 const altOf = id => ALTS.find(a => a.id === id || (a.uncensored && a.uncensored.id === id)) || null;
 // The name and maker a model should give when asked who it is, where its file name does not say it well. null: worked out from the id as before.
 const identityOf = id => { const a = altOf(id); return a ? { name: a.name, maker: a.maker, uncensored: id !== a.id } : null; };
@@ -747,4 +754,4 @@ async function selfTest(base, model, signal, report) {
   return results;
 }
 
-module.exports = { plainError, LOOK_WINDOWS, HOST_KEYS, readsOnHost, FIT_TARGET, needsRoom, BIG_CTX, MTP_AHEAD, isSidecar, fixUdSections, noUd, dropOldMoeRule, dropOldArcRules, dropPresetKey, setPresetKey, canChat, globalPresetFor, ensureGlobal, reloadPresets, migrateFromLlama, removePreset, deleteModel, hfSize, hardware, fitOf, presetFor, ensurePreset, readIni, iniSections, downloadModel, selfTest, MODEL, SMALL, MODELS, pickFor, GLIMMER, ALTS, altOf, identityOf, buildNo, tierOf, isModel, GEMMA, GEMMA_SMALL, GEMMAS, gemmaFor, altsFor, autoFor, speedOf, presetOf, choiceOf, INI };
+module.exports = { bestFor, plainError, LOOK_WINDOWS, HOST_KEYS, readsOnHost, FIT_TARGET, needsRoom, BIG_CTX, MTP_AHEAD, isSidecar, fixUdSections, noUd, dropOldMoeRule, dropOldArcRules, dropPresetKey, setPresetKey, canChat, globalPresetFor, ensureGlobal, reloadPresets, migrateFromLlama, removePreset, deleteModel, hfSize, hardware, fitOf, presetFor, ensurePreset, readIni, iniSections, downloadModel, selfTest, MODEL, SMALL, MODELS, pickFor, GLIMMER, ALTS, altOf, identityOf, buildNo, tierOf, isModel, GEMMA, GEMMA_SMALL, GEMMAS, gemmaFor, altsFor, autoFor, speedOf, presetOf, choiceOf, INI };

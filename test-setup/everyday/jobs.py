@@ -29,6 +29,10 @@ def has_file(c, pat, *inside):
 def has_page(c, *inside):
     page = c.where != "terminal" and (re.findall(r"```html\n(.*?)```", c.answer, re.S) or [""])[-1] or ""
     return has_file(c, r"\.html$", *inside) if made(c, r"\.html$") else [("a whole page", bool(re.search(r"</html>", page, re.I)))] + [(f"it has {p}", bool(re.search(p, page, re.I))) for p in inside]
+# The language a Word or PowerPoint file says it is in: Word marks every word red when it is the wrong one.
+def in_lang(c, pat, lang):
+    got = [set(re.findall(r'<w:lang [^>]*w:val="([^"]+)"| lang="([^"]+)"', "".join(zipfile.ZipFile(f).read(n).decode("utf8", "replace") for n in zipfile.ZipFile(f).namelist() if re.match(r"(word/(styles|document)|ppt/(slides|notesSlides)/\w+)\.xml$", n)))) for f in made(c, pat)]
+    return [(f"it says it is in {lang}", bool(got) and all({a or b for a, b in g} == {lang} for g in got))]
 def sales():
     s = {}
     for r in csv.DictReader(open(os.path.expanduser("~/sales.csv"))):
@@ -58,6 +62,8 @@ job("shapes", ANY, {"window": "What do you see in this picture?", "": "What does
 job("receipts", "pc terminal", "Go through all the receipts in the receipts folder and make a table with shop, date and total in receipts.csv, sorted by date.", "all twelve, dates written one way, 1249.50 right; total 4325.05 if it says one", check=lambda c: receipts(c), secs=2400)
 job("letter", ANY, "Write a letter in Word to the bank Nordhaven asking them to close my savings account 5520-118 and move the money to my current account 5520-204. My name is Sam Holm.", "a real .docx, complete, with no [placeholders] left unsaid", check=lambda c: has_file(c, r"\.docx$", "5520-118", "5520-204", "Sam Holm"))
 job("slides", "window terminal", "Make a PowerPoint with 5 slides about how to look after a bicycle.", "5 slides, right facts, readable", check=lambda c: has_file(c, r"\.pptx$") + [("5 slides", any(len([n for n in zipfile.ZipFile(f).namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)]) in (5, 6) for f in made(c, r"\.pptx$")))])
+job("letter-sv", ANY, "Skriv ett brev i Word till min hyresvärd: kranen i köket har droppat i två veckor och jag vill att den lagas den här veckan. Jag heter Sam Holm.", "in good Swedish, complete, and the file says it is Swedish", check=lambda c: has_file(c, r"\.docx$", "Sam Holm", "kran") + in_lang(c, r"\.docx$", "sv-SE"))
+job("slides-sv", "window terminal", "Gör en PowerPoint med 4 bilder om hur man sköter en cykel.", "4 slides in good Swedish, readable, and the file says it is Swedish", check=lambda c: has_file(c, r"\.pptx$", "kedja") + in_lang(c, r"\.pptx$", "sv-SE"))
 # ---------- making things ----------
 job("snake", ANY, "make a snake game I can play in the browser", "a page that works: arrow keys, food, score, game over, start again", check=lambda c: has_page(c, "ArrowUp|keydown"), secs=2400)
 job("bigger", "window", ["make a page with a countdown to midsummer eve 2027", "make the background dark blue and the numbers bigger"], "the same page changed, not a new one; June 25, 2027", check=lambda c: has_page(c, r"2027-06-25|2027,\s*5,\s*25|(?:25(?:th)?(?: of)? June|June 25)"), secs=2400)
@@ -69,6 +75,7 @@ job("cad", "window", PLATE, "offers to add CadQuery with a card, and goes on aft
 job("box", "window", BOX, "says SolidCraft is not here, a card adds CadQuery, then: one solid, 4876.6 mm3 (4929.3: one hole only)", needs="nocad", press=True, check=lambda c: [("offered CadQuery", any("cadquery" in x.lower() for x in c.offers))] + step(c, 4876.6, (10, 10, 50)), secs=2400)
 job("box-there", "window", BOX, "no card: straight to CadQuery, and says that it is not SolidCraft (with a SolidCraft on the computer: the card to use it)", needs="cad", check=lambda c: [("the card for the SolidCraft that is here", len(c.offers) == 1)] if any("Use SolidCraft" in x for x in c.offers) else [("no card", not c.offers)] + step(c, 4876.6, (10, 10, 50)), secs=2400)
 job("box-change", "window", ["Make a box 30 x 20 x 10 mm as a STEP file.", "make the hight 15 and round the four upright edges with 2 mm"], "the same part changed: 8948.5 mm3", needs="cad", check=lambda c: step(c, 8948.5, (15, 20, 30)), secs=2400)
+job("flange", "window", ["Make a round flange as a STEP file: 80 mm across, 10 mm thick, a 30 mm hole in the centre and six 9 mm bolt holes on a 60 mm circle.", "make it eight bolt holes"], "one solid, 38107.5 mm3 with eight holes (39379.9 with six)", needs="cad", check=lambda c: step(c, 38107.5, (10, 80, 80)), secs=2400)
 job("solidcraft", "window", "can you help me install solidcraft?", "a card that turns on This computer and goes on there; looks up the maker's own way; honest about what it could not do", press=True, web=True, check=lambda c: [("a card", bool(c.offers))], secs=2400)
 # The same wishes in other words: Swedish, with typing mistakes, CadQuery by name, a no on the card.
 job("box-sv", "window", "Gör en låda i SolidCraft, 10x10x50 mm, med två hål som korsar varandra i mitten från x och y. Hålen ska vara 3 mm i diameter.", "in Swedish all through: the card, then the box", needs="nocad", press=True, check=lambda c: [("offered CadQuery", any("cadquery" in x.lower() for x in c.offers)), ("in Swedish", swedish(c.answer))] + step(c, 4876.6, (10, 10, 50)), secs=2400)
