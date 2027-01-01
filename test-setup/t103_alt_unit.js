@@ -86,8 +86,8 @@ for (const [card, ram, gemma, auto] of [[6, 31.7, E, E], [6, 15.8, E, E], [4, 15
 }
 assert.ok(!E.fits(hw(6, 7.8)) && !setup.altOf(setup.autoFor(hw(6, 7.8)).id));
 assert.strictEqual(setup.gemmaFor(null), M); assert.strictEqual(setup.autoFor(null), setup.pickFor(null));
-// A 24 GB card with too little memory for Qwen 4: Glimmer without choosing it. With room for both it stays Qwen 4.
-for (const [card, ram, auto] of [[23.9, 15.8, N], [31.9, 15.8, N], [23.9, 31.7, setup.MODEL], [23.9, 63.7, setup.MODEL], [31.9, 63.7, setup.MODEL]]) assert.strictEqual(setup.autoFor(hw(card, ram)), auto);
+// A card of 8 GB or more with too little memory for Qwen 4: Glimmer with 24 GB, else Gemma in its size. With room for Qwen 4 it stays Qwen 4.
+for (const [card, ram, auto] of [[8, 15.8, E], [11.3, 15.8, M], [16, 15.8, M], [20, 23.7, M], [23.9, 15.8, N], [31.9, 15.8, N], [23.9, 31.7, setup.MODEL], [23.9, 63.7, setup.MODEL], [31.9, 63.7, setup.MODEL]]) assert.strictEqual(setup.autoFor(hw(card, ram)), auto);
 assert.ok(!setup.altOf(setup.autoFor(hw(23.9, 7.8)).id));
 // "Best for ..." only where both run: one card says what Qwen 4 is for, one Glimmer, none Gemma; nothing on other computers.
 for (const ram of [31.7, 63.7]) assert.deepStrictEqual([setup.pickFor(hw(23.9, ram)), N, M].map(m => setup.bestFor(m, hw(23.9, ram))), ['Best for questions and chat', 'Best for files, code and CAD', '']);

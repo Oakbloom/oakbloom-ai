@@ -432,8 +432,7 @@ function readSettings() {
   const altUnc = s.alt && SETUP_LIB.altOf(s.alt) && SETUP_LIB.altOf(s.alt).uncensored;
   s.model = s.alt && s.uncensored === true && altUnc && altReady(altUnc.id) ? altUnc.id
     : s.alt && altReady(s.alt) ? s.alt : s.uncensored === true && mn.v ? mn.unc : mn.plain;
-  // 2.107: a graphics card below 8 GB and no Qwen 4 here: Gemma 4 E4B is this computer's model, without choosing it. The same for
-  // Glimmer on a 24 GB card in a computer with too little memory for Qwen 4.
+  // 2.107: no room for Qwen 4 and none here: Gemma 4 (or Glimmer on a 24 GB card) is this computer's model, without choosing it.
   const auto = SETUP_LIB.autoFor(hwKnown);
   if (SETUP_LIB.altOf(auto.id) && !SETUP_LIB.altOf(s.model) && !haveModel(s.model)) s.model = s.uncensored === true && altReady(auto.uncensored.id) ? auto.uncensored.id : auto.id;
   // 2.218: the other way round: set up while the card's driver was missing, so with Gemma 4 E4B, and now the card counts. Qwen 4 is this computer's
@@ -1572,7 +1571,7 @@ async function setupRoute(req, res, p, M) {
       if (!fits && !hw.error) a.lack = A.lack(hw);
       a.engine = A.engine; a.chosen = readSettings().alt === A.id;
       if (a.uncensored && a.uncensored.installed) a.uncensored.pin = pinState(A.uncensored.id);
-      a.auto = A === auto;   // 2.107: this computer's own model (Gemma 4 E4B below 8 GB, Glimmer with 24 GB and too little memory for Qwen 4)
+      a.auto = A === auto;   // 2.107: this computer's own model where Qwen 4 does not fit (setup.autoFor)
       const G2 = setup.GEMMAS.includes(A) && setup.GEMMAS.find(x => x !== A);   // the other size, when its files are here
       if (G2) { const o = await info(G2); if (o.installed || o.uncensored.installed) a.other = o; }
       a.engineOk = !app.version || setup.buildNo(app.version) >= setup.buildNo(A.engine) || !!app.external;

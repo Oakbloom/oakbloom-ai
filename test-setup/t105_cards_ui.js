@@ -136,23 +136,26 @@ async function fresh() {
   check(pc.settings().uncensored === true, 'the first model downloaded is used');
   await pg.context().close(); await pc.stop();
 }
-async function mem16() {
-  // A 24 GB card with 16 GB of memory: too little for Qwen 4, so the first guide sets up Glimmer (it said "too small").
-  const pc = await computer({ ram: 15.8, card: 23.9, models: [], settings: { welcomed: false } });
+const mem16 = () => lowMemory(23.9, N), mem16gemma = () => lowMemory(11.3, setup.GEMMA), mem16e4b = () => lowMemory(8, setup.GEMMA_SMALL);
+async function lowMemory(gb, M) {
+  // 16 GB of memory is too little for Qwen 4, so the first guide sets up the model that fits the card (it said "too small").
+  const pc = await computer({ ram: 15.8, card: gb, models: [], settings: { welcomed: false }, drafter: true }), at = `${gb} GB card, 16 GB memory`;
   for (const c of ['light', 'dark']) {
     const ctx = await (await b0).newContext({ viewport: { width: 1100, height: 760 }, colorScheme: c, deviceScaleFactor: 2 }), pg = await ctx.newPage(); pg.setDefaultTimeout(30000);
-    await pg.goto(pc.url); await pg.locator('#wl-go').waitFor(); await shot(pg, `mem16_guide_${c}`);
+    await pg.goto(pc.url); await pg.locator('#wl-go').waitFor(); await shot(pg, `mem16_${M.short}_${gb}_${c}`);
     if (c === 'dark') {
-      check(/Muse Glimmer 1.5/.test(await text(pg.locator('#wl-plan'))) && !/too small/.test(await text(pg.locator('#welcome'))), '24 GB card, 16 GB memory: the guide offers Glimmer');
+      check((await text(pg.locator('#wl-plan'))).includes(M.name.replace(/ E?\d+B$/, '')) && !/too small/.test(await text(pg.locator('#welcome'))), `${at}: the guide offers ${M.name}`);
       if (await pg.locator('#wl-voice').isChecked()) await pg.locator('#wl-voice').uncheck();
-      await pg.click('#wl-go'); await pg.waitForFunction(() => !document.getElementById('wl-go').disabled && wl.done); await pg.click('#wl-go'); await pg.waitForFunction(() => /^Ask Glimmer/.test(document.getElementById('input').placeholder));
-      check(!pc.settings().alt && (pc.ini()[N.id] || {})['ctx-size'] === '65536', 'downloaded and in use, without a stored choice');
+      await pg.click('#wl-go'); await pg.waitForFunction(() => !document.getElementById('wl-go').disabled && wl.done); await pg.click('#wl-go');
+      await pg.waitForFunction(n => document.getElementById('input').placeholder.startsWith(`Ask ${n}`), M.short);
+      check(!pc.settings().alt && (pc.ini()[M.id] || {})['ctx-size'] === String(setup.presetOf(M, { ram: 15.8 * G, gpu: { vram: gb * G } })['ctx-size']), `${at}: downloaded and in use, without a stored choice`);
     }
     await ctx.close();
   }
-  const pg = await open(pc), n = card(pg, 'Muse Glimmer 1.5');
-  check(/Muse Glimmer 1.5/.test(await text(pg.locator('#picks .m-card').first())) && await n.locator('.in-use').count() === 1, 'Glimmer comes first and is in use');
-  check(!/Best for|Changing takes/.test(await text(pg.locator('#picks')) + await text(pg.locator('#unc-about'))) && /32 GB of memory/.test(await text(card(pg, 'Qwen 4').locator('.m-lack'))), 'no "Best for" where Qwen 4 does not run, and it says why');
+  const pg = await open(pc), n = card(pg, M.name);
+  check((await text(pg.locator('#picks .m-card').first())).includes(M.name) && await n.locator('.in-use').count() === 1, `${at}: ${M.name} comes first and is in use`);
+  check(!/Best for|Changing takes/.test(await text(pg.locator('#picks')) + await text(pg.locator('#unc-about'))) && /32 GB of memory/.test(await text(card(pg, 'Qwen 4').locator('.m-lack'))), `${at}: no "Best for" where Qwen 4 does not run, and it says why`);
+  check(!pg.errs.length, `page errors: ${pg.errs.join(' | ') || 'none'}`);
   await pg.context().close(); await pc.stop();
 }
 async function small() {
@@ -226,7 +229,7 @@ async function off() {
 }
 // The computers have their own Core, engine and data folder, so they run at the same time.
 (async () => {
-  const all = { mine, mem16, fromNano, fresh, small, laptop, laptop8, newCard, off, from1050 };
+  const all = { mine, mem16, mem16gemma, mem16e4b, fromNano, fresh, small, laptop, laptop8, newCard, off, from1050 };
   await Promise.all(Object.keys(all).filter(k => !process.env.ONLY || process.env.ONLY.split(',').includes(k)).map(k => all[k]()));
   await (await b0).close(); console.log(bad ? `${bad} failed` : 't105_cards_ui: ok', OUT); process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); kidsAll.forEach(k => k.kill()); process.exit(1); });
