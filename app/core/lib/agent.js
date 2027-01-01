@@ -1563,6 +1563,14 @@ async function run(opts) {
         emit({ type: 'discard' }); emit({ type: 'status', text: proofAsk.again ? 'Something is missing from the answer; asking the model to mend it…' : 'Something in the answer does not add up; asking the model to look again…' });
         continue;
       }
+      // letters of another language in the middle of a sentence: only those lines are written again, and put in (lib/proof.js)
+      const part = doubt && doubt.strange.length && !talk && proof.linesWith(doubt.text, doubt.strange);
+      if (part) try {
+        emit({ type: 'status', text: 'A word slipped into another language; putting it right…' });
+        const r = await llama.streamChat({ model, messages: [...messages, { role: 'assistant', content: doubt.text }, { role: 'user', content: part.ask }], tools: bare ? [] : toolDefs, signal, extra: { ...thinkOff(model), max_tokens: 1500 }, onEvent() {} });
+        const put = proof.putLines(doubt.text, part.lines, r.content); console.log(`[proof] ${String(chatId).slice(0, 8)}: another language: ${doubt.strange.join(', ')}: ${put ? put.mended.length : 0} of ${part.lines.length} lines put right`);
+        if (put) { doubt.text = put.text; doubt.mended.push(...put.mended); }
+      } catch (e) { console.log(`[proof] ${e.message}`); }                  // stopped or failed: the answer stays as it was
       if (doubt && doubt.mended.length) {
         console.log(`[proof] ${String(chatId).slice(0, 8)}: put right: ${doubt.mended.map(m => `${m.was} -> ${m.now}`).join(', ')}`);
         last.content = doubt.text; emit({ type: 'mended', text: doubt.text, numbers: doubt.mended });
@@ -1869,7 +1877,7 @@ async function run(opts) {
       if (renamed && result.ok && !result.notWritten) result.text += ` (It takes the place of the one that was wrong, under that one's name, not ${renamed}. Tell the user this name.)`;
       // 2.224: numbers of the text to translate that the translation does not have
       if (call.name === 'create_document' && args && result.ok && !refused && !result.notWritten) { const u = store.messages(chatId).filter(m => m.role === 'user' && !(m.data && m.data.auto)).pop(), src = ((u && u.data && u.data.files) || []).map(f => f.text || '').join('\n'), lost = src ? proof.lostNumbers(src, args.markdown || args.content || '', u.content) : []; if (lost.length) result.text += `\nIn the original but not in this file: ${lost.slice(0, 6).join(', ')}. If something was left out or changed, make the file again under the same name.`;
-        const strange = proof.foreignLetters(args.markdown || args.content || '', [instructions, ...store.messages(chatId).filter(m => m.role !== 'assistant').map(m => `${m.content || ''} ${((m.data && m.data.files) || []).map(f => f.text || '').join(' ')}`)].join('\n')); if (strange.length) result.text += `\nLetters of another language stand in the file: ${strange.slice(0, 3).map(x => `"${x}"`).join(', ')}. Make it again under the same name with the right word there.`; }
+        const strange = proof.foreignLetters(args.markdown || args.content || '', [instructions, ...store.messages(chatId).filter(m => m.role === 'user').map(m => `${m.content || ''} ${((m.data && m.data.files) || []).map(f => f.text || '').join(' ')}`)].join('\n'), store.messages(chatId).filter(m => m.role === 'tool').map(m => m.content || '').join('\n')); if (strange.length) result.text += `\nLetters of another language stand in the file: ${strange.slice(0, 3).map(x => `"${x}"`).join(', ')}. Make it again under the same name with the right word there.`; }
       if (wanted && result.ok) result.text += ` (The name ${wanted} was taken by a file from another chat, which was left unchanged. Tell the user the new name.)`;
       let shots, savedAs;
       if (result.image && saveImage) { try { shots = [saveImage(result.image)]; } catch (e) { result.text += `\n(The screenshot could not be saved: ${e.message})`; } }
