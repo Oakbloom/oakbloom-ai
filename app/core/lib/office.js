@@ -79,7 +79,10 @@ function table(rows, ctx) {
   // Columns share the width by how much text they hold (min 8 %).
   const lens = Array.from({ length: cols }, (_, c) => Math.max(3, ...rows.map(r => String(r.cells[c] || '').length)));
   const total = lens.reduce((a, b) => a + Math.min(b, 60), 0);
-  const ws = lens.map(l => Math.max(Math.round(width * 0.08), Math.round(width * Math.min(l, 60) / total)));
+  // 2.224: and never less than its longest word, when there is room for that (seen: "Månd-ag" and "Lörda-g" in a plan's first column).
+  const word = Array.from({ length: cols }, (_, c) => 260 + 125 * Math.min(22, Math.max(1, ...rows.flatMap(r => String(r.cells[c] || '').replace(/[*_`]|\]\([^)]*\)/g, '').split(/[\s\/-]+/).map(w => w.length))))), fits = word.reduce((a, b) => a + b, 0) <= width;
+  const least = word.map(w => Math.max(Math.round(width * 0.08), fits ? w : 0)), share = lens.map(l => width * Math.min(l, 60) / total), spare = share.map((s, c) => Math.max(0, s - least[c])), room = Math.max(0, width - least.reduce((a, b) => a + b, 0)), all = spare.reduce((a, b) => a + b, 0) || 1;
+  const ws = least.map((l, c) => Math.round(l + room * spare[c] / all));
   const grid = `<w:tblGrid>${ws.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`;
   const body = rows.map((r, ri) => {
     const head = ri === 0 && r.head;

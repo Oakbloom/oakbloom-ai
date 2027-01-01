@@ -31,6 +31,7 @@ def __oak_drawn():
         r = fig.canvas.get_renderer()
         inside = {id(t) for l in fig.findobj(Legend) for t in l.findobj(Text)}
         ticks = {id(t) for a in fig.findobj(Axis) for t in a.findobj(Text)}
+        hidden = {id(t) for a in fig.findobj(Axis) if not (a.get_visible() and a.axes.axison and a.axes.get_visible()) for t in a.findobj(Text)}   # axis('off'); these texts do not say which axes they belong to
         W, H = fig.canvas.get_width_height()
         unseen = set()      # matplotlib keeps the label of a tick beyond the end of the axis and never draws it
         for axis in fig.findobj(Axis):
@@ -42,7 +43,7 @@ def __oak_drawn():
             ax = getattr(t, 'axes', None)
             return t.get_visible() and t.get_text().strip() and (ax is None or (ax.get_visible() and (ax.axison or id(t) not in ticks))) and (t.get_alpha() is None or t.get_alpha() > 0.35)
         for t in fig.findobj(Text):
-            if id(t) in seen or id(t) in unseen or not drawn(t): continue
+            if id(t) in seen or id(t) in unseen or id(t) in hidden or not drawn(t): continue
             seen.add(id(t)); b = t.get_window_extent(r)
             if b.width < 2 or b.height < 2 or not np.isfinite([b.x0, b.y0, b.x1, b.y1]).all(): continue
             if id(t) in ticks and (b.x1 < 0 or b.y1 < 0 or b.x0 > W or b.y0 > H): continue

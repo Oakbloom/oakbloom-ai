@@ -135,6 +135,13 @@ function notThere(text, rows) {
   return [...new Set(out)];
 }
 
+// A word in the letters of another language in the middle of a text ("Lycka till med恢复"): some model files slip into them. Not when the user, a page
+// or a file of this chat has such letters, or when languages are spoken of, nor a name in its own letters in brackets or quotes: Tokyo (東京).
+const OTHER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Thai}\p{Script=Devanagari}]+/gu;
+function foreignLetters(text, known = '') {
+  const t = String(text || '').replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g, ' '), found = [...t.matchAll(OTHER)]; if (!found.length || found.length > 6 || LANGUAGE.test(known) || known.search(OTHER) >= 0) return [];
+  return [...new Set(found.filter(m => /\p{Script=Latin}$/u.test(t.slice(0, m.index)) || /^\p{Script=Latin}/u.test(t.slice(m.index + m[0].length)) || (!/[(\[„“”"'*|/:：=–—-]\s*$/.test(t.slice(0, m.index)) && /\p{Ll}[,]?\s$/u.test(t.slice(0, m.index)))).map(m => /(?:\p{Script=Latin}*)$/u.exec(t.slice(0, m.index))[0] + m[0] + /^\p{Script=Latin}*/u.exec(t.slice(m.index + m[0].length))[0]))];
+}
 function check({ text, rows, books, standing }) {
   const mended = [], wrong = []; let t = String(text || '');
   const put = (was, now) => { if (mended.some(m => m.was === was)) return; t = t.replace(WHOLE(was), now); mended.push({ was, now }); };
@@ -164,12 +171,15 @@ function check({ text, rows, books, standing }) {
   }
   if (nothingDone(t, rows)) wrong.push({ tell: 'You wrote that it is changed, but no tool was used in this answer, so no file was changed. Change it now with your tools, or say plainly that it is not done.', show: swedish ? 'inget ändrades i någon fil i det här svaret' : 'no file was changed in this answer', again: true });
   const gone = notThere(t, rows); if (gone.length) wrong.push({ tell: `You say that ${gone.join(' and ')} is there, but no step of this chat made it. Make it now with your tools, or name the file that is there.`, show: swedish ? `filen ${gone.join(', ')} finns inte` : `there is no file ${gone.join(', ')}`, again: true });
+  const strange = foreignLetters(t, `${rows.filter(r => r.role !== 'assistant').map(r => `${r.content || ''} ${((r.data && r.data.files) || []).map(f => f.text || '').join(' ')}`).join('\n')}\n${standing || ''}`); if (strange.length) wrong.push({ tell: `Your answer has letters of another language in it: ${strange.slice(0, 3).map(s => `"${s}"`).join(', ')}. Write the whole answer again with the right word there.`, show: '', again: true });
   const other = otherLanguage(t, rows, standing); if (other) wrong.push({ tell: `The user wrote in ${other.from}, but your answer is in ${other.to}. Write the whole answer again in ${other.from}.`, show: '', again: true });
   return { text: t, mended, wrong, fill: toFill(t, rows), swedish };
 }
 const DAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 // The weekday of a date in a document that was just made: the note for the model.
 const daysNote = text => { const d = sums.weekdays(text).slice(0, 3); return d.length ? `Check the days: ${d.map(x => `"${x.said}", but ${x.date} is a ${DAYS_EN[new Date(x.date).getUTCDay()]}`).join('; ')}. Mend it in the file.` : ''; };
+// "Bank address" alone on a line of a letter: a place to fill in, without brackets. The model is told; a heading or a cell of a table is none.
+const unfilled = md => { const got = [...new Set([...String(md).matchAll(/^[ \t]*(?:\*\*)?((?:(?:your|my|bank|company|recipient(?:'s)?|landlord(?:'s)?|sender(?:'s)?|insurance company) (?:full )?(?:name|address|phone(?: number)?|e-?mail(?: address)?|city)|(?:today's|current) date|dagens datum|(?:din|min|bankens|mottagarens|avsändarens|hyresvärdens|företagets) (?:adress|e-post(?:adress)?)|(?:ditt|mitt) (?:namn|telefonnummer)|mottagarens namn))(?:\*\*)?[ \t\\]*$/gimu)].map(m => m[1]))]; return got.length ? `Left to fill in: ${got.slice(0, 4).map(x => `"${x}"`).join(', ')}. Use what the user said, write it as [${got[0]}] if only the user knows it, or leave the line out; make the file again under the same name, and say in your answer what is left to fill in.` : ''; };
 // A document that is about to be written: { text, note }. A total that only stands in its own cell is put right, the rest is told to the model.
 function inDocument(md) {
   let t = String(md || ''); const set = [], tell = [];
@@ -178,6 +188,6 @@ function inDocument(md) {
     if ((t.match(WHOLE(f.was)) || []).length === 1) { t = t.replace(WHOLE(f.was), f.now); set.push(f); } else tell.push(f);
   }
   const say = f => `${f.row}${f.col ? `, ${f.col}` : ''}: ${f.was}, but ${f.why} ${f.why.endsWith('price') ? 'gives' : 'add up to'} ${f.now}`;
-  return { text: t, note: [set.length ? `Put right in the file: ${set.map(say).join('; ')}. Use these numbers in your answer.` : '', tell.length ? `Check the table: ${tell.map(say).join('; ')}. Mend it and what follows from it, and make the file again under the same name.` : '', daysNote(t)].filter(Boolean).join('\n') };
+  return { text: t, note: [set.length ? `Put right in the file: ${set.map(say).join('; ')}. Use these numbers in your answer.` : '', tell.length ? `Check the table: ${tell.map(say).join('; ')}. Mend it and what follows from it, and make the file again under the same name.` : '', daysNote(t), unfilled(t)].filter(Boolean).join('\n') };
 }
-module.exports = { check, inDocument, tableFaults, lostNumbers, toFill, nothingDone, besideBook, daysNote, otherLanguage, notThere };
+module.exports = { check, inDocument, tableFaults, lostNumbers, toFill, nothingDone, besideBook, daysNote, foreignLetters, otherLanguage, notThere };
