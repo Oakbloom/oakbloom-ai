@@ -23,7 +23,8 @@ function planFor(prompt, seconds, first = FIRST) {
 }
 
 // Which earlier scenes a scene's first picture is drawn from, so that the people keep their looks: those that describe someone
-// or some place in the same words (4 or more in a row), the longest description first, at most two.
+// or some place in the same words (4 or more in a row), the longest description first, at most two. Of pictures with nearly the same words the
+// earliest counts: later ones have more in them that does not belong here (a crowd from a street followed along onto a bridge).
 function looksFrom(texts) {
   const words = texts.map(t => t.toLowerCase().match(/[\p{L}\p{N}'’-]+/gu) || []);
   return words.map((w, n) => {
@@ -32,7 +33,7 @@ function looksFrom(texts) {
       let best = { len: 3 };
       for (let e = 0; e < n; e++) for (let i = 0; i < w.length; i++) for (let j = 0; j < words[e].length; j++) {
         let len = 0; while (free[i + len] && words[e][j + len] === w[i + len]) len++;
-        if (len > best.len) best = { len, e, i };
+        if (len > best.len + (best.e === undefined || best.e === e ? 0 : 3)) best = { len, e, i };
       }
       if (best.e === undefined) break;
       free.fill(false, best.i, best.i + best.len);

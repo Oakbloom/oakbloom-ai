@@ -78,10 +78,12 @@ const put = id => { for (const k of P.MODELS[id].files) { const f = path.join(ro
   assert.deepStrictEqual(L.looksFrom(['A small yellow robot rolls.', 'A tiny grey kitten cries.', 'A small yellow robot holds a tiny grey kitten.']), [[], [], [0, 1]]);
   { put('klein'); const tk = p.tools(), sc3 = ['A small yellow robot rolls.', 'A tiny grey kitten cries.', 'A small yellow robot holds a tiny grey kitten.']; seen.length = 0;
     p.status(); set({}); r = await tk.execute('make_video', { prompt: 'A robot story.', scenes: sc3, seconds: 15 }, undefined, x => seen.push(x)); assert(r.ok, r.text);
-    const all = calls().filter(c => c[0] !== '-M' && !c.includes('a red apple on a table')); assert.deepStrictEqual(all.map(c => c.filter(x => x === '-r').length), [0, 0, 2]); assert(all.every(c => c[c.indexOf('-W') + 1] === '768')); assert.match(all[2].at(-1), /same people.*A small yellow robot holds/);
+    const all = calls().filter(c => c[0] !== '-M' && !c.includes('a red apple on a table')); assert.deepStrictEqual(all.map(c => c.filter(x => x === '-r').length), [0, 0, 2]); assert(all.every(c => c[c.indexOf('-W') + 1] === '768')); assert.match(all[2].at(-1), /A small yellow robot holds.*same faces/);
     const s2 = fs.readFileSync(cfg + '.script', 'utf8'); assert.strictEqual((s2.match(/image::load/g) || []).length, 3); assert(seen.some(x => x.text === 'Drawing the start of scene 3 of 3'));
     assert.deepStrictEqual(fs.readdirSync(path.join(root, 'pictures/tmp')).filter(f => /png$/.test(f)), [], 'the pictures are gone');
     r = await tk.execute('make_video', { prompt: 'x', scenes: ['A cartoon fox runs.', 'The cartoon fox sleeps.'], seconds: 15 }); assert(r.ok); assert(!/live-action/.test(fs.readFileSync(cfg + '.script', 'utf8')), 'a drawn film stays drawn');
+    // not enough room on the card for starting from pictures: the second try starts from the texts
+    fs.writeFileSync(cfg, JSON.stringify({ failDgl: 1 })); r = await tk.execute('make_video', { prompt: 'x', scenes: sc3, seconds: 15 }); assert(r.ok, r.text); assert(!/image::load/.test(fs.readFileSync(cfg + '.script', 'utf8')));
     p.remove('klein'); }
   set({}); r = await t.execute('make_video', { prompt: 'x', seconds: 60 }); assert.match(r.text, /30 seconds/, 'the nearest length there is');
   // the clip in the chat's storage: AVI until a window has made the MP4, and gone with the chat

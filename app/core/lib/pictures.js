@@ -358,7 +358,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
     busy = true;
     try { return await drawNow(id, job, signal, onProgress); } finally { busy = false; }
   }
-  async function drawNow(id, { prompt, width, height, ref }, signal, onProgress) {
+  async function drawNow(id, { prompt, width, height, ref, still }, signal, onProgress) {
     const m = MODELS[id];
     let set = await settings(() => onProgress({ text: 'Finding the best settings for this computer (only the first time)' }), signal);
     // 2.135: a change draws with the old picture beside the new one, about twice the work the settings test timed. Without
@@ -414,7 +414,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
       }
       const png = fs.readFileSync(out);
       const seconds = (Date.now() - t0) / 1000;
-      writeState({ seconds: { ...(readState().seconds || {}), [key]: Math.round(seconds) } });
+      if (!still) writeState({ seconds: { ...(readState().seconds || {}), [key]: Math.round(seconds) } });   // a still of a video is smaller: its time says nothing about a picture's
       log(`[pictures] ${id}: ${width}x${height}${ref ? ' edit' : ''} in ${seconds.toFixed(1)} s`);
       return { png, width, height, seconds, model: m.name, small: !!set.small };
     } finally { fs.rmSync(out, { force: true }); }
@@ -454,9 +454,9 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
     for (let i = 0; id && i < texts.length; i++) {
       onProgress({ text: `Drawing the start of scene ${i + 1} of ${texts.length}` });
       const ref = from[i].map(k => stills[k]).filter(Boolean);
-      const prompt = ref.length ? `A new scene with the same people, animals and things as in the ${ref.length > 1 ? 'pictures' : 'picture'}: the same faces, hair, clothes and colours, in a new place and pose. ${style} ${texts[i]}` : `${style} ${texts[i]}`;
+      const prompt = ref.length ? `${style} ${texts[i]} Take only those named here from the ${ref.length > 1 ? 'pictures' : 'picture'}, with the same faces, hair, clothes and colours, in this new place and pose. Nobody else is there.` : `${style} ${texts[i]}`;
       try {
-        const r = await drawNow(id, { prompt, width: size[0], height: size[1], ref: ref.length ? ref : null }, signal, () => {});
+        const r = await drawNow(id, { prompt, width: size[0], height: size[1], ref: ref.length ? ref : null, still: true }, signal, () => {});
         if (r.width !== size[0] || r.height !== size[1]) return;
         fs.writeFileSync(stills[i] = path.join(tmp, `${crypto.randomUUID()}.png`), r.png);
       } catch (e) { if (signal && signal.aborted) throw e; log(`[pictures] scene ${i + 1} starts without a picture: ${e.message}`); }
@@ -479,7 +479,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
     const stages = long ? long.parts.flatMap(() => v.stages) : sharp ? v.sharpStages : v.stages, total = stages.reduce((n, x) => n + x, 0);
     fs.mkdirSync(tmp, { recursive: true });
     const out = path.join(tmp, `${crypto.randomUUID()}.avi`), plan = long ? out.replace(/avi$/, 'dgl') : '';
-    const stills = [];
+    const stills = []; let lost = false;
     try {
       if (long && long.texts.length > 1) {
         // Scenes are made one by one, so they need one style: as in a film, unless a drawn one is asked for.
@@ -490,9 +490,9 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
       for (let attempt = 1; ; attempt++) {
         if (await freeChatModel(MODELS[id].usesMiB).catch(() => false)) { log('[pictures] took the chat model off the graphics card for a video'); await new Promise(x => setTimeout(x, run ? 20 : 1500)); }
         if (signal && signal.aborted) throw new Error('stopped');
-        let stage = -1, before = 0, steps = 0, gone = false;     // before: steps done in the earlier stages
+        let stage = -1, before = 0, steps = 0, gone = false; const wasLost = lost;     // before: steps done in the earlier stages
         const seed = crypto.randomInt(2 ** 31), device = devices.length > 1 ? dev.id : '';
-        if (plan) fs.writeFileSync(plan, longclip.script({ files: { text: fileOf('ltxtext'), model: fileOf('ltx'), vae: fileOf('ltxvae'), audio: fileOf('ltxaudio') }, plan: long, stills, width, height, sigmas: SIGMAS, seed, out, device }));
+        if (plan) fs.writeFileSync(plan, longclip.script({ files: { text: fileOf('ltxtext'), model: fileOf('ltx'), vae: fileOf('ltxvae'), audio: fileOf('ltxaudio') }, plan: long, stills: attempt > 1 && !wasLost ? [] : stills, width, height, sigmas: SIGMAS, seed, out, device }));
         const r = await exec(plan ? ['-M', 'dgl', '--script', plan, '-v', ...CARD_SHARE] : filmArgs(id, { prompt, width, height, sharp, out, seed, device }), { signal, onLine: l => {
           if (/device ?lost/i.test(l)) gone = true;
           if (/sampling started/.test(l)) { if (stage + 1 < stages.length) { before += stages[stage] || 0; stage++; steps = 0; } onProgress({ text: `Making the video, step ${before + 1} of ${total}`, done: before, total }); return; }
@@ -505,7 +505,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
         if (signal && signal.aborted) throw new Error('stopped');
         if (r.code === 0 && fs.existsSync(out)) break;
         const why = r.out.split(/[\r\n]+/).filter(l => /\[E\]|error|failed|device ?lost/i.test(l)).pop() || `it stopped with code ${r.code}`;
-        log(`[pictures] video failed: ${why}`);
+        log(`[pictures] video failed: ${why}`); lost = gone;             // starting from pictures takes more of the card: the second try goes without, unless the driver was to blame
         if (attempt >= 2) throw new Error(gone ? 'the graphics driver reset the card twice' : `the video engine stopped (${why.replace(/^\[E\]\s*/, '').slice(0, 160)})`);
         onProgress({ text: gone ? 'The graphics driver reset the card. Trying again' : 'The video engine stopped. Trying again' });
         await new Promise(x => setTimeout(x, run ? 50 : 3000));
