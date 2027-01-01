@@ -2,13 +2,13 @@
 // The installed engine program and the model files that are there are used a second time, with settings, chats and files of their own in OUT.
 // Oakbloom itself is never touched, but it must have no model loaded: two on one card can crash the driver. Ends by itself when another
 // model comes, when the computer's free memory falls under --keep GB, or when the file OUT/stop is there.
-//   node compare.js --out OUT --model ID --ini models.ini --hub HUGGINGFACE_HUB --llama llama.exe [--threads 8] [--stages speed,think,jobs,cad] [--only snake] [--rounds 1] [--tools DIR]
+//   node compare.js --out OUT --model ID --ini models.ini --hub HUGGINGFACE_HUB --llama llama.exe [--threads 8] [--stages speed,think,jobs,cad] [--only snake] [--rounds 1] [--tools DIR] [--effort low] [--name glimmer-low]
 // --ini is copied, never written to. --engine URL: an engine that runs already (to try the script).
 'use strict';
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, execFileSync } = require('node:child_process');
 const REPO = path.resolve(__dirname, '../..'), WIN = process.platform === 'win32';
 const opt = (n, d = '') => { const i = process.argv.indexOf('--' + n); return i < 0 ? d : process.argv[i + 1]; };
-const OUT = path.resolve(opt('out')), MODEL = opt('model'), NAME = /glimmer/i.test(MODEL) ? 'glimmer' : /qwen/i.test(MODEL) ? 'qwen' : 'model', DIR = path.join(OUT, NAME);
+const OUT = path.resolve(opt('out')), MODEL = opt('model'), NAME = opt('name') || /glimmer/i.test(MODEL) ? 'glimmer' : /qwen/i.test(MODEL) ? 'qwen' : 'model', DIR = path.join(OUT, NAME);
 const PORT = 9940, CORE = 3190, KEY = 'e'.repeat(64), KEEP = Number(opt('keep', '5')) * 1024 ** 3, ROUNDS = Number(opt('rounds', '1')), ONLY = opt('only').split(',').filter(Boolean);
 const stages = opt('stages', 'speed,think,jobs,cad').split(',');
 let base = opt('engine') || `http://127.0.0.1:${PORT}`, engine = null, core = null, ended = false;
@@ -111,8 +111,8 @@ async function startCore() {
   for (const d of [DOCS, HOME, path.join(ROOT, 'data'), path.join(ROOT, 'logs')]) fs.mkdirSync(d, { recursive: true });
   const s = path.join(ROOT, 'data', 'settings.json'); if (!fs.existsSync(s)) fs.writeFileSync(s, JSON.stringify({ welcomed: true, model: MODEL, webSearch: true, workspaceKind: 'light' }));
   if (opt('tools') && !fs.existsSync(path.join(ROOT, 'tools'))) fs.cpSync(opt('tools'), path.join(ROOT, 'tools'), { recursive: true });
-  const env = { ...process.env, OAK_TOKEN: KEY, OAK_DATA: path.join(ROOT, 'data'), OAK_ROOT: ROOT, OAK_PORT: String(CORE), OAK_DOCS: DOCS, OAK_IDLE_MS: '99999999', OAK_ENGINE_URL: base, OAK_CAD_MEM_GB: '12', USERPROFILE: HOME, HOME };
-  const log = fs.openSync(path.join(DIR, 'core.log'), 'a'); core = spawn(process.execPath, [path.join(REPO, 'app', 'core', 'core.js')], { env, cwd: HOME, stdio: ['ignore', log, log], windowsHide: true, detached: !WIN });
+  const env = { ...process.env, OAK_TOKEN: KEY, OAK_DATA: path.join(ROOT, 'data'), OAK_ROOT: ROOT, OAK_PORT: String(CORE), OAK_DOCS: DOCS, OAK_IDLE_MS: '99999999', OAK_ENGINE_URL: base, OAK_CAD_MEM_GB: '12', ...(opt('effort') ? { OAK_TEST_EFFORT: opt('effort') } : {}), USERPROFILE: HOME, HOME };
+  const log = fs.openSync(path.join(DIR, 'core.log'), 'a'); core = spawn(process.execPath, [...(opt('effort') ? ['-r', path.join(__dirname, 'effort.js')] : []), path.join(REPO, 'app', 'core', 'core.js')], { env, cwd: HOME, stdio: ['ignore', log, log], windowsHide: true, detached: !WIN });
   for (let i = 0; i < 240; i++) { await sleep(1000); try { const l = (await api('GET', '/api/workspace')).light || {}; if (l.ready && !l.settingUp) return say('Oakbloom (the test copy) is ready'); } catch { /* not yet */ } }
   say('the workspace is not ready; going on without it');
 }
