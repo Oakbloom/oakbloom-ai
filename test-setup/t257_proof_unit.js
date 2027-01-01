@@ -120,6 +120,7 @@ const mixed = make([['N', 'H', 'Pay'], ['A', 32, '=B2*10'], ['B', 17.5, 50], ['C
 assert.match(own([['A', 'B', 'C'], [2, 3, '=[A2]*B2']]), /square brackets around a cell: C2 \(=\[A2\]\*B2\)/); assert.equal(own([['Item', 'Rest'], ['Table1', '=SUM(Table1[Cost])']]), '');
 assert.match(own([['Item', 'kr'], ['Income', 32000], ['Rent', 11500], ['Food', 4800], ['Remaining', '=SUM(B3:B4)']]), /Check what is left: B5/);
 assert.match(sheet.finish(live0().subarray(0, 300)).note, /broken/); function live0() { return office.makeXlsx([{ name: 'a', rows: [[1, 2]] }]); }
+assert.match(sheet.finish(Buffer.alloc(0)).note, /broken/); assert.equal(own([['Month', 'Pay', 'Remaining debt (kr)'], [1, 100, 200], [2, 100, 100], [3, 100, 0], ['Total', 300, 0]]), '');
 // conditions that fit no row
 const sales = f => office.build({ path: 's.xlsx', sheets: [{ name: 'S', rows: [['Date', 'What', 'Kr'], ['2026-01-05', 'Tea', 100], ['2026-01-31', 'Coffee', 50], ['2026-02-02', 'tea pot', 70]] }, { name: 'M', rows: [['Month', 'Kr'], ['January', f]] }] }).note;
 assert.match(sales('=SUMIFS(S!C:C,S!A:A,"2026-01-*")'), /M!B2 = 0.*finds no row: .*">="&DATE\(2026,1,1\) and "<"&DATE\(2026,2,1\)/s);

@@ -333,6 +333,8 @@ function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere,
       if (above.length < 2) return v;
       // 2.224: with formulas over these numbers the sum is more than them: not told (seen: "add up to 11080 (=SUM(D4:D5))" where D2 and D3 were formulas).
       const more = from > top && !isTotal(rows[from - 1]) && numOf(rows[from - 1][ci]) == null && counts(rows[from - 1][ci]);
+      // a column of what is left after each row is not added up (seen: a loan's remaining debt, rightly 0 in the total's row)
+      const standing = /(?<!\p{L})(?:remaining|balance|debt|left|cumulative|running|saldo|kvar\p{L}*|återstående|skuld|ackumuler\p{L}*)(?!\p{L})/iu.test(String(rows[0][ci] ?? ''));
       // 2.204: the rows right above it alone may be what it adds up (the costs of a budget, with the income over them).
       const near = x => Math.abs(x - n) <= 0.005 + Math.abs(n) * 1e-9; let sum = above.reduce((a, b) => a + b, 0);
       if (!near(sum)) { let part = above[0]; for (let k = 1; k < above.length; k++) { part += above[k]; if (near(part)) { sum = part; from = ri - k - 1; break; } } }
@@ -342,11 +344,11 @@ function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere,
       if (!near(sum) && facts(rows, ri, ci)) return v;
       // 2.224: a typed total a hair beside its sum is that sum, rounded or counted wrong (seen: 19000 over 18999; the answer was put right, the file not).
       // Any other number may be the truer one, from amounts that stand there rounded: that is told.
-      if (!near(sum) && !more && !asTyped && above.length > 2 && Math.abs(n - sum) <= Math.abs(sum) * 0.003 && n % 10 === 0 && +sum.toFixed(6) % 10 !== 0) {
+      if (!near(sum) && !more && !standing && !asTyped && above.length > 2 && Math.abs(n - sum) <= Math.abs(sum) * 0.003 && n % 10 === 0 && +sum.toFixed(6) % 10 !== 0) {
         const formula = `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})`; if (fixed) fixed.push(`${colName(ci)}${ri + 1} said ${n} and is now ${formula}, ${+sum.toFixed(6)}`);
         return { formula, value: +sum.toFixed(6), was: n, format: v && v.format };
       }
-      if (!near(sum)) { if (wrong && !more) wrong.push({ cell: colName(ci) + (ri + 1), n, sum: +sum.toFixed(6), formula: `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})` }); return v; }
+      if (!near(sum)) { if (wrong && !more && !standing) wrong.push({ cell: colName(ci) + (ri + 1), n, sum: +sum.toFixed(6), formula: `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})` }); return v; }
       if (asTyped) return v;
       const formula = `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})`;
       if (made) made.push(`${colName(ci)}${ri + 1} ${formula}`);

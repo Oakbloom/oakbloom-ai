@@ -75,7 +75,7 @@ function looks(sheet, from, all) {
 // buf: the saved workbook; origins: the user's attached workbooks. null: nothing to do; else { buffer, note } (buffer null: only a note).
 function finish(buf, origins = []) {
   if (buf.length > MAX) return null;
-  let book; try { book = read(buf); } catch (e) { if (/no zip directory|damaged zip/.test(e.message) && buf.readUInt32BE(0) !== 0xd0cf11e0) return { buffer: null, note: 'This file is broken: Excel cannot open it. Save it again, and open it once more to see that it can be read.' }; throw e; }
+  let book; try { book = read(buf); } catch (e) { if (/no zip directory|damaged zip/.test(e.message) && !(buf.length > 3 && buf.readUInt32BE(0) === 0xd0cf11e0)) return { buffer: null, note: 'This file is broken: Excel cannot open it. Save it again, and open it once more to see that it can be read.' }; throw e; }
   const from = origins.map(b => { try { return read(b); } catch { return null; } }).filter(Boolean), all = looksOf(book.zip);
   if (book.zip.names.some(n => /^_xmlsignatures\//.test(n))) return null;
   const grids = book.sheets.map(s => { const rows = []; for (const c of s.cells.values()) { const r = rowOf(c.ref), row = rows[r] || (rows[r] = []); row[colOf(c.ref)] = c.formula != null ? { formula: c.formula } : c.hasFormula && c.value == null ? { formula: 'UNKNOWN()' } : c.value; } for (let i = 0; i < rows.length; i++) rows[i] = rows[i] || []; return { name: s.name, rows }; }), at = calculator(grids, v => (typeof v === 'number' ? v : null)), typed = [], texts = [], odd = [], income = [];
