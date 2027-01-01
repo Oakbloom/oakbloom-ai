@@ -3,7 +3,7 @@
 // the part before, which stay as they are, so movement and sound carry on. Measured on an Arc B580: no join can be seen.
 // Later parts have 81 pictures: they need more memory for each picture, and longer ones only fit with slower settings.
 'use strict';
-const FPS = 24, FIRST = 121, PICTURED = 105, LATER = 81, KEEP = 17, KEPT = 3;   // KEPT: the 17 pictures as the model counts them
+const FPS = 24, FIRST = 121, PICTURED = 97, LATER = 81, KEEP = 17, KEPT = 3;   // KEPT: the 17 pictures as the model counts them
 const NEW = LATER - KEEP, SOUND = 25;                           // SOUND: the model's sound steps in a second
 
 
