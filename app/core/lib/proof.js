@@ -142,7 +142,7 @@ const SPOKEN = /\b(?:language|languages|translat\w*|språk\w*|översätt\w*|alph
 // said: what the user wrote and has as instructions; seen: everything else of the chat that is not the model's.
 function foreignLetters(text, said = '', seen = '') {
   const t = String(text || '').replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g, m => ' '.repeat(m.length)), found = [...t.matchAll(OTHER)]; if (!found.length || found.length > 8 || found.join('').length > 0.1 * (t.match(/\p{Script=Latin}/gu) || []).length || SPOKEN.test(said) || said.search(OTHER) >= 0 || seen.search(OTHER) >= 0) return [];
-  const own = m => { const a = t.slice(0, m.index), b = t.slice(m.index + m[0].length); return /\p{L}\**\s?[(\[]$/u.test(a) && /^[)\]]/.test(b) || /["“”„'‘’]$/.test(a) && /^["“”'‘’]/.test(b) || /^\s?\(\p{Script=Latin}/u.test(b) || (/(?:^|\n)\s*(?:[-*•|]\s*)?\**$/.test(a) && /^\**\s*[:|–—-]/.test(b)); };
+  const own = m => { const a = t.slice(0, m.index), b = t.slice(m.index + m[0].length); return /\p{L}\**\s?[(\[]$/u.test(a) && /^[)\]]/.test(b) || /["“”„'‘’]$/.test(a) && /^["“”'‘’]/.test(b) || (!/\p{Script=Latin}$/u.test(a) && /^\s?\(\p{Script=Latin}/u.test(b)) || (/(?:^|\n)\s*(?:[-*•|]\s*)?\**$/.test(a) && /^\**\s*[:|–—-]/.test(b)); };
   return [...new Set(found.filter(m => !own(m)).map(m => /(?:\p{Script=Latin}*)$/u.exec(t.slice(0, m.index))[0] + m[0] + /^\p{Script=Latin}*/u.exec(t.slice(m.index + m[0].length))[0]))];
 }
 // What the model is asked, to put only those lines right, and the answer with them in it. null: the reply does not fit, the answer stays.
