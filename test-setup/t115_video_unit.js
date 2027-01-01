@@ -76,6 +76,12 @@ const put = id => { for (const k of P.MODELS[id].files) { const f = path.join(ro
   // 2.222: with FLUX.2 klein the first picture of each scene is drawn first, from the scenes that describe the same person
   assert.deepStrictEqual(L.looksFrom(['A man with a red beard bakes.', 'A cat sleeps.', 'The cat meets a man with a red beard.', 'A man with a red beard sings.', 'A cat sleeps on a man with a red beard.']), [[], [], [0], [0], [0]]);
   assert.deepStrictEqual(L.looksFrom(['A small yellow robot rolls.', 'A tiny grey kitten cries.', 'A small yellow robot holds a tiny grey kitten.']), [[], [], [0, 1]]);
+  { const c = L.castIn(['The fox leaves the forest.', 'She sniffs a bin.', 'An old woman waves.', 'Mira hugs the small fox.', 'Rain falls.'], 'the small fox: red, amber eyes; Mira: a girl with a braid.');
+    assert.deepStrictEqual(c.people, [[0], [0], [], [0, 1], []]); assert.strictEqual(c.texts[0], 'The fox (red, amber eyes) leaves the forest.'); assert.match(c.texts[1], /bin\. In the picture: small fox \(red, amber eyes\)\.$/); assert.strictEqual(c.texts[3], 'Mira (a girl with a braid) hugs the small fox (red, amber eyes).'); assert.strictEqual(c.texts[4], 'Rain falls.');
+    assert.deepStrictEqual(L.sourcesFor(c.texts, c.people), [[], [0], [], [0], []]); assert.deepStrictEqual(L.castIn(['The old woman sits. The young woman stands.'], 'old woman: grey; young woman: blonde').texts, ['The old woman (grey) sits. The young woman (blonde) stands.']);
+    assert.deepStrictEqual(L.castIn(['A cat.'], undefined), { texts: ['A cat.'], people: [[]] });
+    for (const [x, y] of [['A 3D-animation style mouse.', '3d animation'], ['A cartoon mouse', 'cartoon'], ['Painted style.', 'painted'], ['A man looks at a painting and a clay pot.', ''], ['An animated film', 'animated']]) assert.strictEqual(P.drawnStyle(x), y, x);
+    for (const x of ['Make a cartoon, 30 seconds, about a mouse', 'Gör en tecknad historia på 30 sekunder']) assert(P.wantsVideo({ said: x }), x); assert(!P.wantsVideo({ said: 'Draw a cartoon cat.' })); }
   { put('klein'); const tk = p.tools(), sc3 = ['A small yellow robot rolls.', 'A tiny grey kitten cries.', 'A small yellow robot holds a tiny grey kitten.']; seen.length = 0;
     p.status(); set({}); r = await tk.execute('make_video', { prompt: 'A robot story.', scenes: sc3, seconds: 15 }, undefined, x => seen.push(x)); assert(r.ok, r.text);
     const all = calls().filter(c => c[0] !== '-M' && !c.includes('a red apple on a table')); assert.deepStrictEqual(all.map(c => c.filter(x => x === '-r').length), [0, 0, 2]); assert(all.every(c => c[c.indexOf('-W') + 1] === '768')); assert.match(all[2].at(-1), /A small yellow robot holds.*same faces/);
@@ -84,6 +90,7 @@ const put = id => { for (const k of P.MODELS[id].files) { const f = path.join(ro
     r = await tk.execute('make_video', { prompt: 'x', scenes: ['A cartoon fox runs.', 'The cartoon fox sleeps.'], seconds: 15 }); assert(r.ok); assert(!/live-action/.test(fs.readFileSync(cfg + '.script', 'utf8')), 'a drawn film stays drawn');
     // not enough room on the card for starting from pictures: the second try starts from the texts
     fs.writeFileSync(cfg, JSON.stringify({ failDgl: 1 })); r = await tk.execute('make_video', { prompt: 'x', scenes: sc3, seconds: 15 }); assert(r.ok, r.text); assert(!/image::load/.test(fs.readFileSync(cfg + '.script', 'utf8')));
+    r = await tk.execute('make_video', { prompt: 'A story in 3D-animation style.', who: 'the fox: small, red', scenes: ['The fox runs.', 'The fox sleeps.'], seconds: 15 }); assert(r.ok); assert.match(fs.readFileSync(cfg + '.script', 'utf8'), /"A 3d animation film\. The fox \(small, red\) sleeps\./);
     p.remove('klein'); }
   set({}); r = await t.execute('make_video', { prompt: 'x', seconds: 60 }); assert.match(r.text, /30 seconds/, 'the nearest length there is');
   // the clip in the chat's storage: AVI until a window has made the MP4, and gone with the chat

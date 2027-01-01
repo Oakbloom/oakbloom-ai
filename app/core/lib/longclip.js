@@ -43,6 +43,41 @@ function looksFrom(texts) {
   });
 }
 
+// The chat model describes somebody once and then writes only "the fox", so it gives the looks by themselves, as
+// "the fox: small, red, amber eyes; Mira: a girl with a braid", and they are put into every scene that names them. A scene that
+// says only "she" has the people of the scene before. Returns the new texts and who is in each of them.
+function castIn(texts, who) {
+  const cast = [...String(who || '').matchAll(/(?:^|[;\n])[\s\-*•]*([^:;\n]{2,50}):\s*([^;\n]+)/g)].map(m => {
+    const name = m[1].replace(/["“”]/g, '').trim(), bare = name.replace(/^(the|a|an|her|his|their)\s+/i, ''), last = bare.split(/\s+/).pop();
+    return { looks: m[2].trim().replace(/[.,\s]+$/, ''), full: bare, last };
+  });
+  const safe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), find = (t, n) => new RegExp(`(?<![\\p{L}\\p{N}])${safe(n)}(?![\\p{L}\\p{N}])`, 'iu').exec(t);
+  const same = n => cast.filter(c => c.last.toLowerCase() === n.toLowerCase()).length > 1;      // "the old woman" and "the young woman"
+  let before = [];
+  const people = [], out = texts.map(text => {
+    let t = text; const here = [];
+    cast.forEach((c, i) => {
+      const m = find(t, c.full) || (same(c.last) ? null : find(t, c.last));
+      if (!m) return;
+      here.push(i); const end = m.index + m[0].length;
+      if (!t.toLowerCase().includes(c.looks.toLowerCase())) t = `${t.slice(0, end)} (${c.looks})${t.slice(end)}`;
+    });
+    if (!here.length && /(?<!\p{L})(he|she|they|him|her|them)(?!\p{L})/iu.test(t)) { here.push(...before); if (here.length) t = `${t} In the picture: ${here.map(i => `${cast[i].full} (${cast[i].looks})`).join(' and ')}.`; }
+    if (here.length) before = here;
+    people.push(here);
+    return t;
+  });
+  return { texts: out, people };
+}
+// The earliest scene of each one who is in a scene, at most two; where nobody was named, the scenes with the same words.
+function sourcesFor(texts, people = []) {
+  const words = looksFrom(texts);
+  return texts.map((_, n) => {
+    const from = [...new Set((people[n] || []).map(i => people.findIndex(p => p.includes(i))).filter(k => k < n))];
+    return (from.length ? from : (people[n] || []).length ? [] : words[n]).slice(0, 2);
+  });
+}
+
 // stills: the first picture of each scene (a PNG of the clip's size), or nothing for a scene that starts from its text alone.
 function script({ files, plan, stills = [], width, height, sigmas, seed, out, device }) {
   const q = s => JSON.stringify(String(s)), at = q(device || ''), slash = p => q(p.replace(/\\/g, '/'));
@@ -126,4 +161,4 @@ fn main() {
 }`);
   return s.join('\n') + '\n';
 }
-module.exports = { script, planFor, looksFrom, FPS, PICTURED };
+module.exports = { script, planFor, looksFrom, castIn, sourcesFor, FPS, PICTURED };

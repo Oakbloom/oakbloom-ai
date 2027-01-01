@@ -155,13 +155,14 @@ const DEF_EDIT = { type: 'function', function: {
 // One tool, worded for the video model in use.
 const videoDef = ({ video: v }) => ({ type: 'function', function: {
   name: 'make_video',
-  description: `Make a ${v.long ? '' : '5-second '}video clip with${v.sound ? '' : 'out'} sound on this computer and show it to the user in the chat. Only when the user asks for a video. Takes about ${v.minutes} minutes${v.long ? ' for 5 seconds' : ''}.`,
+  description: `Make a ${v.long ? '' : '5-second '}video clip with${v.sound ? '' : 'out'} sound and show it in the chat. Only when asked for a video. Takes about ${v.minutes} minutes${v.long ? ' for 5 seconds' : ''}.`,
   parameters: { type: 'object', properties: {
     prompt: { type: 'string', description: `What is seen${v.sound ? ' and heard' : ''}, ALWAYS IN ENGLISH, in 3-6 sentences in the order it happens: subject, place, light, movement, camera${v.sound ? ', sounds. Spoken words in double quotes' : ''}.` },
     shape: { type: 'string', enum: ['landscape', 'portrait'], description: 'Default landscape.' },
-    sharp: { type: 'boolean', description: `Sharper, about ${v.sharpMinutes} minutes. Only if the user asks for it.${v.long ? ' 5 seconds only.' : ''}` },
-    ...(v.long ? { seconds: { type: 'integer', enum: [5, ...v.long], description: 'Default 5. More only if the user asks.' },
-      scenes: { type: 'array', items: { type: 'string' }, description: 'For 15 or 30 seconds: 3 or 6 texts in English, one per 5 seconds, with cuts. Leave out for one unbroken shot. Each says one thing that happens and names again, in the same words, who (looks, clothes), where, light and sounds.' } } : {}),
+    sharp: { type: 'boolean', description: `Sharper, about ${v.sharpMinutes} minutes. Only if asked.${v.long ? ' 5 seconds only.' : ''}` },
+    ...(v.long ? { seconds: { type: 'integer', enum: [5, ...v.long], description: 'Default 5. More only if asked.' },
+      scenes: { type: 'array', items: { type: 'string' }, description: 'For 15 or 30 seconds: 3 or 6 texts in English, one per 5 seconds, with cuts. Leave out for one unbroken shot. Each: one thing that happens, who (by name), where, light, sounds.' },
+      who: { type: 'string', description: 'With scenes: looks and clothes of all who return: "the fox: small, red; Mira: ..."' } } : {}),
   }, required: ['prompt'] } } });
 
 // 2.130: the video tool (about 315 tokens) is only offered in a chat about video, as the speech tool is in one about sound.
@@ -169,13 +170,17 @@ const videoDef = ({ video: v }) => ({ type: 'function', function: {
 // "yes please" works); used: the chat has made a video before. Films and movies are often only talked about: those need a
 // word for making one.
 const ABOUT_VIDEO = /(?<!\p{L})(v[ií]d[eé]o\p{L}*|clips?|klipp(?:et|en)?|\p{L}*(?:video|film)(?:klipp|snutt)\p{L}*|anim(?:at|er|ier|ación|ação)\p{L}*|footage|time-?lapse|slow[- ]?motion|mp4|gifs?|reels?|trailers?|rörliga? bild\p{L}*|filma(?:r|s|de)?)(?!\p{L})|(?<!\p{L})(make|making|create|generate|produce|shoot|record|render|turn|gör|göra|skapa|generera|producera|förvandla|mach\p{L}*|erstell\p{L}*|haz|crea\p{L}*|fais|faire)(?!\p{L})[^\n]{0,80}(?<!\p{L})(\p{L}*film\p{L}*|movies?|películas?)(?!\p{L})|(?<!\p{L})(make|bring|let|få|låt)(?!\p{L})[^\n]{0,60}(?<!\p{L})(move|moving|alive|to life|röra (?:på )?sig|rör sig|levande)(?!\p{L})/iu;
+// "Make a cartoon, 30 seconds": no word for a video, but a length.
+const CARTOON = /(?<!\p{L})(?:cartoons?|anime|tecknad\p{L}*)(?!\p{L})[^\n]{0,80}(?<!\p{L})\d+\s*-?\s*(?:s|sec|sek|min)\p{L}*|\d+\s*-?\s*(?:s|sec|sek|min)\p{L}*[^\n]{0,80}(?<!\p{L})(?:cartoons?|anime|tecknad\p{L}*)(?!\p{L})/iu;
 const OFFERS_VIDEO = /(?<!\p{L})(I can|I could|shall I|should I|want me to|would you like|jag kan|ska jag|vill du)(?!\p{L})[^\n]{0,100}(?<!\p{L})(video|clip|film|animat|animer|klipp)/iu;
 // 2.178: only asked in a "This computer" chat, where the picture tools are not needed for most jobs.
 const ABOUT_PICTURE = /(?<!\p{L})(pictures?|photos?|images?|paintings?|illustrations?|drawings?|logos?|posters?|artwork|wallpapers?|bild(?:er|en|erna)?|foton?|fotot|målning\p{L}*|teckning\p{L}*|illustration\p{L}*|affisch\p{L}*|logotyp\p{L}*|tapet\p{L}*|bakgrundsbild\p{L}*|bilder|gemälde|zeichnung\p{L}*|imagen(?:es)?|dibujo\p{L}*|dessin\p{L}*|rita|måla|draw|paint|zeichne\p{L}*)(?!\p{L})/iu;
-// A video that should look drawn, in the model's English.
-const DRAWN = /\b(cartoon|anime|animat(?:ed|ion)|drawn|drawing|illustrat\w+|paint(?:ed|ing)|watercolou?r|claymation|clay|stop[- ]motion|pixel art|comic|3d render\w*|sketch\w*|puppets?|lego)\b/i;
+// The drawn style a video should have, in the model's English, or ''. Words that are also things in a story (a clay pot, a
+// painting) only count as a style with "style", "film" or the like after them.
+const DRAWN = /(?<![\w-])(?:(?:[23]d|hand[- ]drawn)[- ])?(?:cartoon|anime|animated|animation|claymation|stop[- ]motion|pixel[- ]art|comic[- ]book|cel[- ]shaded)\b|\b(?:3d[- ]render\w*|hand[- ]drawn|drawn|painted|painting|watercolou?r|clay|sketch|illustrat\w+|lego|puppet)(?=[- ](?:\w+ )?(?:style|look|film|movie|video)\b)/i;
+const drawnStyle = text => (DRAWN.exec(text) || [''])[0].toLowerCase().replace('-', ' ');
 const wantsPicture = said => ABOUT_PICTURE.test(said || '');
-const wantsVideo = ({ said = '', offered = '', used = false }) => used || ABOUT_VIDEO.test(said) || OFFERS_VIDEO.test(offered);
+const wantsVideo = ({ said = '', offered = '', used = false }) => used || ABOUT_VIDEO.test(said) || CARTOON.test(said) || OFFERS_VIDEO.test(offered);
 
 function makePictures({ root, log = () => {}, freeChatModel = async () => false, run = null, files = FILES, engine = ENGINE, platform = process.platform, models = () => path.join(root, 'pictures', 'models') }) {
   const dir = path.join(root, 'pictures');
@@ -449,12 +454,12 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
   // The first picture of each scene of a long clip (2.222). Made from its text alone, each scene had another man with a red
   // beard, and one was a cartoon. So FLUX.2 klein, where it is downloaded, draws them: a scene whose text describes the same
   // person as an earlier one is drawn from that one's picture. A picture that fails is left out: the scene then starts from its text.
-  async function drawStills(stills, texts, style, size, signal, onProgress) {
-    const from = longclip.looksFrom(texts), id = editor();
+  async function drawStills(stills, texts, people, style, size, signal, onProgress) {
+    const from = longclip.sourcesFor(texts, people), id = editor();
     for (let i = 0; id && i < texts.length; i++) {
       onProgress({ text: `Drawing the start of scene ${i + 1} of ${texts.length}` });
       const ref = from[i].map(k => stills[k]).filter(Boolean);
-      const prompt = ref.length ? `${style} ${texts[i]} Take only those named here from the ${ref.length > 1 ? 'pictures' : 'picture'}, with the same faces, hair, clothes and colours, in this new place and pose. Nobody else is there.` : `${style} ${texts[i]}`;
+      const prompt = ref.length ? `${style} ${texts[i]} Take only those named here from the ${ref.length > 1 ? 'pictures' : 'picture'}, with the same faces, hair, clothes and colours, in this new place and pose. Nobody else is there.` : `${style} ${texts[i]} No writing in the picture.`;
       try {
         const r = await drawNow(id, { prompt, width: size[0], height: size[1], ref: ref.length ? ref : null, still: true }, signal, () => {});
         if (r.width !== size[0] || r.height !== size[1]) return;
@@ -462,7 +467,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
       } catch (e) { if (signal && signal.aborted) throw e; log(`[pictures] scene ${i + 1} starts without a picture: ${e.message}`); }
     }
   }
-  async function filmNow({ prompt, shape, sharp, seconds }, signal, onProgress) {
+  async function filmNow({ prompt, about = '', who = '', shape, sharp, seconds }, signal, onProgress) {
     const id = filmer(), v = id && MODELS[id].video;
     if (!v) throw new Error('no video model is downloaded');
     // The engine reads <lora:...> in a prompt as an order to load a file, so none may come from the chat.
@@ -483,8 +488,9 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
     try {
       if (long && long.texts.length > 1) {
         // Scenes are made one by one, so they need one style: as in a film, unless a drawn one is asked for.
-        const style = DRAWN.test(prompt) ? '' : 'A realistic live-action film.';
-        await drawStills(stills, long.texts, style, [width, height], signal, onProgress);
+        const drawn = drawnStyle(`${about}\n${prompt}`), style = drawn ? `${/^a/.test(drawn) ? 'An' : 'A'} ${drawn} film.` : 'A realistic live-action film.';
+        const cast = longclip.castIn(long.texts, who.replace(/<lora:[^>]*>/gi, '')); long.texts = cast.texts;
+        await drawStills(stills, long.texts, cast.people, style, [width, height], signal, onProgress);
         long.texts = long.texts.map(t => `${style} ${t} The sounds are loud and clear.`.trim());
       }
       for (let attempt = 1; ; attempt++) {
@@ -552,7 +558,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
           // A longer clip is made from its scenes; the prompt then only says what the clip is.
           const scenes = (Array.isArray(a.scenes) ? a.scenes : []).map(t => String(t || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n').slice(0, 6000);
           try {
-            const r = await film({ prompt: Number(a.seconds) > 5 && scenes ? scenes : prompt, shape: a.shape, sharp: a.sharp === true, seconds: a.seconds }, signal, onProgress);
+            const r = await film({ prompt: Number(a.seconds) > 5 && scenes ? scenes : prompt, about: prompt, who: String(a.who || '').slice(0, 2000), shape: a.shape, sharp: a.sharp === true, seconds: a.seconds }, signal, onProgress);
             return { ok: true, video: r.file, summary: `${r.width} × ${r.height}, ${Math.round(r.seconds / 6) / 10} min`, sources: [],
               text: `Done: the video (${r.width} x ${r.height}, ${r.length} seconds, with${r.sound ? '' : 'out'} sound) is now shown to the user in the chat. You cannot see it yourself. Scenes often come out differently than they were asked for. Answer in one or two short sentences, without a link: that it is ready, how long it is, and that the user should watch it through and say what to change.` };
           } catch (err) {
@@ -609,4 +615,4 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
   return { status, install, remove, tune, draw, film, use, tools, stop, installed, isBusy: () => busy, dir };
 }
 
-module.exports = { makePictures, wantsVideo, wantsPicture, DEFS: [DEF_MAKE, DEF_EDIT], DEF_VIDEO: videoDef(MODELS.ltx), MODELS, FILES, ENGINE, ENGINES, SHAPES, pictureSize, editSize, parseDevices, bestDevice, blockedText };
+module.exports = { makePictures, wantsVideo, wantsPicture, drawnStyle, DEFS: [DEF_MAKE, DEF_EDIT], DEF_VIDEO: videoDef(MODELS.ltx), MODELS, FILES, ENGINE, ENGINES, SHAPES, pictureSize, editSize, parseDevices, bestDevice, blockedText };
