@@ -25,6 +25,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   if (cur.fail) { fs.writeFileSync(cfgFile, JSON.stringify({ ...cur, fail: cur.fail - 1 })); console.log(cur.lost ? '[E] vk::Queue::submit: ErrorDeviceLost' : '[E] something broke'); process.exit(3); }
   if (val('-M') === 'dgl') {                                 // 2.119: a clip in parts, from a script: 8 steps for each part
     const script = fs.readFileSync(val('--script'), 'utf8'); fs.writeFileSync(cfgFile + '.script', script);
+    if (cur.failDgl) { fs.writeFileSync(cfgFile, JSON.stringify({ ...cur, failDgl: cur.failDgl - 1 })); console.log('[E] device memory precheck failed'); process.exit(1); }
     const out = JSON.parse(/video::save\(("[^"]*")/.exec(script)[1]);
     for (let p = 0; p < (script.match(/= sample\(/g) || []).length; p++) {
       console.log('[I] sampling started: method=euler, steps=8 --- sampling.cpp:59');

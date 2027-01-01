@@ -293,3 +293,4 @@ jobs:
           node test-setup/t227_looks_unit.js
           node test-setup/t228_guides_unit.js
           node test-setup/t229_scan_addon_unit.js
+          node test-setup/t240_cliplevel_unit.js
