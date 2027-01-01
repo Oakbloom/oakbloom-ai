@@ -4,7 +4,7 @@
 //   check({ text, rows, books }) -> { text, mended: [{ was, now }], wrong: [{ tell, show }] }
 //   books: the workbooks of this answer, [{ name, buffer }]. rows: the chat's messages.
 'use strict';
-const sums = require('./sums'), { numbersIn, meanings, rewrite } = require('./tableslip');
+const { textLang } = require('./textlang.cjs'), sums = require('./sums'), { numbersIn, meanings, rewrite, tablesOf, mendTables } = require('./tableslip');
 const ABOUT = /\b(?:about|around|roughly|approx\w*|almost|nearly|over|under|more than|less than|rounded|some|ca|cirka|ungefär|runt|nästan|drygt|knappt|över|under|avrundat|omkring)\s*$|[~≈<>]\s*$/iu;
 const escaped = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const WHOLE = s => new RegExp(`(?<![\\d.,])${escaped(s)}(?![.,]?\\d)`, 'g');
@@ -17,7 +17,7 @@ function bookNumbers(books) {
     let got; try { got = require('./sheetfix').read(b.buffer); } catch { continue; }
     for (const s of got.sheets) {
       const words = new Map(); for (const c of s.cells.values()) if (typeof c.value === 'string' && !c.formula) { const r = /\d+$/.exec(c.ref)[0]; words.set(r, [...(words.get(r) || []), c.value.trim().toLowerCase()]); }
-      for (const c of s.cells.values()) if (typeof c.value === 'number' && Number.isFinite(c.value)) out.push({ n: Math.round(c.value * 100), cell: c.ref, book: b.name, words: words.get(/\d+$/.exec(c.ref)[0]) || [] });
+      for (const c of s.cells.values()) if (c.hasFormula && typeof c.value === 'number' && Number.isFinite(c.value)) out.push({ n: Math.round(c.value * 100), cell: c.ref, book: b.name, words: words.get(/\d+$/.exec(c.ref)[0]) || [] });
     }
   }
   return out;
@@ -30,6 +30,8 @@ function slip(a, b) {
 }
 // "Costs 22,200" where the workbook of this answer says 22,199, and 22,200 is nowhere in the chat.
 function besideBook(text, rows, books) {
+  // Only what the workbook works out itself: a typed number may be the wrong one of the two (seen: 9800 typed in the file, 9,801 right in the answer).
+  const at = rows.map(r => r.role).lastIndexOf('user'); if (rows.slice(at + 1).some(r => r.role === 'tool' && /^Check |\bCheck the totals?:|\bmake the file again with|^No number stands/im.test(String(r.content || '').replace(/Check that each formula[^\n]*/g, '')))) return [];
   const cells = bookNumbers(books); if (!cells.length) return [];
   const known = numbersIn(rows.flatMap(r => (r.role === 'assistant' ? [] : [String(r.content || ''), JSON.stringify((r.data && r.data.args) || '')]))); for (const c of cells) known.add(Math.abs(c.n));
   const out = [], plain = String(text || '').replace(/```[\s\S]*?(?:```|$)/g, m => m.replace(/[^\n]/g, ' ')), totals = new Set(cells.map(c => Math.abs(c.n)).filter(n => n >= 100000));
@@ -40,6 +42,43 @@ function besideBook(text, rows, books) {
     const now = rewrite(m[0], near[0]); if (now && now !== m[0] && !out.some(x => x.was === m[0])) out.push({ was: m[0], now });
   }
   return out;
+}
+
+// ---------- tables that count something ----------
+const TOTAL = /^[\s*_]*(?:grand\s+|order\s+|invoice\s+)?(?:total(?:t|s|er|a|summa)?|sum|summa|att betala|amount due|to pay)(?![\p{L}])/iu, SUBTOTAL = /^[\s*_]*(?:sub[- ]?total|delsumma|netto|net|summa exkl|total exkl|total excl|sum excl)/iu;
+const ONE = /\b(?:rate|price|per|each|unit|average|mean|percent|share|year|date|no|nr|pris|sats|snitt|andel|år|datum|styck|st|cost per|balance|saldo|left|kvar|remaining|cumulative|ackumulerat|week|vecka|age|ålder|score|time|tid|temp\w*)\b|(?:pris|lön|sats|rate)\b|%|[/à@#]/iu;
+const QTY = /^(?:qty|quantity|antal|hours|hrs|timmar|tim|units|pieces|pcs|st|number|nights|nätter|days|dagar|km|kg|m²|persons|people)\b/iu, EACH = /\b(?:price|rate|à|a-pris|à-pris|pris|unit|each|per|timpris|timlön|styckpris|kr\/h|wage)\b|pris\b/iu, AMOUNT = /^(?:amount|total|sum|summa|belopp|cost|kostnad|pay|lön|line total|totalt|subtotal|delsumma)\b/iu;
+const CELL = /^[^\d\n-]{0,6}([-−]?\d{1,3}(?:[ ,.\u00a0\u202f'’]\d{3})+(?:[.,]\d+)?|[-−]?\d+(?:[.,]\d+)?)\s*(?:\p{L}{1,9}\.?|:-|€|\$|£)?(?:\/\p{L}{1,5})?$/u;
+const decimals = t => (/[.,](\d{1,2})$/.exec(t) || ['', ''])[1].length;
+// [{ row, col, was, now, why }]: the cells of Markdown tables that do not follow from the others. Only tables with one clear total.
+function tableFaults(text) {
+  const out = [];
+  for (const [head, ...rows] of tablesOf(text, 2)) {
+    const bare = s => String(s || '').replace(/\*\*|__|`/g, '').trim();
+    const grid = rows.map(r => head.map((_, c) => { const t = bare(r[c]), m = CELL.exec(t); if (!m) return { empty: !t || /^[-–—]+$/.test(t), t }; const all = meanings(m[1].replace('−', '-')); return all.length ? { was: m[1], n: all.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a)), all, d: decimals(m[1]), t } : { t }; }));
+    const label = r => bare(rows[r].find(c => bare(c))), sums = rows.map((_, i) => i).filter(i => TOTAL.test(label(i)) || SUBTOTAL.test(label(i)));
+    const say = (r, c, n, why) => { const was = grid[r][c].was, now = rewriteTo(was, n); if (now && now !== was) out.push({ row: label(r), col: bare(head[c]), was, now, why }); };
+    // quantity x price = amount
+    const q = head.findIndex(h => QTY.test(bare(h))), e = head.findIndex((h, i) => i !== q && EACH.test(bare(h)) && !/total/i.test(h)), a = head.findIndex((h, i) => i > Math.max(q, e) && AMOUNT.test(bare(h)) && !EACH.test(bare(h)));
+    if (q >= 0 && e >= 0 && a >= 0) { const list = rows.map((_, i) => i).filter(i => !sums.includes(i) && [q, e, a].every(c => grid[i][c].n !== undefined)), off = list.filter(i => { const g = grid[i]; return !g[q].all.some(x => g[e].all.some(y => g[a].all.some(z => Math.abs(x * y / 100 - z) <= (g[a].d ? 1 : 51)))); });
+      if (list.length > 1 && off.length && off.length <= list.length / 2) for (const i of off) say(i, a, grid[i][q].n * grid[i][e].n / 100, 'quantity x price'); }
+    if (sums.length !== 1 || sums[0] !== rows.length - 1 || rows.length < 3) continue;
+    const last = rows.length - 1;
+    for (let c = 1; c < head.length; c++) {
+      const t = grid[last][c], parts = grid.slice(0, last).map(r => r[c]); if (t.n === undefined || ONE.test(bare(head[c])) || parts.some(p => p.n === undefined && !p.empty) || parts.filter(p => p.n !== undefined).length < 2) continue;
+      if (grid[last].slice(1, c).some((x, i) => x.n !== undefined && /%/.test(x.t))) continue;
+      const nums = parts.filter(p => p.n !== undefined), sum = nums.reduce((x, p) => x + p.n, 0), slack = (t.d ? 1 : 50) + nums.filter(p => !p.d).length * (nums.some(p => p.d) || t.d ? 0 : 0) + (t.d < Math.max(...nums.map(p => p.d)) ? 50 : 0) + nums.length * (t.d ? 0.5 : 0);
+      if (Math.abs(sum - t.n) <= slack) continue;
+      // the rows right over it alone (costs under an income), or an income less the costs
+      let part = 0, fits = false, close = null; for (let k = nums.length - 1; k >= 0; k--) { part += nums[k].n; if (nums.length - k > 1) { if (Math.abs(part - t.n) <= slack) fits = true; else if (k && nums.length - k > 2 && Math.abs(part - t.n) <= 0.03 * Math.abs(t.n)) close = part; } } if (fits || Math.abs(2 * nums[0].n - sum - t.n) <= slack || (close === null && Math.abs(t.n - sum) > Math.abs(sum) * 0.5)) continue;
+      say(last, c, close ?? sum, 'the rows above it');
+    }
+  }
+  return out;
+}
+function rewriteTo(was, cents) {
+  const d = decimals(was), v = Math.abs(cents) / 100, sep = (/\d([ ,.\u00a0\u202f'’])\d{3}(?!\d)/.exec(was) || [])[1] || '', point = d ? was.at(-d - 1) : /\.\d{3}/.test(was) ? ',' : '.', full = d || Math.abs(cents) % 100 > 0.5 ? 2 : 0, [a, b] = v.toFixed(full).split('.');
+  return (cents < 0 ? '-' : '') + (sep ? a.replace(/\B(?=(\d{3})+(?!\d))/g, sep) : a) + (b ? point + b : '');
 }
 
 const PLACE = /\[(?:(?:your|recipient|sender|company|landlord|bank|phone|e-?mail|address|date|name|city|postal|zip|signature|insert|add|fill|ditt|din|dina|mottagar\w*|avsändar\w*|företag\w*|hyresvärd\w*|telefon\w*|e-post\w*|adress\w*|datum|namn|ort|postnummer|underskrift|fyll|ange|skriv)\b[^\]\n]{0,60})\](?!\()/giu;
@@ -71,18 +110,47 @@ function nothingDone(text, rows) {
   return before.some(r => r.role === 'tool' && r.data && r.data.ok !== false && !r.data.notWritten && (/^(create_document|write_file|edit_file)$/.test(r.data.name || '') || (/^run_/.test(r.data.name || '') && ((r.data.files || []).length || r.data.file))));
 }
 
-function check({ text, rows, books }) {
+// Asked in Swedish, answered in English (or the other way round). null when anything speaks for the other language: a word about languages,
+// a text of the user's in it, an earlier message in it, or the user's own instructions.
+const LANGUAGE = /\b(?:translat\w*|översätt\w*|language|språk\w*|english|engelsk\w*|swedish|svensk\w*|german|tysk\w*|french|fransk\w*|spanish|spansk\w*|norwegian|norsk\w*|danish|dansk\w*|finnish|finsk\w*)\b/iu;
+const NAMES = { 'sv-SE': 'Swedish', 'en-GB': 'English', 'de-DE': 'German', 'nb-NO': 'Norwegian', 'da-DK': 'Danish', 'fi-FI': 'Finnish', 'fr-FR': 'French', 'es-ES': 'Spanish' };
+function otherLanguage(text, rows, standing) {
+  const users = rows.filter(r => r.role === 'user' && !(r.data && r.data.auto)).map(r => ({ said: String(r.content || ''), d: r.data || {} })), ask = users[users.length - 1]; if (!ask || ask.said.length > 1500) return null;
+  const said = String(text || '').replace(/```[\s\S]*?(?:```|$)/g, ' ').replace(/^\s*[>|].*$/gm, ' ').replace(/"[^"\n]*"|“[^”\n]*”/g, ' '); if ((said.match(/\p{L}{2,}/gu) || []).length < 40) return null;
+  const from = textLang(ask.said), to = textLang(said); if (!from || !to || from === to || (from !== 'en-GB' && to !== 'en-GB')) return null;
+  if (LANGUAGE.test(`${users.map(u => u.said).join('\n')}\n${standing || ''}`) || users.some(u => (u.d.files || []).some(f => textLang(f.text) === to) || (u.d.images || []).length)) return null;
+  if (users.some(u => u.said.split(/\n+/).some(p => { const l = textLang(p); return l === to; }))) return null;
+  return { from: NAMES[from], to: NAMES[to] };
+}
+// "Everything is in photos.zip", and no step of this chat ever spoke of such a file.
+function notThere(text, rows) {
+  const t = String(text || '').replace(/```[\s\S]*?(?:```|$)/g, ' '), known = rows.filter(r => r.role !== 'assistant').map(r => `${r.content || ''} ${JSON.stringify(r.data || {})}`).join('\n').toLowerCase(), out = [];
+  if (!rows.some(r => r.role === 'tool')) return out;
+  for (const m of t.matchAll(/(?:\*\*|`)([\p{L}\p{N}][\p{L}\p{N} _().-]{0,60}\.(?:zip|docx|xlsx|pptx|pdf|png|jpe?g|csv|mp4|stl|step))(?:\*\*|`)/giu)) {
+    const line = t.slice(t.lastIndexOf('\n', m.index) + 1, m.index), name = m[1].toLowerCase(); if (known.includes(name) || known.includes(name.replace(/ /g, '%20'))) continue;
+    if (/\b(?:saved?|created|made|packed|ready|here (?:is|are)|attached|sparat|sparad\w*|skapat|skapad\w*|gjort|packat|klar\w*|här (?:är|finns)|bifogad\w*)\b/iu.test(line) && !/\b(?:can|could|if|would|for example|kan|kunde|om|skulle|till exempel|t\.ex)\b/iu.test(line)) out.push(m[1]);
+  }
+  return [...new Set(out)];
+}
+
+function check({ text, rows, books, standing }) {
   const mended = [], wrong = []; let t = String(text || '');
   const put = (was, now) => { if (mended.some(m => m.was === was)) return; t = t.replace(WHOLE(was), now); mended.push({ was, now }); };
   const user = rows.filter(r => r.role === 'user' && !(r.data && r.data.auto)).pop(), swedish = require('./offertext').swedish(String((user && user.content) || ''));
+  const texts = rows.flatMap(r => (r.role === 'assistant' ? [] : [String(r.content || ''), JSON.stringify((r.data && r.data.args) || '')])), slips = mendTables(t, texts); t = slips.text; mended.push(...slips.mended);   // a digit copied wrong comes first
   for (const m of besideBook(t, rows, books)) put(m.was, m.now);
-  const known = numbersIn(rows.flatMap(r => (r.role === 'assistant' ? [] : [String(r.content || ''), JSON.stringify((r.data && r.data.args) || '')])));
+  const known = numbersIn(texts);
   const earlier = new Set();                                 // what a sum above has already come to
   for (const e of sums.equations(t)) {
     const all = meanings(e.got), times = (t.match(WHOLE(e.got)) || []).length;
     // the sum is wrong and not its parts, the number stands only here, and it came from no step: then it can only be the result
     if (e.got && e.exact && times === 1 && !all.some(n => known.has(n)) && e.operands.every(o => meanings(o).some(n => known.has(n) || earlier.has(n)))) { put(e.got, e.right); for (const n of meanings(e.right)) earlier.add(n); continue; }
     if (wrong.length < 3) wrong.push({ tell: `"${e.said}" does not hold: it comes to ${e.right}.`, show: swedish ? `${e.said} stämmer inte: det blir ${e.right}` : `${e.said} does not hold: it comes to ${e.right}` });
+  }
+  for (const f of tableFaults(t)) {
+    // a total that stands nowhere else, over numbers that are all from this chat or none of them: it is the one that was counted wrong
+    if (f.why !== 'quantity x price' && (t.match(WHOLE(f.was)) || []).length === 1 && !meanings(f.was).some(n => known.has(n))) { put(f.was, f.now); continue; }
+    if (wrong.length < 3) wrong.push({ tell: `In your table, ${f.row}, ${f.col || 'the last column'} says ${f.was}, but ${f.why} ${f.why.endsWith('price') ? 'gives' : 'add up to'} ${f.now}.`, show: swedish ? `${f.row}: ${f.was} i tabellen, men det blir ${f.now}` : `${f.row}: the table says ${f.was}, but it comes to ${f.now}` });
   }
   const said = rows.map(r => (r.role === 'assistant' ? '' : String(r.content || ''))).join('\n').toLowerCase();
   for (const d of sums.weekdays(t)) {
@@ -93,9 +161,21 @@ function check({ text, rows, books }) {
     if (wrong.length < 3) wrong.push({ tell: `"${d.said}": ${d.date} is a ${DAYS_EN[new Date(d.date).getUTCDay()]}. Check which of the two is meant.`, show: swedish ? `${d.said}: ${d.date} är en ${d.now.toLowerCase()}` : `${d.said}: ${d.date} is a ${d.now}` });
   }
   if (nothingDone(t, rows)) wrong.push({ tell: 'You wrote that it is changed, but no tool was used in this answer, so no file was changed. Change it now with your tools, or say plainly that it is not done.', show: swedish ? 'inget ändrades i någon fil i det här svaret' : 'no file was changed in this answer', again: true });
+  const gone = notThere(t, rows); if (gone.length) wrong.push({ tell: `You say that ${gone.join(' and ')} is there, but no step of this chat made it. Make it now with your tools, or name the file that is there.`, show: swedish ? `filen ${gone.join(', ')} finns inte` : `there is no file ${gone.join(', ')}`, again: true });
+  const other = otherLanguage(t, rows, standing); if (other) wrong.push({ tell: `The user wrote in ${other.from}, but your answer is in ${other.to}. Write the whole answer again in ${other.from}.`, show: '', again: true });
   return { text: t, mended, wrong, fill: toFill(t, rows), swedish };
 }
 const DAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 // The weekday of a date in a document that was just made: the note for the model.
 const daysNote = text => { const d = sums.weekdays(text).slice(0, 3); return d.length ? `Check the days: ${d.map(x => `"${x.said}", but ${x.date} is a ${DAYS_EN[new Date(x.date).getUTCDay()]}`).join('; ')}. Mend it in the file.` : ''; };
-module.exports = { check, lostNumbers, toFill, nothingDone, besideBook, daysNote };
+// A document that is about to be written: { text, note }. A total that only stands in its own cell is put right, the rest is told to the model.
+function inDocument(md) {
+  let t = String(md || ''); const set = [], tell = [];
+  for (let n = 0; n < 4; n++) {                              // a mended amount changes the total under it
+    const f = tableFaults(t).find(x => !tell.some(y => y.was === x.was)); if (!f) break;
+    if ((t.match(WHOLE(f.was)) || []).length === 1) { t = t.replace(WHOLE(f.was), f.now); set.push(f); } else tell.push(f);
+  }
+  const say = f => `${f.row}${f.col ? `, ${f.col}` : ''}: ${f.was}, but ${f.why} ${f.why.endsWith('price') ? 'gives' : 'add up to'} ${f.now}`;
+  return { text: t, note: [set.length ? `Put right in the file: ${set.map(say).join('; ')}. Use these numbers in your answer.` : '', tell.length ? `Check the table: ${tell.map(say).join('; ')}. Mend it and what follows from it, and make the file again under the same name.` : '', daysNote(t)].filter(Boolean).join('\n') };
+}
+module.exports = { check, inDocument, tableFaults, lostNumbers, toFill, nothingDone, besideBook, daysNote, otherLanguage, notThere };

@@ -4,7 +4,7 @@
 // ("Extend data range formats and formulas"). Here: the results are written in, a new cell without a look gets its neighbour's,
 // and the model is told the results. A look the program chose stays, and what is not understood stays as it is.
 'use strict';
-const { unzip } = require('./docs'), { zip, valuesNote } = require('./office'), { calculator } = require('./formulas'), { unxml, attr } = require('./deck');
+const { unzip } = require('./docs'), { zip, valuesNote, inPrograms } = require('./office'), { calculator } = require('./formulas'), { unxml, attr } = require('./deck');
 const MAX = 20 * 1024 * 1024, MAX_CELLS = 100000;
 const colOf = ref => [.../^[A-Z]+/.exec(ref)[0]].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1, rowOf = ref => Number(/\d+$/.exec(ref)[0]) - 1;
 const nameAt = (r, c) => { let s = ''; for (c++; c > 0; c = Math.floor((c - 1) / 26)) s = String.fromCharCode(65 + (c - 1) % 26) + s; return s + (r + 1); };
@@ -77,7 +77,7 @@ function finish(buf, origins = []) {
   if (buf.length > MAX) return null;
   const book = read(buf), from = origins.map(b => { try { return read(b); } catch { return null; } }).filter(Boolean), all = looksOf(book.zip);
   if (book.zip.names.some(n => /^_xmlsignatures\//.test(n))) return null;
-  const at = calculator(book.sheets.map(s => { const rows = []; for (const c of s.cells.values()) { const r = rowOf(c.ref), row = rows[r] || (rows[r] = []); row[colOf(c.ref)] = c.formula != null ? { formula: c.formula } : c.hasFormula && c.value == null ? { formula: 'UNKNOWN()' } : c.value; } for (let i = 0; i < rows.length; i++) rows[i] = rows[i] || []; return { name: s.name, rows }; }), v => (typeof v === 'number' ? v : null));
+  const grids = book.sheets.map(s => { const rows = []; for (const c of s.cells.values()) { const r = rowOf(c.ref), row = rows[r] || (rows[r] = []); row[colOf(c.ref)] = c.formula != null ? { formula: c.formula } : c.hasFormula && c.value == null ? { formula: 'UNKNOWN()' } : c.value; } for (let i = 0; i < rows.length; i++) rows[i] = rows[i] || []; return { name: s.name, rows }; }), at = calculator(grids, v => (typeof v === 'number' ? v : null)), typed = [], texts = [];
   const found = [], swap = new Map(); let styled = 0;
   book.sheets.forEach((s, si) => {
     const orig = madeFrom(s, from), look = orig ? looks(s, orig, all) : new Map(), values = new Map();
@@ -85,8 +85,9 @@ function finish(buf, origins = []) {
       if (c.formula == null || !c.noValue) continue;
       const x = at(si, rowOf(c.ref), colOf(c.ref)); if (x === null) continue;
       if (typeof x === 'number') values.set(c.ref, x);
-      if (!orig || !same(c, orig.cells.get(c.ref))) found.push({ cell: (book.sheets.length > 1 ? `${s.name}!` : '') + c.ref, ...(typeof x === 'number' ? { value: x } : x), total: /^\s*(SUM|SUBTOTAL)\(/i.test(c.formula) });
+      if (!orig || !same(c, orig.cells.get(c.ref))) found.push({ cell: (book.sheets.length > 1 ? `${s.name}!` : '') + c.ref, ...(typeof x === 'number' ? { value: x } : x), total: /^\s*(SUM|SUBTOTAL)\(/i.test(c.formula), missed: at.missed.get(`${si}/${rowOf(c.ref)}/${colOf(c.ref)}`) });
     }
+    if (!orig) { const own = grids[si].rows.slice(0, 5000), sheet = book.sheets.length > 1 ? `${s.name}!` : '', p = inPrograms(Array.from(own, r => Array.from(r || [], v => v ?? null))); typed.push(...p.wrong.map(w => `${sheet}${w.cell} says ${w.n}, but the numbers above it add up to ${w.sum} (${w.formula})`)); texts.push(...p.texts.map(x => sheet + x)); }
     if (!values.size && !look.size) return;
     styled += look.size;
     swap.set(s.path, s.xml.replace(CELL, (all, attrs, inner) => {
@@ -97,7 +98,8 @@ function finish(buf, origins = []) {
     }));
   });
   const styles = book.zip.text('xl/styles.xml') || '', whole = wholeFonts(styles); if (whole !== styles) swap.set('xl/styles.xml', whole);
-  const note = [valuesNote(found, 'Mend that in the file.'), styled ? `New cells beside the user's got the same look as their neighbours (${styled}).` : ''].filter(Boolean).join(' ');
+  const note = [typed.length ? `Check the total${typed.length > 1 ? 's' : ''}: ${typed.slice(0, 4).join('; ')}. If it is meant to be their sum, write the formula there instead of a number.` : '',
+    texts.length ? `Written as text, so Excel will not work it out: ${texts.slice(0, 4).join(', ')}. Write the formula without quotes.` : '', valuesNote(found, 'Mend that in the file.'), styled ? `New cells beside the user's got the same look as their neighbours (${styled}).` : ''].filter(Boolean).join(' ');
   return swap.size || note ? { buffer: swap.size ? zip(book.zip.names.map(n => [n, swap.get(n) || book.zip.bytes(n)])) : null, note } : null;
 }
 module.exports = { finish, read };

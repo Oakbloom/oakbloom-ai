@@ -94,6 +94,18 @@ def __oak_docx():
 __oak_docx()
 `);
 } catch { /* without python-docx the program says so itself */ }
+// 2.224: the texts of a picture that a program draws: readable over what lies behind them, and those over each other are named (drawn.py).
+const plots = /^\s*(?:from|import)\s[^#\n]*\b(?:matplotlib|seaborn|pandas)\b/m.test(program), paints = /\bImageDraw\b/.test(program);
+if (plots || paints) try {
+  py.runPython(`${fs.readFileSync(new URL('./drawn.py', import.meta.url), 'utf8')}
+def __oak_start(a, b):
+    import importlib.util as u
+    both = __oak_drawn()
+    if a and u.find_spec('matplotlib'): both[0]()
+    if b and u.find_spec('PIL'): both[1]()
+__oak_start(${plots ? 'True' : 'False'}, ${paints ? 'True' : 'False'})
+`);
+} catch { /* the program runs without it */ }
 // Run it from Python, so sys.exit() and errors are handled there; the traceback hides Pyodide's own frames.
 py.globals.set('__oak_src', program);
 py.globals.set('__oak_name', file === '-' ? '<program>' : file);

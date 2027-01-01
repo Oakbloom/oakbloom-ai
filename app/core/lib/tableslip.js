@@ -24,10 +24,10 @@ function rewrite(was, n) {
   if (now.length !== digits.length || (n < 0) !== /^-/.test(was) || Math.abs(n) % 10 ** (2 - dec)) return '';
   let i = 0; return was.replace(/\d/g, () => now[i++]);
 }
-function tablesOf(text) {
+function tablesOf(text, least = 3) {
   const out = []; let cur = null;
   for (const line of String(text || '').split('\n')) { if (/^\s*\|.*\|\s*$/.test(line)) { if (!cur) out.push(cur = []); cur.push(line.trim().slice(1, -1).split('|').map(c => c.trim())); } else cur = null; }
-  return out.filter(t => t.length > 3 && t[1].every(c => /^:?-{2,}:?$/.test(c))).map(t => [t[0], ...t.slice(2)]);
+  return out.filter(t => t.length > least && t[1].every(c => /^:?-{2,}:?$/.test(c))).map(t => [t[0], ...t.slice(2)]);
 }
 function mendTables(text, texts) {
   const tables = tablesOf(text); if (!tables.length) return { text, mended: [] };

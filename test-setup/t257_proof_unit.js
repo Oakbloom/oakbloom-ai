@@ -1,0 +1,169 @@
+// 2.224: the finished answer and the made files against what was really worked out (lib/sums.js, lib/proof.js, office.js). What is right must
+// never be touched: most of this test is right answers in many ways of writing.  node test-setup/t257_proof_unit.js
+'use strict';
+const assert = require('node:assert'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const sums = require('../app/core/lib/sums'), proof = require('../app/core/lib/proof'), office = require('../app/core/lib/office'), sheet = require('../app/core/lib/sheetfix'), agent = require('../app/core/lib/agent'), { makeTools } = require('../app/core/lib/tools');
+
+// ---------- worked-out sums ----------
+const RIGHT = `17.5% of 2,480 = 434
+12 % av 915 = 109,80 kr
+434 + 109.80 = **543.80**
+- 5 × 3 = 15
+Step 2 - 5 × 3 = 15
+90 min / 60 = 1.5 h
+60 mm × 40 mm = 2400 mm²
+100 g × 4 = 0.4 kg
+1/3 = 0.33
+2/3 × 100 = 66.7%
+45 / 60 = 75%
+3.33 × 3 = 10
+1 234 × 10 = 12 340
+1.234 × 10 = 12.340
+32000 - 11500 - 4800 - 2300 - 399 - 3200 = 9801
+32,000 − 22,199 = 9,801 kr
+\\(5 \\times 4 = 20\\)
+$$\\frac{10}{4} = 2.5$$
+x + 2 + 3 = 7
+2x + 3 = 7
+1.05^12 = 1.7959
+5² + 12² = 169
+10 x 10 x 50 mm = 5 cm³
+9:30 + 45 min = 10:15
+17 % 5 = 2
+10 + 5 = 3 (mod 12)
+3 dl × 2.5 = 7.5 dl
+1,249.50 + 99 = 1,348.50
+1 249,50 + 99 = 1 348,50
+200 + 10% = 220
+200 - 25% = 150
+(2 + 3) × 4 = 20
+2 + 3 × 4 = 2 + 12 = 14
+B2 + B3 = 15
+5 people × 25 kr = 125 kr
+365 × 24 = 8,760 hours
+6 × 9 ≈ 50
+1000 / 7 ≈ 143
+7.5 / 2.37 ≈ 3.2 cups
+π × 5² = 78.5
+12 months × 300 = 3600 kr
+1 + 1 = 2. 2 + 2 = 4. 
+Total = 15 + 20 = 35
+3 eggs × 2.5 = 7.5 eggs
+0,5 tsk × 2,5 = 1,25 tsk
+2 h + 30 min = 2.5 h
+1/2 + 1/4 = 3/4
+8 450 × 12 = 101 400 kr
+-5 + 3 = -2
+10 / 3 = 3
+100 × 1.25 = 125 (i.e. 25 % more)
+2^10 = 1024
+5 - 2 - 1 = 2
+40 h × 168 kr/h = 6 720 kr
+"2 + 2 = 5" is wrong
+8 × 2 + 4 = 20 points
+2026 + 1 = 2027
+| 3 × 45 = 135 | 2 |`.split('\n');
+for (const l of RIGHT) assert.deepEqual(sums.equations(l), [], l);
+for (const [l, right] of [['17.5% of 2,480 = 424','434'],['3 × 45 kr = 125 kr','135'],['434 + 109.80 = **534.80**','543.80'],['32,000 − 22,199 = 9,800 kr','9,801'],['32000 - 11500 - 4800 - 2300 - 399 - 3200 = 9800','9801'],['7 × 8 = 54','56'],['8 450 × 12 = 101 300 kr','101 400'],['\\(5 \\times 4 = 25\\)','20'],['12 % av 915 = 110,80 kr','109,80'],['2 + 3 × 4 = 2 + 12 = 15','14'],['- Food: 4 × 1,200 = 4,600 kr','4,800'],['40 h × 168 kr/h = 6 270 kr','6 720'],['1000 / 7 ≈ 163','142.86']]) { const [e] = sums.equations(l); assert(e, l); assert.equal(e.right, right, l); }
+
+// ---------- days ----------
+assert.deepEqual(sums.weekdays('Friday 14 January 2027, Thursday, January 14, 2027, fredagen den 14 januari 2027, 2027-06-25 (Thursday), 25 June 2027 is a Friday. Monday 31 February 2027').map(d => `${d.was}>${d.now}`), ['Friday>Thursday', 'fredag>torsdag', 'Thursday>Friday']);
+
+// ---------- tables ----------
+const TABLES = [`| Item | Qty | Price | Amount |
+|---|---|---|---|
+| A | 2 | 1,200 kr | 2,400 kr |
+| B | 3 | 99.50 kr | 298.50 kr |
+| **Total** | | | **2,698.50 kr** |`,`| Post | kr |
+|---|---|
+| Inkomst | 32 000 |
+| Hyra | 11 500 |
+| Mat | 4 800 |
+| Bil | 2 300 |
+| Totalt | 18 600 |`,`| Person | Timmar | Timlön | Lön |
+|---|---|---|---|
+| Ada | 40 | 168 | 6 720 |
+| Bo | 18,5 | 175 | 3 237,50 |
+| Summa | 58,5 | | 9 957,50 |`,`| Q | A | Share |
+|---|---|---|
+| x | 10 | 33.3 % |
+| y | 20 | 66.7 % |
+| Total | 30 | 100 % |`,`| Artikel | Belopp |
+|---|---|
+| A | 1 000 |
+| B | 2 000 |
+| Delsumma | 3 000 |
+| Moms 25 % | 750 |
+| Totalt | 3 750 |`];
+for (const t of TABLES) { assert.deepEqual(proof.tableFaults(t), [], t); assert.equal(proof.inDocument(t).text, t); }
+const fault = (t, was, now) => { const x = t.replace(was, now); assert.notEqual(x, t); const r = proof.inDocument(x); assert.equal(r.text, t, `${now} is put right`); assert.match(r.note, /^Put right in the file: /); };
+fault(TABLES[0], '2,698.50', '2,689.50'); fault(TABLES[1], '18 600', '18 500'); fault(TABLES[2], '3 237,50', '3 327,50');
+const twice = proof.inDocument(TABLES[0].replace('2,698.50', '2,689.50') + '\n\nPay 2,689.50 kr before Friday.'); assert.match(twice.note, /^Check the table: .*2,698\.50.*same name/, 'said in two places: the model mends it'); assert(twice.text.includes('| **2,689.50 kr**'));
+
+// ---------- workbooks ----------
+const make = (rows, more) => { const r = office.build({ path: 'b.xlsx', sheets: [{ name: 'B', rows }], ...more }); const c = sheet.read(r.buffer).sheets[0].cells; return { note: r.note, buffer: r.buffer, at: ref => [c.get(ref).formula, c.get(ref).value] }; };
+const BUDGET = (total, left) => [['Item', 'kr'], ['Income', 32000], ['Rent', 11500], ['Food', 4800], ['Car', 2300], ['Phone', 399], ['Total expenses', total], ['Savings', 3200], ['Remaining', left]];
+let b = make(BUDGET(19000, 9800)); assert.deepEqual([b.at('B7'), b.at('B9')], [['SUM(B3:B6)', 18999], ['B2-B7-B8', 9801]]); assert.match(b.note, /Put right in the file: B7 said 19000 .*B9 said 9800 /);
+b = make(BUDGET(18999, 9801)); assert.deepEqual([b.at('B7'), b.at('B9')], [['SUM(B3:B6)', 18999], ['B2-B7-B8', 9801]]); assert(!/Put right/.test(b.note));
+b = make(BUDGET(19000, 9800), { typedTotals: true }); assert.deepEqual([b.at('B7'), b.at('B9')], [[null, 19000], [null, 9800]], 'the user spoke of formulas: as typed');
+b = make(BUDGET(15000, 13800)); assert.deepEqual(b.at('B7'), [null, 15000], 'far off is told, not changed'); assert.match(b.note, /Check the total/);
+b = make(BUDGET(18999, 5000)); assert.deepEqual(b.at('B9'), [null, 5000], 'another number stays as it is');
+
+b = make(BUDGET(25000, 3800)); assert.match(b.note, /add up to 18999 \(=SUM\(B3:B6\)\)/, 'the income is no cost');
+b = make([['A', 'B'], [2, 3], ['=[A2]*B2', 1]]); assert.equal(b.at('A3')[0], 'A2*B2');
+// a program's own workbook
+const own = rows => (sheet.finish(office.makeXlsx([{ name: 'H', rows, asTyped: true }])) || {}).note || '', PAY = (h, p) => [['Name', 'Hours', 'Rate', 'Pay'], ['A', 40, 150, 6000], ['B', 37.5, 120, 4500], ['C', 10, 53.75, 537.5], ['Total', h, null, p]];
+assert.equal(own(PAY(87.5, 11037.5)), ''); assert.match(own(PAY(97.5, 21037.5)), /^Check the totals: B5 says 97\.5, .*87\.5.*D5 says 21037\.5, .*11037\.5/);
+assert.match(own([['N', 'H'], ['A', '"=SUM(B3:B4)"'], ['B', 2]]), /^Written as text/);
+// conditions that fit no row
+const sales = f => office.build({ path: 's.xlsx', sheets: [{ name: 'S', rows: [['Date', 'What', 'Kr'], ['2026-01-05', 'Tea', 100], ['2026-01-31', 'Coffee', 50], ['2026-02-02', 'tea pot', 70]] }, { name: 'M', rows: [['Month', 'Kr'], ['January', f]] }] }).note;
+assert.match(sales('=SUMIFS(S!C:C,S!A:A,"2026-01-*")'), /M!B2 = 0.*finds no row: .*">="&DATE\(2026,1,1\) and "<"&DATE\(2026,2,1\)/s);
+for (const [f, n] of [['=SUMIFS(S!C:C,S!A:A,">="&DATE(2026,1,1),S!A:A,"<"&DATE(2026,2,1))', 150], ['=SUMIF(S!B2:B4,"tea*",S!C2:C4)', 170], ['=COUNTIF(S!C2:C4,">60")', 2], ['=AVERAGEIF(S!B:B,"Tea",S!C:C)', 100], ['=SUMIF(S!B:B,"Milk",S!C:C)', 0]]) { const note = sales(f); assert.match(note, new RegExp(`M!B2 = ${n}\\b`), f); assert(!/finds no row/.test(note), f); }
+assert(!/M!B2/.test(sales('=SUMIF(S!A:A,"Jan 2026",S!C:C)')), 'how Excel reads this depends on its language');
+
+// ---------- the answer ----------
+const user = (content, data = {}) => ({ role: 'user', content, data }), did = (name, args, content = 'ok', more = {}) => ({ role: 'tool', content, data: { ok: true, name, args, ...more } });
+const live = make([['Item', 'kr'], ['Income', 32000], ['Rent', 11500], ['Food', 4800], ['Car', 2300], ['Phone', 399], ['Savings', 3200], ['Costs', '=SUM(B3:B7)'], ['Left', '=B2-B8']]);
+const ASK = user('Make a monthly budget in Excel: income 32000, rent 11500, food 4800, car 2300, phone 399, save 10%'), FILE = did('create_document', { path: 'b.xlsx' }, 'Created b.xlsx', { file: 'b.xlsx' });
+const look = (text, rows = [ASK, FILE], books = [{ name: 'b.xlsx', buffer: live.buffer }]) => proof.check({ text, rows, books });
+assert.equal(look('Costs 22,200 kr, left 9,800 kr.').text, 'Costs 22,199 kr, left 9,801 kr.');
+for (const t of ['Costs 22,199 kr, left 9,801 kr.', 'Costs about 22,200 kr.', 'That is 117,612 kr a year.', 'Income 32,000, rent 11,500.', '```\n22200\n```']) { const r = look(t); assert.equal(r.text, t); assert.deepEqual([r.mended, r.wrong], [[], []], t); }
+const typed = make(BUDGET(15000, 13800)); assert.equal(look('Left: 13,801 kr', [ASK, did('create_document', { path: 'b.xlsx' }, 'Check the total: B7 says 15000')], [{ name: 'b.xlsx', buffer: typed.buffer }]).text, 'Left: 13,801 kr', 'a typed number is no proof');
+assert.equal(look('17.5% of 2,480 = 424', [user('What is 17.5% of 2,480?')], []).text, '17.5% of 2,480 = 434');
+assert.equal(look('3 × 45 = 125. So 125 kr in all.', [user('3 tickets for 45 kr')], []).wrong.length, 1, 'stands in two places: the model writes it again');
+assert.deepEqual(look('The letter is ready.', [user('a letter'), did('create_document', { path: 'l.docx', markdown: 'Dear [Landlord name],\n\n[Your address]' })], []).fill, [{ name: 'l.docx', holes: ['[Landlord name]', '[Your address]'] }]);
+assert.equal(look('Fill in [Your address] first.', [user('a letter'), did('create_document', { path: 'l.docx', markdown: '[Your address]' })], []).fill, null);
+const PAGE = [user('make a page'), did('write_file', { path: 'a.html' }), { role: 'assistant', content: 'Here.' }];
+assert.equal(look("Done! I've changed the background to dark blue.", [...PAGE, user('make the background dark blue')], []).wrong.length, 1);
+assert.equal(look("I've changed the background to dark blue.", [...PAGE, user('make the background dark blue'), did('edit_file', { path: 'a.html' })], []).wrong.length, 0);
+assert.equal(look('I changed the colour because blue is calmer.', [...PAGE, user('why is it blue?')], []).wrong.length, 0);
+const EN = 'I have made the budget for you. It shows that the costs are 22,199 kr a month and that you have 9,801 kr left when all of it is paid. You can change the numbers in the sheet, and the sums will follow by themselves when you do.';
+const other = (ask, more, t = EN) => (proof.otherLanguage(t, [user(ask, more)]) || {}).to, SV_ASK = 'Gör en budget åt mig i Excel, jag har 32000 kr och det ska vara för en månad';
+assert.equal(other(SV_ASK), 'English'); assert.equal(other(SV_ASK + ', på engelska'), undefined); assert.equal(other(SV_ASK, { files: [{ text: EN }] }), undefined); assert.equal(other(`Rätta det här och gör det bättre för mig:\n\n${EN}`), undefined); assert.equal(other('Make a budget for me and put it in Excel with the costs'), undefined);
+const ZIP = [user('pack my pictures'), did('run_python', { code: 'x' }, 'saved pictures.zip')];
+assert.deepEqual(proof.notThere('It is saved in **pictures.zip**.', ZIP), []); assert.deepEqual(proof.notThere('It is saved in **photos.zip**.', ZIP), ['photos.zip']); assert.deepEqual(proof.notThere('You can save it as **photos.zip**.', ZIP), []);
+const LEASE = 'Rent 8,450 kr, deposit 16,900 kr, 10 kg, 3 months, 2026-03-01';
+assert.deepEqual(proof.lostNumbers(LEASE, 'Hyra 8 450 kr, deposition 16 400 kr, 10 kg, 2026-03-01', 'Translate this to Swedish'), ['16,900']);
+assert.deepEqual(proof.lostNumbers(LEASE, 'Hyra 8 450 kr, deposition 16.900 kr, 10 kg, 2026-03-01', 'Translate this to Swedish'), []); assert.deepEqual(proof.lostNumbers(LEASE, 'Hyra 8 450 kr', 'Make a short summary in Swedish'), []);
+
+// ---------- in a whole chat ----------
+async function go(ask, steps) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't257-')), rows = [{ id: 1, role: 'user', content: ask, data: {} }], seen = [], events = [], kept = new Map(); let id = 1, n = 0;
+  const store = { messages: () => rows, addMessage: (c, role, content, data) => { rows.push({ id: ++id, role, content, data: data || {} }); return id; }, getChat: () => null };
+  const files = { writeBytes: async (p, x) => { kept.set(p, x); return p; }, readBytes: async p => kept.get(p), fileExists: async p => kept.has(p) }, tools = makeTools({ web: false, chatId: 'c', files });
+  const llama = { streamChat: async o => { seen.push(o.messages); const s = steps[Math.min(n++, steps.length - 1)], calls = typeof s === 'string' ? [] : [{ id: `k${n}`, name: 'create_document', arguments: JSON.stringify(s) }]; return { content: typeof s === 'string' ? s : '', thinking: '', toolCalls: calls, finishReason: 'stop', stats: {} }; } };
+  await agent.run({ llama, store, tools, chatId: 'c', model: 'm', signal: new AbortController().signal, emit: e => events.push(e), dataUrl: null }); fs.rmSync(dir, { recursive: true, force: true });
+  return { calls: n, answer: rows.filter(r => r.role === 'assistant').pop().content, kept, seen, events, rows };
+}
+(async () => {
+  let r = await go('What are 3 tickets for 45 kr?', ['3 × 45 = 125, so you pay 125 kr.', '3 × 45 = 135, so you pay 135 kr.']);
+  assert.equal(r.calls, 2); assert.equal(r.answer, '3 × 45 = 135, so you pay 135 kr.'); assert.match(r.seen[1].at(-1).content, /comes to 135/); assert(!r.rows.some(x => /125/.test(x.content)), 'the wrong one is not kept');
+  r = await go('What are 3 tickets for 45 kr?', ['3 × 45 = 125, so you pay 125 kr.']); assert.equal(r.calls, 2, 'once, not for ever'); assert.match(r.answer, /\*Oakbloom: 3 × 45 = 125 does not hold: it comes to 135\.\*$/);
+  r = await go('What are 3 tickets for 45 kr?', ['3 × 45 = 135 kr.']); assert.equal(r.calls, 1); assert.equal(r.answer, '3 × 45 = 135 kr.');
+  // the workbook that was wrong is replaced
+  const wrong = { path: 'budget.xlsx', sheets: [{ name: 'B', rows: BUDGET(15000, 13800) }] }, right = { path: 'budget-2027.xlsx', sheets: [{ name: 'B', rows: BUDGET('=SUM(B3:B6)', '=B2-B7-B8') }] };
+  r = await go('Make a monthly budget in Excel', [wrong, right, 'The budget is in budget.xlsx: 9,801 is left.']); assert.match(r.rows.find(x => x.role === 'tool').content, /file again/);
+  assert.deepEqual([...r.kept.keys()], ['budget.xlsx']); assert.match(r.rows.filter(x => x.role === 'tool').pop().content, /takes the place of the one that was wrong/); assert.equal(sheet.read(r.kept.get('budget.xlsx')).sheets[0].cells.get('B9').value, 9801);
+  r = await go('Make an invoice in Word', [{ path: 'i.docx', markdown: TABLES[0].replace('2,698.50', '2,689.50') }, 'The invoice is ready.']); assert.match(r.rows.find(x => x.role === 'tool').content, /Put right in the file: Total/);
+  console.log('t257 proof: all passed'); process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });

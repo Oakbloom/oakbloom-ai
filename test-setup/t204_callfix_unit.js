@@ -86,7 +86,8 @@ assert.deepEqual(ics.mend(c.text), { text: c.text, said: [] }); assert.equal(ics
 assert.match(ics.instead('Make a calendar file for my dentist appointment', 'a.pdf'), /make_reminder/); for (const [t, f] of [['Make a calendar file', 'a.ics'], ['Make a PDF of my calendar events', 'a.pdf'], ['Write a report about calendars', 'a.docx']]) assert.equal(ics.instead(t, f), '');
 // the nearest sum is told, not the one with the income; a total that leaves a column out
 const costs = [['What', 'Amount'], ['Income', 32000], ['Rent', 11500], ['Food', 4800], ['Car', 2300], ['Phone', 399], ['Total expenses', 19000]];
-s = sheet({ rows: costs }); assert.match(s.r.note, /B7 says 19000, but the numbers above it add up to 18999 \(=SUM\(B3:B6\)\)/);
+s = sheet({ rows: costs }); assert.match(s.r.note, /B7 said 19000 and is now =SUM\(B3:B6\), 18999/);   // 2.224: a hair beside its sum: put right
+s = sheet({ rows: [...costs.slice(0, -1), ['Total expenses', 20000]] }); assert.match(s.r.note, /B7 says 20000, but the numbers above it add up to 18999 \(=SUM\(B3:B6\)\)/);
 s = sheet({ rows: [['Name', 'Hours', 'Pay'], ['Eva', 7, 100], ['Bo', 8, '=B3*10'], ['Total', 15, null]] }); assert.match(s.r.note, /Nothing stands in C4/);
 // a total for the hours is missed when the pay is worked out from them; a cell in square brackets is that cell
 s = sheet({ rows: [['Name', 'Hours', 'Kr', 'Pay'], ['Ada', 32, 210, '=[B2]*C2'], ['Bo', 17.5, 185, '=B3*$C3'], ['Total', null, null, '=SUM(D2:D3)']] }); assert.match(s.r.note, /Nothing stands in B4,/); assert.match(s.xml, /<f>B2\*C2<\/f><v>6720</);

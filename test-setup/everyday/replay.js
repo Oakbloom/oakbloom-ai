@@ -1,6 +1,6 @@
 // Looks at saved answers of real models again with the checks of lib/proof.js, without a model: what would be put right, sent back or said?
 // Every hit has to be read: a check that stops a right answer does more harm than good.
-//   node replay.js OUT.json FOLDER_OR_DB [...]      folders with chat.json (everyday/run.py, compare.js) or Oakbloom's own oakbloom.db
+//   BOOKS=FOLDER (where the workbooks a database speaks of lie) node replay.js OUT.json FOLDER_OR_DB [...]      folders with chat.json (everyday/run.py, compare.js) or Oakbloom's own oakbloom.db
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), proof = require('../../app/core/lib/proof');
 const [out, ...from] = process.argv.slice(2), hits = [], count = { chats: 0, answers: 0, numbers: 0, hits: {} }, seen = new Set();
@@ -24,7 +24,7 @@ function chat(rows, where, find) {
 }
 for (const f of from) {
   if (/\.db$/.test(f)) {
-    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(f), files = walk(path.resolve(path.dirname(f), '../../../..')).concat(walk(path.dirname(f))).filter(x => /\.xlsx$/i.test(x));
+    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(f), files = walk(process.env.BOOKS || path.dirname(f)).filter(x => /\.xlsx$/i.test(x));
     for (const { id } of db.prepare('select id from chats').all()) chat(db.prepare('select role, content, data from chat_messages where chat_id = ? order by id').all(id), `${path.basename(path.dirname(f))} ${id.slice(0, 8)}`, n => { const x = files.find(y => path.basename(y) === path.basename(n)); return x && fs.readFileSync(x); });
     continue;
   }
