@@ -10,8 +10,9 @@ const REPO = path.resolve(__dirname, '../..'), WIN = process.platform === 'win32
 const opt = (n, d = '') => { const i = process.argv.indexOf('--' + n); return i < 0 ? d : process.argv[i + 1]; };
 const OUT = path.resolve(opt('out')), MODEL = opt('model'), NAME = opt('name') || (/glimmer/i.test(MODEL) ? 'glimmer' : /qwen/i.test(MODEL) ? 'qwen' : 'model'), DIR = path.join(OUT, NAME);
 const PORT = 9940, CORE = 3190, KEY = 'e'.repeat(64), KEEP = Number(opt('keep', '5')) * 1024 ** 3, ROUNDS = Number(opt('rounds', '1')), ONLY = opt('only').split(',').filter(Boolean);
+const ALT = !!require('../../app/core/lib/setup').altOf(MODEL);      // every model but Qwen 4 is chosen with the key alt
 const stages = opt('stages', 'speed,think,jobs,cad').split(',');
-let base = opt('engine') || `http://127.0.0.1:${PORT}`, engine = null, core = null, ended = false;
+let base = opt('engine') || `http://127.0.0.1:${PORT}`, engine = null, core = null, ended = false, wrong = '';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 fs.mkdirSync(DIR, { recursive: true }); fs.rmSync(path.join(OUT, 'stop'), { force: true });
 const say = t => { const l = `${new Date().toISOString().slice(11, 19)} ${t}`; console.log(l); fs.appendFileSync(path.join(DIR, 'run.log'), l + '\n'); };
@@ -109,12 +110,17 @@ async function* events(r) { let b = ''; const d = new TextDecoder(); for await (
 async function startCore() {
   if (core) return;
   for (const d of [DOCS, HOME, path.join(ROOT, 'data'), path.join(ROOT, 'logs')]) fs.mkdirSync(d, { recursive: true });
-  const s = path.join(ROOT, 'data', 'settings.json'); if (!fs.existsSync(s)) fs.writeFileSync(s, JSON.stringify({ welcomed: true, model: MODEL, webSearch: true, workspaceKind: 'light' }));
+  const s = path.join(ROOT, 'data', 'settings.json'); if (!fs.existsSync(s)) fs.writeFileSync(s, JSON.stringify({ welcomed: true, ...(ALT ? { alt: MODEL } : { model: MODEL }), webSearch: true, workspaceKind: 'light' }));
   if (opt('tools') && !fs.existsSync(path.join(ROOT, 'tools'))) fs.cpSync(opt('tools'), path.join(ROOT, 'tools'), { recursive: true });
   const env = { ...process.env, OAK_TOKEN: KEY, OAK_DATA: path.join(ROOT, 'data'), OAK_ROOT: ROOT, OAK_PORT: String(CORE), OAK_DOCS: DOCS, OAK_IDLE_MS: '99999999', OAK_ENGINE_URL: base, OAK_CAD_MEM_GB: '12', ...(opt('effort') ? { OAK_TEST_EFFORT: opt('effort') } : {}), USERPROFILE: HOME, HOME };
   const log = fs.openSync(path.join(DIR, 'core.log'), 'a'); core = spawn(process.execPath, [...(opt('effort') ? ['-r', path.join(__dirname, 'effort.js')] : []), path.join(REPO, 'app', 'core', 'core.js')], { env, cwd: HOME, stdio: ['ignore', log, log], windowsHide: true, detached: !WIN });
-  for (let i = 0; i < 240; i++) { await sleep(1000); try { const l = (await api('GET', '/api/workspace')).light || {}; if (l.ready && !l.settingUp) return say('Oakbloom (the test copy) is ready'); } catch { /* not yet */ } }
-  say('the workspace is not ready; going on without it');
+  for (let i = 0; i < 240; i++) { await sleep(1000); try { const l = (await api('GET', '/api/workspace')).light || {}; if (l.ready && !l.settingUp) { say('Oakbloom (the test copy) is ready'); return rightModel(); } } catch (e) { if (wrong) throw e; /* else: not yet */ } }
+  say('the workspace is not ready; going on without it'); return rightModel();
+}
+// The Core works out its model itself, and answers with Qwen 4 without a word when it finds the chosen one missing. A round with the wrong model is worth nothing.
+async function rightModel() {
+  let now = ''; for (let i = 0; i < 90; i++) { now = (await api('GET', '/api/models').catch(() => ({}))).model; if (now === MODEL) return say(`the test copy answers with ${now}`); await sleep(1000); }
+  wrong = `the test copy would answer with ${now}, not ${MODEL}`; throw new Error(wrong);
 }
 async function attach(names) {
   const o = { files: [], images: [] };
@@ -174,10 +180,11 @@ async function one(name, asks, files, check, round) {
     clearTimeout(late); c.messages = (await api('GET', `/api/chats/${chat}`)).messages; const last = c.messages.map(m => m.role).lastIndexOf('user'); c.answers.push(c.messages.slice(last + 1).filter(m => m.role === 'assistant').map(m => m.content || '').filter(Boolean).join('\n\n')); if (why) break;
   }
   c.answer = c.answers.at(-1) || ''; c.made = walk(DOCS).filter(f => before.get(f) !== fs.statSync(f).mtimeMs); const secs = (Date.now() - began) / 1000;
-  let checks; try { checks = check(c); } catch (e) { checks = [[`the check itself failed: ${e.message}`, false]]; } if (!c.answer.trim()) checks.push(['an answer', false]); if (why) checks.push([`ended early: ${why}`, false]);
+  let checks; try { checks = check(c); } catch (e) { checks = [[`the check itself failed: ${e.message}`, false]]; } if (!c.answer.trim()) checks.push(['an answer', false]); const by = [...new Set(c.messages.filter(m => m.role === 'assistant').map(m => (m.data || {}).model).filter(Boolean))]; if (!by.length || by.some(m => m !== MODEL)) { say(`WRONG MODEL in ${name}: ${by.join(', ') || 'not named'}`); checks.push([`answered by ${MODEL}, not by ${by.join(', ') || 'nobody named'}`, false]); }
+  if (why) checks.push([`ended early: ${why}`, false]);
   const log = fs.readFileSync(path.join(DIR, 'core.log')).subarray(logAt).toString(), cut = count(log, /characters of thinking with nothing done/g), loops = count(log, /repeat|loop/gi), d = path.join(DIR, 'jobs', `${name}.${round}`); fs.mkdirSync(d, { recursive: true });
   for (const f of c.made) if (fs.statSync(f).size < 5e6) fs.copyFileSync(f, path.join(d, path.basename(f)));
-  const speeds = [...log.matchAll(/\[speed\][^\n]*?wrote (\d+) tokens at ([\d.]+) tok\/s/g)].map(m => [+m[1], +m[2]]), res = { name, round, ok: checks.every(x => x[1]), secs: +secs.toFixed(1), wrote: speeds.reduce((a, b) => a + b[0], 0), steps: c.messages.filter(m => m.role === 'tool').length, thinkingCut: cut, loops, checks, statuses: [...new Set(c.statuses)], offers: c.offers, made: c.made.map(f => path.basename(f)), asks, answers: c.answers };
+  const speeds = [...log.matchAll(/\[speed\][^\n]*?wrote (\d+) tokens at ([\d.]+) tok\/s/g)].map(m => [+m[1], +m[2]]), res = { name, round, ok: checks.every(x => x[1]), secs: +secs.toFixed(1), wrote: speeds.reduce((a, b) => a + b[0], 0), steps: c.messages.filter(m => m.role === 'tool').length, thinkingCut: cut, loops, checks, statuses: [...new Set(c.statuses)], offers: c.offers, by, made: c.made.map(f => path.basename(f)), asks, answers: c.answers };
   fs.writeFileSync(path.join(d, 'chat.json'), JSON.stringify(c.messages, null, 1)); fs.writeFileSync(path.join(d, 'result.json'), JSON.stringify(res, null, 1)); say(`${res.ok ? 'pass' : 'FAIL'} ${name} ${round}: ${res.secs} s, ${res.steps} steps, ${res.wrote} tokens, thinking cut ${cut} ${checks.filter(x => !x[1]).map(x => x[0]).join('; ')}`); return res;
 }
 async function rounds(list, file) { const all = []; for (let r = 1; r <= ROUNDS; r++) for (const [n, asks, files, ...rest] of list) { if (ONLY.length && !ONLY.includes(n)) continue; if (ended) return; try { all.push(await one(n, asks, files, typeof rest[0] === 'function' ? rest[0] : c => step(c, ...rest), r)); } catch (e) { say(`ERROR ${n}: ${e.message}`); all.push({ name: n, round: r, ok: false, error: e.message }); } put(file, all); } say(`${file}: ${all.filter(x => x.ok).length} of ${all.length} pass their checks`); }
