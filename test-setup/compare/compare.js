@@ -8,7 +8,7 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, execFileSync } = require('node:child_process');
 const REPO = path.resolve(__dirname, '../..'), WIN = process.platform === 'win32';
 const opt = (n, d = '') => { const i = process.argv.indexOf('--' + n); return i < 0 ? d : process.argv[i + 1]; };
-const OUT = path.resolve(opt('out')), MODEL = opt('model'), NAME = opt('name') || /glimmer/i.test(MODEL) ? 'glimmer' : /qwen/i.test(MODEL) ? 'qwen' : 'model', DIR = path.join(OUT, NAME);
+const OUT = path.resolve(opt('out')), MODEL = opt('model'), NAME = opt('name') || (/glimmer/i.test(MODEL) ? 'glimmer' : /qwen/i.test(MODEL) ? 'qwen' : 'model'), DIR = path.join(OUT, NAME);
 const PORT = 9940, CORE = 3190, KEY = 'e'.repeat(64), KEEP = Number(opt('keep', '5')) * 1024 ** 3, ROUNDS = Number(opt('rounds', '1')), ONLY = opt('only').split(',').filter(Boolean);
 const stages = opt('stages', 'speed,think,jobs,cad').split(',');
 let base = opt('engine') || `http://127.0.0.1:${PORT}`, engine = null, core = null, ended = false;
