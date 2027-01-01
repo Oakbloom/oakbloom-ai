@@ -349,6 +349,9 @@ class Design:
                 raise CadError(f'the cut removed the whole part, so it was not done. It is {_where(tool)}; the part is {_where(self.shape())}{hint}')
             if before - sum(b.Volume() for b in out) <= 1e-4:
                 self._nothing('removes nothing: it misses the part', tool, hint)
+            had, has = (sum(len(b.Solids()) for b in x) for x in (self.bodies, out))
+            if self.strict and has > had:
+                self.notes.append(f'this cut parts the part into {has} separate pieces')
             self.bodies = out
         else:
             raise CadError(f'operation must be new, join or cut, not {operation!r}')
@@ -390,7 +393,9 @@ class Design:
                 raise CadError(f'no feature named {f!r} (give the cut a name, e.g. solid.extrude {{..., name: "{f}"}})')
             ft = self.features[f]
             tools = [t.rotate(cq.Vector(*origin), cq.Vector(*origin) + cq.Vector(*direction), 360.0 * i / count) for t in ft['tools'] for i in range(1, count)]
-            tool = tools[0] if len(tools) == 1 else cq.Compound.makeCompound(tools)
+            # 2.221: one shape, as extrude makes it. Copies that lie on each other (a centre hole repeated round its own middle
+            # together with the bolt holes) in one compound left solids of no volume in the part and its STEP file.
+            tool = tools[0] if len(tools) == 1 else tools[0].fuse(*tools[1:]).clean()
             self.apply(tool, ft['op'])
 
     def hole(self, position, diameter, depth=None, along=None):
@@ -508,7 +513,7 @@ class Design:
 
     def measure(self):
         out = []
-        for i, b in enumerate(self.bodies):
+        for i, b in enumerate(s for b in self.bodies for s in (b.Solids() or [b])):   # 2.221: the pieces there are, also when one cut made them
             bb = b.BoundingBox()
             out.append({'name': f'Body{i + 1}', 'volume_mm3': round(b.Volume(), 3), 'area_mm2': round(b.Area(), 3), 'closed': bool(b.isValid()),
                         'bbox_mm': [[round(bb.xmin, 3), round(bb.ymin, 3), round(bb.zmin, 3)], [round(bb.xmax, 3), round(bb.ymax, 3), round(bb.zmax, 3)]]})
@@ -731,8 +736,11 @@ def _solid(shape):
     """One solid when the result is one, so later steps (rounds, measuring) see a plain body."""
     try:
         sols = shape.Solids()
-        if len(sols) == 1:
-            return sols[0]
+        full = [s for s in sols if abs(s.Volume()) > 1e-6]   # 2.221: a cut can leave solids of no volume beside the part
+        if len(full) == 1:
+            return full[0]
+        if full and len(full) < len(sols):
+            return cq.Compound.makeCompound(full)
     except Exception:
         pass
     return shape
