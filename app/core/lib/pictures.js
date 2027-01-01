@@ -553,10 +553,10 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
         const bad = (text, summary) => ({ ok: false, text: `Error: ${text}`, summary, sources: [] });
         let ref = null;
         if (name === 'make_video') {
-          const prompt = String((a && a.prompt) || '').trim().slice(0, 4000);
-          if (!prompt) return bad('the prompt was empty.', 'empty prompt');
           // A longer clip is made from its scenes; the prompt then only says what the clip is.
-          const scenes = (Array.isArray(a.scenes) ? a.scenes : []).map(t => String(t || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n').slice(0, 6000);
+          const scenes = (a && Array.isArray(a.scenes) ? a.scenes : []).map(t => String(t || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n').slice(0, 6000);
+          const prompt = String((a && a.prompt) || scenes).trim().slice(0, 4000);
+          if (!prompt) return bad('the prompt was empty.', 'empty prompt');
           try {
             const r = await film({ prompt: Number(a.seconds) > 5 && scenes ? scenes : prompt, about: prompt, who: String(a.who || '').slice(0, 2000), shape: a.shape, sharp: a.sharp === true, seconds: a.seconds }, signal, onProgress);
             return { ok: true, video: r.file, summary: `${r.width} × ${r.height}, ${Math.round(r.seconds / 6) / 10} min`, sources: [],
