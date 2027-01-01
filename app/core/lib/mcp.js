@@ -167,10 +167,13 @@ function client(conn, log) {
       err = '';
       // 2.37: run in the Parts folder unless the connector says otherwise, so relative paths such as "plate.step" land there.
       const cwd = conn.cwd && fs.existsSync(conn.cwd) ? conn.cwd : conn.defaultCwd ? (fs.mkdirSync(conn.defaultCwd, { recursive: true }), conn.defaultCwd) : undefined;
+      const own = require('./preview').connectorProfile(r.args); if (own) r.args = own.args;   // 2.221
       // Linux (2.75): its own process group, so a hard stop also ends what the program started.
       proc = spawn(r.file, r.args, { cwd, env: childEnv(conn.env, isCadQuery(conn)), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: false, detached: process.platform === 'linux' });
       log(`[connector] ${conn.name}: started ${path.basename(r.file)} ${r.args.join(' ').slice(0, 200)}`);
       const me = proc;
+      // Its browser may close a little after it.
+      if (own) me.on('close', () => setTimeout(() => fs.rm(own.dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 500 }, () => {}), 2000).unref());
       proc.stdin.on('error', () => {});            // it ended while something was being sent: 'exit' tells
       proc.stdout.setEncoding('utf8');
       proc.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l) onLine(l); } });
