@@ -322,13 +322,10 @@ const GEMMAS = [GEMMA, GEMMA_SMALL];
 const gemmaFor = h => (!h || h.error || fitOf(h, GEMMA.approxBytes) === 'gpu' ? GEMMA : GEMMA_SMALL);
 const ALTS = [GEMMA, GEMMA_SMALL, GLIMMER];        // every model besides Qwen 4 that Oakbloom knows
 const altsFor = h => [gemmaFor(h), GLIMMER];       // the ones with a card on this computer
-// The model Oakbloom uses when nobody chose one: Qwen 4 in its size, Gemma 4 E4B on a card below 8 GB, or Glimmer on a
-// 24 GB card in a computer with too little memory for Qwen 4 (the first guide said "too small" there).
-const autoFor = h => {
-  if (!h || h.error) return pickFor(h);
-  if (vram(h) < 7.5 * GiB && GEMMA_SMALL.fits(h)) return GEMMA_SMALL;
-  return !SMALL.fits(h) && GLIMMER.fits(h) ? GLIMMER : pickFor(h);
-};
+// The model Oakbloom uses when nobody chose one: Qwen 4 in its size, or where it does not fit (a card below 8 GB, or less than
+// 32 GB of memory) Glimmer on a 24 GB card and else Gemma 4 in its size. The first guide said "too small" with an 8 GB card or more and
+// 16 GB of memory, though these fit. Nothing fits: Qwen 4, with what it needs.
+const autoFor = h => (!h || h.error || SMALL.fits(h) ? pickFor(h) : [GLIMMER, gemmaFor(h)].find(m => m.fits(h)) || pickFor(h));
 // What to choose a model for, only where both Qwen 4 and Glimmer run. From one comparison (see GLIMMER.speed): the passed jobs were about
 // the same, Glimmer's files had fewer serious mistakes and Qwen 4 was quicker on plain questions. Never switched by itself: loading took 18 s.
 const bestFor = (m, h) => (h && !h.error && SMALL.fits(h) && GLIMMER.fits(h) && m.best) || '';
