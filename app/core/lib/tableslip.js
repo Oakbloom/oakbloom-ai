@@ -48,4 +48,4 @@ function mendTables(text, texts) {
   for (const m of mended) text = text.replace(new RegExp(`(?<![\\d.,])${m.was.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![.,]?\\d)`, 'g'), m.now);
   return { text, mended };
 }
-module.exports = { mendTables, numbersIn };
+module.exports = { mendTables, numbersIn, tablesOf, meanings, rewrite };

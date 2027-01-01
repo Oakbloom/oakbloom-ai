@@ -100,4 +100,4 @@ function finish(buf, origins = []) {
   const note = [valuesNote(found, 'Mend that in the file.'), styled ? `New cells beside the user's got the same look as their neighbours (${styled}).` : ''].filter(Boolean).join(' ');
   return swap.size || note ? { buffer: swap.size ? zip(book.zip.names.map(n => [n, swap.get(n) || book.zip.bytes(n)])) : null, note } : null;
 }
-module.exports = { finish };
+module.exports = { finish, read };
