@@ -856,6 +856,7 @@ def _maps(scan, frame, res, want=None, square=False, axes=None, fixed=False):
         if A[k].sum() > 0:
             t = float(np.angle((A[k] * np.exp(4j * np.arctan2(N[k, 1], N[k, 0]))).sum()) / 4)
             alt_turn = 0.0
+            walls_true = False
             if 'squarewalls' not in os.environ.get('OAK_OFF', ''):
                 # 2.131: that is the mean of the walls' ways, right when they are square to each other. A wedge's
                 # sloping wall pulls it off its flat ones (a side profile then stands 2 to 5 degrees askew and
@@ -875,6 +876,24 @@ def _maps(scan, frame, res, want=None, square=False, axes=None, fixed=False):
                         alt_turn = dt                        # (square='walls' asks for it; else it is told in info)
                         if square == 'walls':
                             t += math.radians(dt)
+            # Add-on 1.5 ('wallpeak'): are the frame's axes the way the part's flat walls really stand? Yes when the walls
+            # that stand one way to a tenth of a degree are a quarter of all upright surface and that way is the frame's
+            # to 0.03 degrees. (Told in info; the outlines' main direction, a mean over traced lines that sloping sides
+            # pull up to a degree off, is then set on the axes.) Turning the frame itself to that peak was tried and is
+            # not done: seen from their sides a clip and a mount stood 0.3 and 0.4 degrees off it, and turned they were
+            # other parts (85 -> 69 faces and 4 points less close; 17 -> 22 faces).
+            if 'wallpeak' not in os.environ.get('OAK_OFF', ''):
+                ang2 = (np.degrees(np.arctan2(N[k, 1], N[k, 0]) - t) + 45.0) % 90.0 - 45.0
+                near = np.abs(ang2) < 2.5
+                if A[k][near].sum() > 0:
+                    h2 = np.bincount(np.round((ang2[near] + 2.5) * 20).astype(int), weights=A[k][near], minlength=101)
+                    h2 = h2 + np.roll(h2, 1) + np.roll(h2, -1)
+                    c2 = 0.05 * int(h2.argmax()) - 2.5
+                    w2 = np.abs(ang2 - c2) < 0.1
+                    if A[k][w2].sum() >= 0.25 * A[k].sum():
+                        d2 = float((A[k][w2] * ang2[w2]).sum() / A[k][w2].sum())
+                        if abs(d2) < 0.03:
+                            walls_true = True                # (the frame's axes are the walls' own way: outlines traced clearly off it are squared to it)
             Rz = np.array([[math.cos(t), math.sin(t), 0], [-math.sin(t), math.cos(t), 0], [0, 0, 1.0]])
             T = T @ Rz.T
             N = N @ Rz.T
@@ -941,6 +960,8 @@ def _maps(scan, frame, res, want=None, square=False, axes=None, fixed=False):
     info = {'axis': 'xyz'[axis], 'grid': [int(W), int(H)], 'cell': round(res, 3), 'share': round(sh[axis], 3)}
     if square and not fixed and locals().get('alt_turn'):
         info['alt_turn'] = round(alt_turn, 2)
+    if square and not fixed and locals().get('walls_true'):
+        info['walls_true'] = True
     zs = T[:, :, 2].ravel()
     if (dn & sil).sum() < 0.3 * sil.sum():                   # no underside in the scan: a flat bottom where the walls end
         bot[:] = float(np.percentile(zs, 0.05))

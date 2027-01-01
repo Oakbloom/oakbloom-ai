@@ -5698,7 +5698,7 @@ def short_lines(chains, log=lambda s: None):
     return n
 
 
-def snap(chains, log, axes=False, sides=False):
+def snap(chains, log, axes=False, sides=False, true_=False):
     """What is meant to be the same is made the same: lines along the part's main directions (every 45 degrees), lines on
     one straight wall, circles and arcs about one centre, radii of one size, and bumps under 0.45 mm on a straight wall."""
     prims = [p for c in chains for p in c.get('prims') or []]
@@ -5711,6 +5711,8 @@ def snap(chains, log, axes=False, sides=False):
             wl_ = np.array([p['len'] for p in lines])
             dv_ = np.abs(np.angle(np.exp(4j * (ang - t0))) / 4)
             in_ = dv_ < math.radians(2.0)
+            # (add-on 1.5: this limit at 0.34 was tried for a plate with two slanted sides, 55 % of its outline along its axes.
+            # It made a bed mount's sides build 8 points less close; the walls' own way ('wallpeak', below) does it instead.)
             if in_.sum() >= 2 and wl_[in_].sum() >= 0.6 * wl_.sum() and not in_.all():
                 t1_ = np.angle(np.sum(wl_[in_] * np.exp(4j * ang[in_]))) / 4
                 if os.environ.get('OAK_SDBG'):
@@ -5720,6 +5722,11 @@ def snap(chains, log, axes=False, sides=False):
                     # lies on them (0.02 degrees left hair-thin steps where this side's walls meet another side's: the
                     # race bracket, 155 -> 185 faces)
                     t0 = 0.0 if sides and SQUARE and abs(t1_) < math.radians(0.3) and 'dironaxis' not in os.environ.get('OAK_OFF', '') else t1_
+        # Add-on 1.5 ('wallpeak'): the maps stand the way a quarter or more of the part's upright surface stands to a tenth
+        # of a degree: the outlines' lines, traced to a few tenths, are squared to that and not to their own mean.
+        # (only a direction clearly off, 0.15 degrees or more: nearer, the lines' own mean stays, as every part was built so far)
+        if true_ and SQUARE and math.radians(0.15) <= abs(t0) < math.radians(2.0) and 'wallpeak' not in os.environ.get('OAK_OFF', ''):
+            t0 = 0.0
         snap.t0 = float(t0)
         if axes and SQUARE and abs(t0) < math.radians(1.0):   # the maps are already turned to the part's walls: its axes are the main directions
             t0 = 0.0
@@ -7650,7 +7657,7 @@ def recipe(m, log=lambda s: None, plain=False):
             arc_flats(chains, P, Np, log if attempt == 0 else (lambda s_: None))
             arc_bend(chains, P, Np, log if attempt == 0 else (lambda s_: None))
         moved = refine(chains, P, Np)
-        snap(chains, log, sides=plain)
+        snap(chains, log, sides=plain, true_=bool((m.get('info') or {}).get('walls_true')) and not plain)
         main_dir = float(getattr(snap, 't0', 0.0))            # 2.124: the direction the walls were squared to (a hair off the grid's)
         edge_on_lines(chains, m, log)
         sharpen(chains, P, log, Np)
@@ -7925,6 +7932,21 @@ def build_levels(scan, step, stl, frame=None, log=lambda s: None, design=None):
                 mk, r, body, near = alt
             elif alt[2] is not None:                         # (still the truer base for what the other sides cut into it)
                 cands.append((alt[3], alt[1], alt[0], alt[2], k))
+        elif body is not None and mk['info'].get('alt_turn') and 'altplain' not in os.environ.get('OAK_OFF', ''):
+            # Add-on 1.5 ('altplain'): the mean's way gave the part, but most of its flat walls stand another way (a
+            # plate with two slanted sides stood 4 degrees turned: every wall leaned in the drawing, 16 faces for 12 and
+            # no size with a name). Built square to those walls too: taken when it is the plainer part (fewer faces)
+            # and as close to the scan.
+            try:
+                alt = one('walls')
+            except Exception as e:
+                alt = (None, {'err': str(e)[:80]}, None, 0.0)
+            if alt[2] is not None:
+                fa_, fb_ = len(alt[2].Faces()), len(body.Faces())
+                took = fa_ < fb_ and alt[3] >= near - 0.002
+                log(f"levels along {'xyz'[k]}, square to its flat walls ({mk['info']['alt_turn']} degrees turned): {round(100 * alt[3], 1)} % of the scan within 0.3 mm, {fa_} faces (else {round(100 * near, 1)} %, {fb_} faces): {'the plainer part, taken' if took else 'not taken'}")
+                if took:
+                    mk, r, body, near = alt
         if FACETS and (body is None or near < 0.9):          # 2.141: its sloping flat faces as planes that meet in straight creases
             has = lambda r_: any(sd and sd.get('facet') is not None for sd in (r_.get('tsurf') or []) + (r_.get('bsurf') or []))
             for sq_ in [True] + (['walls'] if mk['info'].get('alt_turn') else []):
@@ -8908,8 +8930,29 @@ def _wall_sizes(rec, f):
                 r_ = 0.5 * (r1 + r2)
                 cen_ = np.array([o1[0] if abs(o1[0]) > abs(o1[1]) else o2[0], o1[1] if abs(o1[1]) > abs(o1[0]) else o2[1]])
                 # (the build's walls stand up to a few hundredths off their places, and so do the arc's ends: each keeps that hair)
-                if (r_ >= 0.5 and abs(r1 - r2) < 0.08 and max(float(np.abs(o1).min()), float(np.abs(o2).min())) < 0.05
-                        and abs(float(np.hypot(*(om - cen_))) - r_) < 0.06 and abs(float(np.hypot(*om)) - r_ * (math.sqrt(2.0) - 1.0)) < 0.06):
+                ok_ = (r_ >= 0.5 and abs(r1 - r2) < 0.08 and max(float(np.abs(o1).min()), float(np.abs(o2).min())) < 0.05
+                       and abs(float(np.hypot(*(om - cen_))) - r_) < 0.06 and abs(float(np.hypot(*om)) - r_ * (math.sqrt(2.0) - 1.0)) < 0.06)
+                # Add-on 1.5 ('cornerown'): an outline that stands a fraction of a degree turned in its drawing has its
+                # walls' ends some hundredths off their places, and its true corners failed the check above: measure the
+                # corner against its own two walls (where their lines cross) instead.
+                if not ok_ and r_ >= 0.5 and 'cornerown' not in os.environ.get('OAK_OFF', ''):
+                    w1, w2 = c['pieces'][order[(i - 1) % n]], c['pieces'][order[j % n]]
+                    if w1[0] == 'line' and w2[0] == 'line':
+                        a1, b1, a2, b2 = (np.asarray(q_, float)[:2] for q_ in (w1[1], w1[2], w2[1], w2[2]))
+                        d1, d2 = b1 - a1, b2 - a2
+                        l1, l2 = float(np.hypot(*d1)), float(np.hypot(*d2))
+                        den = float(d1[0] * d2[1] - d1[1] * d2[0])
+                        if min(l1, l2) > 1e-6 and abs(float(d1 @ d2)) < 0.004 * l1 * l2 and abs(den) > 1e-9 and max(abs(float(d1[1])) / l1, abs(float(d1[0])) / l1) > 0.9999:
+                            X = a1 + d1 * float((a2 - a1)[0] * d2[1] - (a2 - a1)[1] * d2[0]) / den   # where the two walls' lines cross
+                            p1, p2, pm = (np.asarray(pc[q_], float)[:2] for q_ in (1, 3, 2))
+                            s1, s2 = float(np.hypot(*(p1 - X))), float(np.hypot(*(p2 - X)))
+                            rr = 0.5 * (s1 + s2)
+                            cc = X + (p1 - X) + (p2 - X)                 # the corner's centre
+                            if (abs(s1 - s2) < 0.08 and float(np.hypot(*(p1 - b1))) < 0.02 and float(np.hypot(*(p2 - a2))) < 0.02
+                                    and abs(float(np.hypot(*(pm - cc))) - rr) < 0.06 and abs(float(np.hypot(*(pm - X))) - rr * (math.sqrt(2.0) - 1.0)) < 0.06
+                                    and abs(r_ - rr) < 0.25 * rr and min(r1, r2) > 0.5 * rr):
+                                ok_ = True
+                if ok_:
                     corner[(ci, order[i])] = r_
             i = j
     free = [sorted({root(a, i) for i in range(len(place[a]))} - {FIX}, key=lambda i: place[a][i]) for a in (0, 1)]
@@ -8952,6 +8995,9 @@ def _wall_sizes(rec, f):
                     out_ = [r_ for r_ in c['pair'] if r_ not in in_]
                     if len(in_) == 1 and len(out_) == 1 and rec['top'][rec['regions'][in_[0]][0]] > rec['top'][rec['regions'][out_[0]][0]]:
                         kind_ = 'boss'                       # (it stands higher than what is round it)
+                    elif (len(in_) == 1 and len(out_) == 1 and rec.get('bot') and 'underside' not in os.environ.get('OAK_OFF', '')
+                          and rec['regions'][in_[0]][0] == rec['regions'][out_[0]][0] and rec['bot'][rec['regions'][in_[0]][1]] < rec['bot'][rec['regions'][out_[0]][1]]):
+                        kind_ = 'boss'                       # (add-on 1.4: it stands out of the underside)
                 if ci not in n_p:
                     n_p[ci] = f"{kind_}_{sum(1 for v_ in n_p.values() if v_.startswith(kind_)) + 1}"
                 t_ = (0.5 * (place[a][rs[0]] + place[a][rs[1]]) - lo) / (hi - lo)
@@ -9005,8 +9051,9 @@ def _wall_sizes(rec, f):
     groups_ = []                                             # (equal within 0.15 of the group's first: the build draws equal corners up to a tenth apart)
     for key_ in sorted(corner, key=lambda q: corner[q]):
         an_ = anchor[key_]
-        if root(0, an_[0]) not in var[0] or root(1, an_[1]) not in var[1]:
-            continue
+        if (root(0, an_[0]) not in var[0] or root(1, an_[1]) not in var[1]) and ('cornerown' in os.environ.get('OAK_OFF', '')
+                                                                                or (root(0, an_[0]) not in var[0] and root(1, an_[1]) not in var[1])):
+            continue                                         # (add-on 1.5: one of the two walls may be one that has no name: the corner is said from its number)
         if groups_ and corner[key_] - corner[groups_[-1][0]] < 0.15:
             groups_[-1].append(key_)
         else:
@@ -9027,6 +9074,8 @@ def _wall_sizes(rec, f):
             return num(v)
         r = root(a, i)
         if r not in var[a]:
+            if cn is not None and r != FIX and abs(v - place[a][i]) > 0.25 * cval[cn]:   # (add-on 1.5: a corner on a wall without a name)
+                return f'{num(place[a][i])} {"+" if v > place[a][i] else "-"} {cn} * {num(abs(v - place[a][i]) / cval[cn])}'
             return num(v)
         d = v - place[a][r]
         di = v - place[a][i]                                 # (from the corner's own wall: tied to another, that one leads)
@@ -14719,7 +14768,7 @@ def _write_design(path, rec, R, scan='', named=True):
     def rest_(z, d=None):                                    # (also a round outline's radius beyond its size's decimals)
         on_ = EXACT and 'heightrest' not in os.environ.get('OAK_OFF', '')
         d = (d if on_ else 0.0) if d is not None else float(z) - (float(base) + float(f(z - base))) if on_ and abs(z - base) >= 1e-9 else 0.0
-        return '' if d == 0.0 else (' + ' if d > 0 else ' - ') + repr(abs(d))
+        return '' if abs(d) < 1e-12 else (' + ' if d > 0 else ' - ') + repr(abs(d))   # (a rest like 1e-17 is the adding's own, no height)
     sizes, names = [], []
     # Add-on 1.2 ('platename'): a part of one level above the one it stands on (a plate) has that height as its
     # "thickness": asked to make the plate thicker, the model did not take top_1 for it and drew the plate anew.
@@ -14754,10 +14803,14 @@ def _write_design(path, rec, R, scan='', named=True):
     # round it: "pocket_1_depth". As a height from the level the part stands on, a plate made 2 mm thicker got a pocket
     # 2 mm deeper. Only where the level is that pocket's alone. A plate with such pockets has one height left: its
     # "thickness".
-    rest2_ = {}
+    # Add-on 1.4 ('underside'): the same for a pocket or a raised block in the underside (a part scanned lying on its
+    # face): the block's height is counted out of the underside, and the thickness from the underside up.
+    rest2_, brest_, bsaid_ = {}, {}, {}
+    bname_ = lambda i: bsaid_.get(i) or f'bottom_{i}'
     if ws and getattr(_wall_sizes, 'pockets', None) and 'depthsize' not in os.environ.get('OAK_OFF', '') and rec.get('regions'):
-        tops_, regs_ = list(rec['top']), rec['regions']
-        lev_ = {}                                            # level -> [(name, the level round it, the region inside)]
+        tops_, bots_, regs_ = list(rec['top']), list(rec['bot']), rec['regions']
+        under_ = 'underside' not in os.environ.get('OAK_OFF', '')
+        lev_, blev_ = {}, {}                                 # level -> [(name, the level round it, the region inside)]
         for ci, nm_ in sorted(_wall_sizes.pockets.items(), key=lambda q: (q[1].split('_')[0], int(q[1].split('_')[1]))):
             if nm_.startswith('opening') or ci >= len(rec['chains']):
                 continue
@@ -14765,36 +14818,69 @@ def _write_design(path, rec, R, scan='', named=True):
             in_ = [r_ for r_ in c['pair'] if r_ >= 0 and all(cj == ci or r_ not in o['pair'] for cj, o in enumerate(rec['chains']))]
             out_ = [r_ for r_ in c['pair'] if r_ >= 0 and r_ not in in_]
             if len(in_) == 1 and len(out_) == 1:
-                lev_.setdefault(regs_[in_[0]][0] + 1, []).append((nm_, regs_[out_[0]][0] + 1, in_[0]))
+                if regs_[in_[0]][0] != regs_[out_[0]][0] or not under_:
+                    lev_.setdefault(regs_[in_[0]][0] + 1, []).append((nm_, regs_[out_[0]][0] + 1, in_[0]))
+                elif regs_[in_[0]][1] != regs_[out_[0]][1]:
+                    blev_.setdefault(regs_[in_[0]][1] + 1, []).append((nm_, regs_[out_[0]][1] + 1, in_[0]))
+        tch_, bch_, bpar_ = {}, {}, {}
+        def swap_(old, line):
+            k = next((k for k, q in enumerate(sizes) if q.startswith(f'{old} = ')), None)
+            if k is None or old not in names:
+                return False
+            sizes[k] = line
+            names[names.index(old)] = line.split(' = ')[0]
+            return True
         for ti, ps_ in sorted(lev_.items()):                 # (a level is said so when every region at it is such a pocket, all in one face)
             to, nm_ = ps_[0][1], ps_[0][0]
             d_ = float(tops_[to - 1] - tops_[ti - 1])
             if (ti == to or to in lev_ or any(q[1] != to or q[0].split('_')[0] != nm_.split('_')[0] for q in ps_) or abs(d_) < 0.2 or (d_ > 0) != nm_.startswith('pocket')
                     or {k for k, r_ in enumerate(regs_) if r_[0] + 1 == ti} != {q[2] for q in ps_}):
                 continue
-            line_ = next((k for k, q in enumerate(sizes) if q.startswith(f'top_{ti} = ')), None)
-            if line_ is None:
+            dn_ = f'{nm_}_depth' if d_ > 0 else f'{nm_}_height'
+            n_ = len(ps_)
+            if swap_(f'top_{ti}', f'{dn_} = {f(abs(d_))}   # ' + ((('a pocket, how deep it is' if n_ == 1 else f'{n_} pockets, how deep they are') + ' below the face round it') if d_ > 0 else
+                                                               (('a raised block, how high it stands' if n_ == 1 else f'{n_} raised blocks, how high they stand') + ' over the face round it'))):
+                tch_[ti] = (to, dn_, '-' if d_ > 0 else '+')
+        for bi, ps_ in sorted(blev_.items()):                # (the underside: a pocket's floor lies higher, a block's face lower)
+            bo, nm_ = ps_[0][1], ps_[0][0]
+            d_ = float(bots_[bi - 1] - bots_[bo - 1])
+            if (bi == bo or bo in blev_ or any(q[1] != bo or q[0].split('_')[0] != nm_.split('_')[0] for q in ps_) or abs(d_) < 0.2 or (d_ > 0) != nm_.startswith('pocket')
+                    or {k for k, r_ in enumerate(regs_) if r_[1] + 1 == bi} != {q[2] for q in ps_}):
                 continue
             dn_ = f'{nm_}_depth' if d_ > 0 else f'{nm_}_height'
             n_ = len(ps_)
-            sizes[line_] = f'{dn_} = {f(abs(d_))}   # ' + ((('a pocket, how deep it is' if n_ == 1 else f'{n_} pockets, how deep they are') + ' below the face round it') if d_ > 0 else
-                                                           (('a raised block, how high it stands' if n_ == 1 else f'{n_} raised blocks, how high they stand') + ' over the face round it'))
-            names[names.index(f'top_{ti}')] = dn_
-            said_[ti] = (to, dn_, d_)
-        left_ = [i for i in range(1, len(tops_) + 1) if i not in said_]
-        if (said_ and len(left_) == 1 and len(rec['bot']) == 1 and abs(rec['bot'][0] - base) < 1e-9 and float(tops_[left_[0] - 1] - base) < 0.8 * float(min(ext_))
-                and not rec.get('sheet') and 'platename' not in os.environ.get('OAK_OFF', '')):
-            k_ = next(k for k, q in enumerate(sizes) if q.startswith(f'top_{left_[0]} = '))
-            sizes[k_] = f"thickness = {f(tops_[left_[0] - 1] - base)}   # the part's height, above the level it stands on"
-            names[names.index(f'top_{left_[0]}')] = 'thickness'
-            said_[left_[0]] = 'thickness'
-        for i, v_ in list(said_.items()):
-            if isinstance(v_, tuple):
-                to, dn_, d_ = v_
-                tn_ = said_[to] if isinstance(said_.get(to), str) else f'top_{to}'
-                said_[i] = f'{tn_} {"-" if d_ > 0 else "+"} {dn_}'
-                if EXACT and 'heightrest' not in os.environ.get('OAK_OFF', ''):
-                    rest2_[i] = float(tops_[i - 1]) - (float(base) + float(f(tops_[to - 1] - base)) - (1 if d_ > 0 else -1) * float(f(abs(d_))))
+            say_ = f'{dn_} = {f(abs(d_))}   # ' + ((('a pocket in the underside, how deep it is' if n_ == 1 else f'{n_} pockets in the underside, how deep they are') + ' above the face round it') if d_ > 0 else
+                                                   (('a raised block on the underside, how far it stands' if n_ == 1 else f'{n_} raised blocks on the underside, how far they stand') + ' out of the face round it'))
+            if d_ < 0 and abs(bots_[bi - 1] - base) < 1e-9:   # (the part stands on the block: the underside is said from there)
+                if bo not in bpar_ and swap_(f'bottom_{bo}', say_):
+                    bpar_[bo] = (bi, dn_)
+            elif swap_(f'bottom_{bi}', say_):
+                bch_[bi] = (bo, dn_, '+' if d_ > 0 else '-')
+        for i, (j_, dn_) in bpar_.items():
+            bsaid_[i] = f'bottom_{j_} + {dn_}'
+        for i, (j_, dn_, sg_) in bch_.items():
+            bsaid_[i] = f'{bname_(j_)} {sg_} {dn_}'
+        left_ = [i for i in range(1, len(tops_) + 1) if i not in tch_]
+        bleft_ = [i for i in range(1, len(bots_) + 1) if i not in bch_ and i not in {q[0] for q in bpar_.values()}]
+        block_ = ("the plate's own thickness, without the raised block" if any(q[1].endswith('height') for q in list(tch_.values()) + list(bch_.values()) + list(bpar_.values())) else
+                  "the part's height, above the level it stands on")   # (the plate and its block together are higher than "thickness")
+        if ((tch_ or bch_ or bpar_) and len(left_) == 1 and len(bleft_) == 1 and (abs(bots_[bleft_[0] - 1] - base) < 1e-9 or bleft_[0] in bpar_)
+                and float(tops_[left_[0] - 1] - bots_[bleft_[0] - 1]) < 0.8 * float(min(ext_)) and not rec.get('sheet') and 'platename' not in os.environ.get('OAK_OFF', '')):
+            if swap_(f'top_{left_[0]}', f"thickness = {f(tops_[left_[0] - 1] - bots_[bleft_[0] - 1])}   # " + block_):
+                said_[left_[0]] = 'thickness' if bleft_[0] not in bpar_ else f'{bname_(bleft_[0])} + thickness'
+        for i, (to, dn_, sg_) in tch_.items():
+            said_[i] = f'{said_.get(to) or f"top_{to}"} {sg_} {dn_}'
+        if EXACT and 'heightrest' not in os.environ.get('OAK_OFF', ''):
+            import re
+            ns_ = {}
+            for q in sizes:
+                m_ = re.match(r'([a-z]\w*) = (-?[\d.]+)', q)
+                if m_:
+                    ns_[m_.group(1)] = float(m_.group(2))
+            for i in tch_.keys() | ({left_[0]} if len(left_) == 1 and left_[0] in said_ and said_[left_[0]] != 'thickness' else set()):
+                rest2_[i] = float(tops_[i - 1]) - (float(base) + float(eval(said_[i], {'__builtins__': {}}, ns_)))
+            for i in bsaid_:
+                brest_[i] = float(bots_[i - 1]) - (float(base) + float(eval(bsaid_[i], {'__builtins__': {}}, ns_)))
     cs_, cn_, dia, cen = _circle_sizes(rec, '', f)
     sizes += cs_
     names += cn_
@@ -14837,7 +14923,7 @@ def _write_design(path, rec, R, scan='', named=True):
         for q in g['at']:
             lv = min([('top', i, z) for i, z in enumerate(rec['top'], 1)] + [('bottom', i, z) for i, z in enumerate(rec['bot'], 1)], key=lambda t: abs(t[2] - q[2]))
             qx, qy = ws[5](q[0], q[1]) if ws else (f(q[0]), f(q[1]))
-            at.append(f'[{qx}, {qy}, BASE + {tname_(lv[1]) if lv[0] == "top" else f"bottom_{lv[1]}"}]' if abs(lv[2] - q[2]) < 1e-3 else J(q))
+            at.append(f'[{qx}, {qy}, BASE + {tname_(lv[1]) if lv[0] == "top" else bname_(lv[1])}]' if abs(lv[2] - q[2]) < 1e-3 else J(q))
         rounds.append("{'r': %s, %s'at': [%s]}" % (rname, "'chamfer': True, " if g.get('chamfer') else '', ', '.join(at)))
     holes = []
     for k, h in enumerate(rec.get('holes') or [], 1):
@@ -14934,7 +15020,7 @@ def _write_design(path, rec, R, scan='', named=True):
            f'BASE = {repr(float(base) if EXACT else round(float(base), 4))}',
            *(['# (the small numbers are what the heights had beyond three decimals)'] if any(rest_(z) for z in list(rec['top']) + list(rec['bot'])) else []),
            'TOP = [' + ', '.join(f'BASE + {tname_(i)}' + (rest_(z, rest2_[i]) if i in rest2_ else rest_(z)) for i, z in enumerate(rec['top'], 1)) + ']',
-           'BOTTOM = [' + ', '.join(f'BASE + bottom_{i}' + rest_(z) for i, z in enumerate(rec['bot'], 1)) + ']',
+           'BOTTOM = [' + ', '.join(f'BASE + {bname_(i)}' + (rest_(z, brest_[i]) if i in brest_ else rest_(z)) for i, z in enumerate(rec['bot'], 1)) + ']',
            f"REGIONS = {json.dumps(rec['regions'])}",
            *(["# the places of the straight walls along x (X0, X1, ...) and along y, from the sizes; the small numbers are what",
               "# the fit to the scan had beyond three decimals", *ws[2]] if ws else []),

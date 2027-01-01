@@ -64,6 +64,17 @@ st = cq.Workplane('XY').box(60, 40, 8, centered=(True, True, False)).union(cq.Wo
 st = st.cut(cq.Workplane('XY').pushPoints([(-18, 6), (15, -8)]).circle(3).extrude(20))   # (holes from above: else it is drawn from its side, one level)
 cq.exporters.export(st, 'step_in.stl', tolerance=0.005, angularTolerance=0.05)
 out['step'] = built('step_in.stl', 'step')
+# add-on 1.4: the plate with a raised block (30 x 20, 5 high) and the plate with a pocket, both lying on their faces (turned half round about x)
+bu = cq.Workplane('XY').box(64, 44, 8, centered=(True, True, False)).union(cq.Workplane('XY').workplane(offset=8).box(30, 20, 5, centered=(True, True, False)).translate((-6, 4, 0)))
+bu = bu.cut(cq.Workplane('XY').pushPoints([(-24, -16), (24, 16)]).circle(3).extrude(20)).rotate((0, 0, 0), (1, 0, 0), 180)
+cq.exporters.export(bu, 'under_in.stl', tolerance=0.005, angularTolerance=0.05)
+out['under'] = built('under_in.stl', 'under')
+out['under_thicker'] = changed('under', 'under_thicker', thickness=10.0)
+out['under_higher'] = changed('under', 'under_higher', boss_1_height=7.0)
+out['under_off'] = built('under_in.stl', 'under_off', 'underside')
+cq.exporters.export(pp.rotate((0, 0, 0), (1, 0, 0), 180), 'pdown_in.stl', tolerance=0.005, angularTolerance=0.05)
+out['pdown'] = built('pdown_in.stl', 'pdown')
+out['pdown_thicker'] = changed('pdown', 'pdown_thicker', thickness=13.0)
 print(json.dumps(out))
 `], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 3000000 }).trim().split('\n').pop());
 if (process.env.OAK_TEST_DUMP) console.log(JSON.stringify(r));
@@ -87,5 +98,16 @@ if (process.env.OAK_TEST_DUMP) console.log(JSON.stringify(r));
   ok(!r.boss_thicker.err && r.boss_thicker.valid && Math.abs(r.boss_thicker.volume - (g.volume + 2 * (64 * 44 - 2 * Math.PI * 9))) < 0.5, 'thickness = 10: the block still stands 5 over the plate: ' + JSON.stringify([r.boss_thicker, g.volume])); }
 { const g = r.step;
   ok(!g.err && g.valid && 'top_1' in g.sizes && 'top_2' in g.sizes && !Object.keys(g.sizes).some(k => /_depth$|_height$/.test(k)), 'a stepped block is no pocket: its two levels keep their names: ' + JSON.stringify(g.sizes)); }
+{ const g = r.under, f = r.under_off, hole = 2 * Math.PI * 9;
+  ok(!g.err && g.valid && Math.abs(g.sizes.boss_1_height - 5) < 0.01 && Math.abs(g.sizes.thickness - 8) < 0.01 && 'boss_1_x' in g.sizes && !('pocket_1_x' in g.sizes),
+    'a plate lying on its raised block: the block is a block with its height, the plate has its thickness: ' + JSON.stringify(g.sizes));
+  ok(g.lines.some(l => /^boss_1_height.*on the underside/.test(l)) && g.lines.some(l => /^thickness.*own thickness, without the raised block/.test(l)), 'the size lines say where they are counted from: ' + JSON.stringify(g.lines));
+  ok(g.list && g.list.same, 'its feature list gives the same part: ' + JSON.stringify(g.list));
+  ok(!r.under_thicker.err && r.under_thicker.valid && Math.abs(r.under_thicker.volume - (g.volume + 2 * (64 * 44 - hole))) < 0.5 && Math.abs(r.under_thicker.box[2] - 15) < 0.01, 'thickness = 10: the plate 2 mm thicker, the block still 5: ' + JSON.stringify([r.under_thicker, g.volume]));
+  ok(!r.under_higher.err && r.under_higher.valid && Math.abs(r.under_higher.volume - (g.volume + 2 * 30 * 20)) < 0.5 && Math.abs(r.under_higher.box[2] - 15) < 0.01, 'boss_1_height = 7: the block 2 mm higher, the plate still 8: ' + JSON.stringify([r.under_higher, g.volume]));
+  ok(!f.err && 'pocket_1_x' in f.sizes && 'bottom_2' in f.sizes && Math.abs(f.volume - g.volume) < 1e-6 * g.volume && f.faces === g.faces, 'switched off (OAK_OFF=underside): the names of before, and the same part: ' + JSON.stringify(f.sizes)); }
+{ const g = r.pdown;
+  ok(!g.err && g.valid && Math.abs(g.sizes.pocket_1_depth - 4) < 0.01 && Math.abs(g.sizes.thickness - 11) < 0.01 && g.list && g.list.same, 'a plate lying on its pocket: the pocket has its depth, the plate its thickness, the list gives the same part: ' + JSON.stringify([g.sizes, g.list]));
+  ok(!r.pdown_thicker.err && r.pdown_thicker.valid && Math.abs(r.pdown_thicker.volume - (g.volume + 2 * (72 * 48 - Math.PI * 2.5 * 2.5))) < 0.5, 'thickness = 13: the pocket in the underside still 4 deep: ' + JSON.stringify([r.pdown_thicker, g.volume])); }
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('t250_pocket_depth_unit: ' + n + ' passed');

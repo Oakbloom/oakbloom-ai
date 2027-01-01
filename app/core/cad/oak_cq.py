@@ -604,8 +604,21 @@ class Session:
             did = self.what_moved(keep.get('.step'), stem + '.step')
             # 2.218: a height moves a pocket's floor along. "2 mm thicker but the pocket as deep" was then changed twice by
             # the model, which read the moved floor as a changed depth: say the depths that stayed.
-            still = [f'{k} is still {v[1]:g} mm, {"its floor" if k.endswith("depth") else "its top"} moved along' for k, v in sizes.items() if k not in ch and re.match(r'(pocket|boss)_\d+_(depth|height)$', k)] \
-                if any(re.match(r'(thickness|top_\d+)$', k) for k in ch) else []
+            # (add-on 1.4: a block or pocket in the underside may stand where it stood: "moved along" only where its face did)
+            still = []
+            if any(re.match(r'(thickness|top_\d+|bottom_\d+)$', k) for k in ch):
+                try:
+                    import oak_moved
+                    now_ = self.sizes_of(script)[1]
+                    was_, is_ = oak_moved.places(text, sizes), oak_moved.places('\n'.join(lines), now_)
+                except Exception:
+                    was_, is_ = {}, {}
+                for k, v in sizes.items():
+                    if k not in ch and re.match(r'(pocket|boss)_\d+_(depth|height)$', k):
+                        a_, b_ = was_.get(k), is_.get(k)
+                        went = True if not a_ or not b_ else abs(a_[0][1] - b_[0][1]) > 1e-6
+                        if went or any(re.match(r'(thickness|top_\d+)$', q) for q in ch):
+                            still.append(f'{k} is still {v[1]:g} mm' + (f', {"its floor" if k.endswith("depth") else "its top" if not re.search("on the underside", v[2] or "") else "its face"} moved along' if went else ', and it stands where it stood'))
             return {'changed': said, **({'unchanged': still[:6]} if still else {}), **({'moved': did, 'check': 'is this what was asked for? If not, set the size back and take the right one'} if did else {}), 'rebuilt': how + moved, **({'middle': mid} if mid else {}), 'step': stem + '.step', 'stl': stem + '.stl',
                     'note': "the part's own files were built again in place (the earlier version is replaced); file.export_step {path} saves a copy under another name" + self.list_again(script, stem)}
         if cmd in ('file.export_step', 'file.export_stl'):
