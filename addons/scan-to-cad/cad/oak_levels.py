@@ -8909,6 +8909,14 @@ def _wall_sizes(rec, f):
             an = [None, None]
             for a in (0, 1):
                 on = [e[a] for e in ends if a in e]
+                # Add-on 1.6 ('runstretch'): a run of straight lines only that joins the part's two outermost walls along
+                # an axis (a roof over two side walls) tied them: the part's size that way had no name. Its points
+                # keep their share of the way from one wall to the other instead, and the walls stay free.
+                if (len(on) == 2 and on[0] != on[1] and FIX not in on and {on[0], on[1]} == {0, len(place[a]) - 1}
+                        and place[a][-1] - place[a][0] > 1.0 and all(c['pieces'][order[q]][0] == 'line' for q in range(i, j))
+                        and 'runstretch' not in os.environ.get('OAK_OFF', '')):
+                    an[a] = ('st', on[0], on[1])
+                    continue
                 if len(on) == 2 and on[0] != on[1]:
                     tie(a, on[0], on[1])
                 if on and on[0] != FIX:
@@ -9072,6 +9080,15 @@ def _wall_sizes(rec, f):
         rounded corner the point belongs to: what it stands off its wall is then a share of that radius."""
         if i is None:
             return num(v)
+        if isinstance(i, tuple):                             # (add-on 1.6: a share of the way between two walls)
+            for i_ in i[1:]:                                 # (a point at one of the two walls is said from that wall, as the wall's own end is)
+                if abs(v - place[a][i_]) < 0.1:
+                    return expr(a, i_, v)
+            e0, e1 = expr(a, i[1], place[a][i[1]]), expr(a, i[2], place[a][i[2]])
+            if e0 == num(place[a][i[1]]) and e1 == num(place[a][i[2]]):
+                return num(v)
+            sh = (v - place[a][i[1]]) / (place[a][i[2]] - place[a][i[1]])
+            return f'({e0}) + (({e1}) - ({e0})) * {num(sh)}'
         r = root(a, i)
         if r not in var[a]:
             if cn is not None and r != FIX and abs(v - place[a][i]) > 0.25 * cval[cn]:   # (add-on 1.5: a corner on a wall without a name)
