@@ -12,14 +12,16 @@ fs.mkdirSync(path.join(root, 'pictures', 'engine'), { recursive: true });
 const own = path.join(root, 'pictures', 'engine', path.basename(engine));
 if (!fs.existsSync(own)) fs.cpSync(engine, own, { recursive: true });
 fs.writeFileSync(path.join(root, 'pictures', 'state.json'), JSON.stringify({ video: 'ltx' }));
-let raw = '';
+let raw = '', kept = 0;
+// The first picture of each scene is kept as story-scene1.png and so on.
+{ const was = fs.rmSync; fs.rmSync = (f, o) => { if (/\.png$/.test(f) && raw && /[0-9a-f-]{36}\.png$/.test(f) && fs.existsSync(f) && kept < 6) fs.copyFileSync(f, raw.replace(/-raw\.avi$/, `-scene${++kept}.png`)); return was(f, o); }; }
 try { const l = require(path.join(lib, 'cliplevel.js')), was = l.levelFile; l.levelFile = (f, cuts) => { fs.copyFileSync(f, raw); return was(f, cuts); }; } catch { /* an older version */ }
 (async () => {
   for (const name of only ? only.split(',') : Object.keys(stories)) {
     if (fs.existsSync(path.join(out, 'stop'))) break;
     const to = path.join(out, `${name}.avi`);
     if (fs.existsSync(to)) continue;
-    raw = path.join(out, `${name}-raw.avi`);
+    raw = path.join(out, `${name}-raw.avi`); kept = 0;
     const s = stories[name], lines = [], log = t => { lines.push(t); console.log(t); };
     const t = make({ root, log, models: () => models }).tools();
     const r = await t.execute('make_video', { prompt: s.prompt, scenes: s.scenes, seconds: s.seconds, shape: s.shape }, undefined, p => console.log(`${name}: ${p.text}`));

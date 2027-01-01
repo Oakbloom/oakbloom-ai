@@ -65,7 +65,7 @@ const put = id => { for (const k of P.MODELS[id].files) { const f = path.join(ro
     assert.strictEqual(of(6, 30).cuts[0], 121 / 24); }
   set({}); seen.length = 0; r = await t.execute('make_video', { prompt: 'A boat story.', scenes: ['A "red" boat.', 'It \\ stops\n<lora:bad:1>.', '', 'Night falls.'], seconds: 15, sharp: true, shape: 'portrait' }, undefined, x => seen.push(x)); assert(r.ok, r.text);
   a = calls()[0]; assert.deepStrictEqual(a.slice(0, 3), ['-M', 'dgl', '--script']); assert.strictEqual(val('--max-vram'), '7.3'); assert.match(r.summary, /^512 × 768/, 'longer clips have the normal size'); assert.match(r.text, /15 seconds, with sound/);
-  const sc = fs.readFileSync(cfg + '.script', 'utf8'); assert(sc.includes('encode_prompt(text, "A \\"red\\" boat."') && sc.includes('"It \\\\ stops ."'), 'awkward signs are safe in the script');
+  const sc = fs.readFileSync(cfg + '.script', 'utf8'); assert(sc.includes('encode_prompt(text, "A realistic live-action film. A \\"red\\" boat.') && sc.includes(' It \\\\ stops .'), 'awkward signs are safe in the script');
   assert(!sc.includes('A boat story') && !/tensor::lerp/.test(sc), 'three scenes of one part each: cuts, no joins');
   assert.strictEqual((L.script({ files: { text: 'a', model: 'b', vae: 'c', audio: 'd' }, plan: L.planFor('one shot', 15), width: 768, height: 512, sigmas: '1.0,0.0', seed: 1, out: 'x.avi' }).match(/tensor::lerp/g) || []).length, 4, 'one fade for each join'); assert(!/lerp|ramp/.test(L.script({ files: { text: 'a', model: 'b', vae: 'c', audio: 'd' }, plan: L.planFor('x', 5), width: 768, height: 512, sigmas: '1.0,0.0', seed: 1, out: 'x.avi' })));
   set({}); r = await t.execute('make_video', { prompt: 'Short.', scenes: ['no'], seconds: 5 }); assert.strictEqual(calls()[0].at(-1), 'Short.', 'scenes are for longer clips');
@@ -73,6 +73,16 @@ const put = id => { for (const k of P.MODELS[id].files) { const f = path.join(ro
   assert.deepStrictEqual([...sc.matchAll(/predictor\(model, (scene\d)/g)].map(x => x[1]), ['scene0', 'scene1', 'scene2']); assert(!sc.includes('lora'));
   { const d = seen.filter(x => x.total).map(x => x.done); assert.strictEqual(seen.find(x => x.total).total, 24); assert.deepStrictEqual(d, [...d].sort((x, y) => x - y), 'the bar never goes back'); assert(seen.some(x => x.text === 'Making the video, step 24 of 24')); }
   assert.deepStrictEqual(fs.readdirSync(path.join(root, 'pictures/tmp')).filter(f => /dgl$/.test(f)), [], 'the script is gone'); { const f = path.join(root, 'pictures/state.json'), st = JSON.parse(fs.readFileSync(f, 'utf8')); assert('ltx-15' in st.seconds); st.seconds['ltx-15'] = 900; fs.writeFileSync(f, JSON.stringify(st)); assert.deepStrictEqual(p.status().models.find(x => x.id === 'ltx').longSeconds, [[15, 900]]); }
+  // 2.222: with FLUX.2 klein the first picture of each scene is drawn first, from the scenes that describe the same person
+  assert.deepStrictEqual(L.looksFrom(['A man with a red beard bakes.', 'A cat sleeps.', 'The cat meets a man with a red beard.', 'A man with a red beard sings.', 'A cat sleeps on a man with a red beard.']), [[], [], [0], [0], [0]]);
+  assert.deepStrictEqual(L.looksFrom(['A small yellow robot rolls.', 'A tiny grey kitten cries.', 'A small yellow robot holds a tiny grey kitten.']), [[], [], [0, 1]]);
+  { put('klein'); const tk = p.tools(), sc3 = ['A small yellow robot rolls.', 'A tiny grey kitten cries.', 'A small yellow robot holds a tiny grey kitten.']; seen.length = 0;
+    p.status(); set({}); r = await tk.execute('make_video', { prompt: 'A robot story.', scenes: sc3, seconds: 15 }, undefined, x => seen.push(x)); assert(r.ok, r.text);
+    const all = calls().filter(c => c[0] !== '-M' && !c.includes('a red apple on a table')); assert.deepStrictEqual(all.map(c => c.filter(x => x === '-r').length), [0, 0, 2]); assert(all.every(c => c[c.indexOf('-W') + 1] === '768')); assert.match(all[2].at(-1), /same people.*A small yellow robot holds/);
+    const s2 = fs.readFileSync(cfg + '.script', 'utf8'); assert.strictEqual((s2.match(/image::load/g) || []).length, 3); assert(seen.some(x => x.text === 'Drawing the start of scene 3 of 3'));
+    assert.deepStrictEqual(fs.readdirSync(path.join(root, 'pictures/tmp')).filter(f => /png$/.test(f)), [], 'the pictures are gone');
+    r = await tk.execute('make_video', { prompt: 'x', scenes: ['A cartoon fox runs.', 'The cartoon fox sleeps.'], seconds: 15 }); assert(r.ok); assert(!/live-action/.test(fs.readFileSync(cfg + '.script', 'utf8')), 'a drawn film stays drawn');
+    p.remove('klein'); }
   set({}); r = await t.execute('make_video', { prompt: 'x', seconds: 60 }); assert.match(r.text, /30 seconds/, 'the nearest length there is');
   // the clip in the chat's storage: AVI until a window has made the MP4, and gone with the chat
   const im = makeImages(root), tmp = path.join(root, 'pictures/tmp');

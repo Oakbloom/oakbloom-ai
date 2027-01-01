@@ -22,7 +22,28 @@ function planFor(prompt, seconds) {
   return { texts, parts, cuts, pictures: ends.at(-1) };
 }
 
-function script({ files, plan, width, height, sigmas, seed, out, device }) {
+// Which earlier scenes a scene's first picture is drawn from, so that the people keep their looks: those that describe someone
+// or some place in the same words (4 or more in a row), the longest description first, at most two.
+function looksFrom(texts) {
+  const words = texts.map(t => t.toLowerCase().match(/[\p{L}\p{N}'’-]+/gu) || []);
+  return words.map((w, n) => {
+    const free = w.map(() => true), from = [];
+    while (from.length < 2) {
+      let best = { len: 3 };
+      for (let e = 0; e < n; e++) for (let i = 0; i < w.length; i++) for (let j = 0; j < words[e].length; j++) {
+        let len = 0; while (free[i + len] && words[e][j + len] === w[i + len]) len++;
+        if (len > best.len) best = { len, e, i };
+      }
+      if (best.e === undefined) break;
+      free.fill(false, best.i, best.i + best.len);
+      if (!from.includes(best.e)) from.push(best.e);
+    }
+    return from;
+  });
+}
+
+// stills: the first picture of each scene (a PNG of the clip's size), or nothing for a scene that starts from its text alone.
+function script({ files, plan, stills = [], width, height, sigmas, seed, out, device }) {
   const q = s => JSON.stringify(String(s)), at = q(device || ''), slash = p => q(p.replace(/\\/g, '/'));
   const soundOf = n => Math.ceil(n / FPS * SOUND), { texts, parts } = plan, size = k => (parts[k].fresh ? FIRST : LATER);
   const start = k => (parts[k].fresh ? 0 : start(k - 1) + size(k - 1) - KEEP);                              // where part k begins in its scene, in pictures
@@ -53,12 +74,17 @@ fn main() {
     empty = tensor::zeros(latent_shape(vae, width = ${width}, height = ${height}, frames = ${LATER}))
     vs = tensor::shape(empty)
     ch = vs[3]
-    base0 = pack_av(empty0, tensor::zeros([16, ${soundOf(FIRST)}, 8, 1]))
+    blank = pack_av(empty0, tensor::zeros([16, ${soundOf(FIRST)}, 8, 1]))
     silent = tensor::zeros([16, ${soundOf(LATER)}, 8, 1])`);
   for (let k = 0; k < parts.length; k++) {
-    const len = soundOf(size(k)), before = k && soundOf(size(k - 1)), base = parts[k].fresh ? 'base0' : `base${k}`;
+    const len = soundOf(size(k)), before = k && soundOf(size(k - 1)), still = parts[k].fresh && stills[parts[k].scene], goesOn = !parts[k].fresh || still, base = goesOn ? `base${k}` : 'blank';
     s.push(`    p${k} = predictor(model, scene${parts[k].scene}, audio_length = ${len}, fps = ${FPS})`);
-    if (!parts[k].fresh) {
+    if (still) {
+      // The first picture is given and stays as it is; the sound and the other pictures are made.
+      s.push(`    first${k} = vae_to_dit_latents(vae, vae_encode(vae, image::to_f32(tensor::unsqueeze(image::load(${slash(still)}, channels = 3), axis = 3)), rng = rng, tiling = tiling()))
+    base${k} = pack_av(tensor::replace_slice(empty0, first${k}, axis = 2, start = 0), tensor::zeros([16, ${len}, 8, 1]))
+    mask${k} = pack_av(tensor::concat([tensor::full([vs[0], vs[1], 1, vs[3], 1], 0), tensor::full([vs[0], vs[1], tensor::shape(empty0)[2] - 1, vs[3], 1], 1)], axis = 2), tensor::full([16, ${len}, 8, 1], 1))`);
+    } else if (!parts[k].fresh) {
       const kept = before - from(k);
       s.push(`    keep${k} = vae_to_dit_latents(vae, vae_encode(vae, image::to_f32(f${k - 1}[:, :, :, -${KEEP}:]), rng = rng, tiling = tiling()))
     base${k} = pack_av(tensor::replace_slice(empty, keep${k}, axis = 2, start = 0), tensor::replace_slice(silent, a${k - 1}[:, ${from(k)}:], axis = 1, start = 0))
@@ -67,7 +93,7 @@ fn main() {
     mask${k} = pack_av(vmask${k}, amask${k})`);
     }
     s.push(`    start${k} = add_noise(p${k}, ${base}, tensor::randn_like(${base}, rng = rng), sigma = sigmas[0])
-    x${k} = sample(start${k}, sigmas, predict = p${k}, method = "euler", rng = rng${!parts[k].fresh ? `, base = base${k}, denoise_mask = mask${k}, mask_input = true` : ''})
+    x${k} = sample(start${k}, sigmas, predict = p${k}, method = "euler", rng = rng${goesOn ? `, base = base${k}, denoise_mask = mask${k}, mask_input = true` : ''})
     a${k} = unpack_audio(x${k}, channels = ch, audio_shape = [16, ${len}, 8, 1])
     f${k} = vae_decode(vae, dit_to_vae_latents(vae, x${k}[:, :, :, :ch]), tiling = tiling(temporal_tiling = true))`);
   }
@@ -99,4 +125,4 @@ fn main() {
 }`);
   return s.join('\n') + '\n';
 }
-module.exports = { script, planFor, FPS };
+module.exports = { script, planFor, looksFrom, FPS };

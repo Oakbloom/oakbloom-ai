@@ -5,13 +5,15 @@
 'use strict';
 const fs = require('node:fs');
 
-const AIM = -20, SHARE = 0.75, MOST = 20;      // dB: how loud a second should be, how much of the way there it is lifted, the most it is lifted
+const AIM = -21, SHARE = 0.8, MOST = 26;       // dB: how loud a second should be, how much of the way there it is brought, the most it is lifted
 const SILENT = -66, QUIET = -56;               // below SILENT nothing is lifted, from QUIET on fully
 const TOP = 0.84, STEP = 0.05, AROUND = 0.75;  // the highest peak (-1.5 dB); how often, and over how many seconds to each side, loudness is measured
 
-const liftFor = db => {
+// lower: also bring what is too loud down. Only between scenes, where a loud one after a quiet one makes you jump.
+const liftFor = (db, lower) => {
   if (!(db > SILENT)) return 0;
-  return Math.max(0, Math.min(MOST, (AIM - db) * SHARE)) * Math.min(1, (db - SILENT) / (QUIET - SILENT));
+  const way = (AIM - db) * SHARE;
+  return way < 0 ? (lower ? way : 0) : Math.min(MOST, way) * Math.min(1, (db - SILENT) / (QUIET - SILENT));
 };
 
 // samples: Int16Array, channels side by side. cuts: seconds where a new scene begins. Changes samples; returns the most it lifted, in dB.
@@ -28,7 +30,7 @@ function level(samples, channels, rate, cuts = []) {
       for (let i = a * channels; i < b * channels; i++) sum += samples[i] * samples[i];
       power[k + 1] = power[k] + sum / ((b - a) * channels);
     }
-    const lift = Array.from({ length: n }, (_, k) => { const a = Math.max(0, k - near), b = Math.min(n, k + near + 1); return liftFor(10 * Math.log10((power[b] - power[a]) / (b - a) / 32768 ** 2)); });
+    const lift = Array.from({ length: n }, (_, k) => { const a = Math.max(0, k - near), b = Math.min(n, k + near + 1); return liftFor(10 * Math.log10((power[b] - power[a]) / (b - a) / 32768 ** 2), edges.length > 2); });
     most = Math.max(most, ...lift);
     for (let i = from; i < to; i++) {
       const x = Math.min(n - 1, Math.max(0, (i - from) / hop - 0.5)), k = Math.floor(x), db = lift[k] + ((lift[k + 1] ?? lift[k]) - lift[k]) * (x - k);

@@ -172,6 +172,8 @@ const ABOUT_VIDEO = /(?<!\p{L})(v[ií]d[eé]o\p{L}*|clips?|klipp(?:et|en)?|\p{L}
 const OFFERS_VIDEO = /(?<!\p{L})(I can|I could|shall I|should I|want me to|would you like|jag kan|ska jag|vill du)(?!\p{L})[^\n]{0,100}(?<!\p{L})(video|clip|film|animat|animer|klipp)/iu;
 // 2.178: only asked in a "This computer" chat, where the picture tools are not needed for most jobs.
 const ABOUT_PICTURE = /(?<!\p{L})(pictures?|photos?|images?|paintings?|illustrations?|drawings?|logos?|posters?|artwork|wallpapers?|bild(?:er|en|erna)?|foton?|fotot|målning\p{L}*|teckning\p{L}*|illustration\p{L}*|affisch\p{L}*|logotyp\p{L}*|tapet\p{L}*|bakgrundsbild\p{L}*|bilder|gemälde|zeichnung\p{L}*|imagen(?:es)?|dibujo\p{L}*|dessin\p{L}*|rita|måla|draw|paint|zeichne\p{L}*)(?!\p{L})/iu;
+// A video that should look drawn, in the model's English.
+const DRAWN = /\b(cartoon|anime|animat(?:ed|ion)|drawn|drawing|illustrat\w+|paint(?:ed|ing)|watercolou?r|claymation|clay|stop[- ]motion|pixel art|comic|3d render\w*|sketch\w*|puppets?|lego)\b/i;
 const wantsPicture = said => ABOUT_PICTURE.test(said || '');
 const wantsVideo = ({ said = '', offered = '', used = false }) => used || ABOUT_VIDEO.test(said) || OFFERS_VIDEO.test(offered);
 
@@ -293,7 +295,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
     if (set.device) a.push('--backend', set.device);
     if (set.attn) a.push('--attn-type', set.attn);
     if (m.tile || tile) a.push('--vae-tiling');
-    if (ref) a.push('-r', ref);
+    for (const f of [].concat(ref || [])) a.push('-r', f);
     a.push('-p', prompt);
     return a;
   }
@@ -444,6 +446,22 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
     a.push('-p', prompt);
     return a;
   }
+  // The first picture of each scene of a long clip (2.222). Made from its text alone, each scene had another man with a red
+  // beard, and one was a cartoon. So FLUX.2 klein, where it is downloaded, draws them: a scene whose text describes the same
+  // person as an earlier one is drawn from that one's picture. A picture that fails is left out: the scene then starts from its text.
+  async function drawStills(stills, texts, style, size, signal, onProgress) {
+    const from = longclip.looksFrom(texts), id = editor();
+    for (let i = 0; id && i < texts.length; i++) {
+      onProgress({ text: `Drawing the start of scene ${i + 1} of ${texts.length}` });
+      const ref = from[i].map(k => stills[k]).filter(Boolean);
+      const prompt = ref.length ? `A new scene with the same people, animals and things as in the ${ref.length > 1 ? 'pictures' : 'picture'}: the same faces, hair, clothes and colours, in a new place and pose. ${style} ${texts[i]}` : `${style} ${texts[i]}`;
+      try {
+        const r = await drawNow(id, { prompt, width: size[0], height: size[1], ref: ref.length ? ref : null }, signal, () => {});
+        if (r.width !== size[0] || r.height !== size[1]) return;
+        fs.writeFileSync(stills[i] = path.join(tmp, `${crypto.randomUUID()}.png`), r.png);
+      } catch (e) { if (signal && signal.aborted) throw e; log(`[pictures] scene ${i + 1} starts without a picture: ${e.message}`); }
+    }
+  }
   async function filmNow({ prompt, shape, sharp, seconds }, signal, onProgress) {
     const id = filmer(), v = id && MODELS[id].video;
     if (!v) throw new Error('no video model is downloaded');
@@ -461,13 +479,20 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
     const stages = long ? long.parts.flatMap(() => v.stages) : sharp ? v.sharpStages : v.stages, total = stages.reduce((n, x) => n + x, 0);
     fs.mkdirSync(tmp, { recursive: true });
     const out = path.join(tmp, `${crypto.randomUUID()}.avi`), plan = long ? out.replace(/avi$/, 'dgl') : '';
+    const stills = [];
     try {
+      if (long && long.texts.length > 1) {
+        // Scenes are made one by one, so they need one style: as in a film, unless a drawn one is asked for.
+        const style = DRAWN.test(prompt) ? '' : 'A realistic live-action film.';
+        await drawStills(stills, long.texts, style, [width, height], signal, onProgress);
+        long.texts = long.texts.map(t => `${style} ${t} The sounds are loud and clear.`.trim());
+      }
       for (let attempt = 1; ; attempt++) {
         if (await freeChatModel(MODELS[id].usesMiB).catch(() => false)) { log('[pictures] took the chat model off the graphics card for a video'); await new Promise(x => setTimeout(x, run ? 20 : 1500)); }
         if (signal && signal.aborted) throw new Error('stopped');
         let stage = -1, before = 0, steps = 0, gone = false;     // before: steps done in the earlier stages
         const seed = crypto.randomInt(2 ** 31), device = devices.length > 1 ? dev.id : '';
-        if (plan) fs.writeFileSync(plan, longclip.script({ files: { text: fileOf('ltxtext'), model: fileOf('ltx'), vae: fileOf('ltxvae'), audio: fileOf('ltxaudio') }, plan: long, width, height, sigmas: SIGMAS, seed, out, device }));
+        if (plan) fs.writeFileSync(plan, longclip.script({ files: { text: fileOf('ltxtext'), model: fileOf('ltx'), vae: fileOf('ltxvae'), audio: fileOf('ltxaudio') }, plan: long, stills, width, height, sigmas: SIGMAS, seed, out, device }));
         const r = await exec(plan ? ['-M', 'dgl', '--script', plan, '-v', ...CARD_SHARE] : filmArgs(id, { prompt, width, height, sharp, out, seed, device }), { signal, onLine: l => {
           if (/device ?lost/i.test(l)) gone = true;
           if (/sampling started/.test(l)) { if (stage + 1 < stages.length) { before += stages[stage] || 0; stage++; steps = 0; } onProgress({ text: `Making the video, step ${before + 1} of ${total}`, done: before, total }); return; }
@@ -491,7 +516,7 @@ function makePictures({ root, log = () => {}, freeChatModel = async () => false,
       log(`[pictures] ${id}: ${width}x${height} in ${seconds.toFixed(1)} s`);
       return { file: out, width, height, seconds, sound: v.sound, length };
     } catch (e) { fs.rmSync(out, { force: true }); throw e; }
-    finally { if (plan) fs.rmSync(plan, { force: true }); }
+    finally { for (const f of [plan, ...stills]) if (f) fs.rmSync(f, { force: true }); }
   }
 
   function status() {
