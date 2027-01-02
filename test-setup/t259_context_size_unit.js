@@ -41,7 +41,7 @@ let n = 0; const ok = t => { n++; console.log('ok:', t); };
   fs.writeFileSync(path.join(dir, 'hw.json'), JSON.stringify({ cpu: 'x', freeDisk: 9e11, ...pc(62.6, 11.9) }));
   fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ welcomed: true })); fs.writeFileSync(ini, `[${Q}]\r\nctx-size = 65536\r\nspec-type = draft-mtp\r\n\r\n[${U}]\r\nctx-size = 65536\r\n`);
   const port = 30000 + process.pid % 9000, base = `http://127.0.0.1:${port}`, key = 'k'.repeat(64);
-  const start = async () => { const c = spawn(process.execPath, [path.join(__dirname, '../app/core/core.js')], { stdio: 'ignore', env: { ...process.env, HOME: dir, OAK_ROOT: dir, OAK_PORT: String(port), OAK_TOKEN: key, OAK_TEST_HARDWARE: path.join(dir, 'hw.json'), OAK_ENGINE_URL: `http://127.0.0.1:${engine.address().port}`, OAK_IDLE_MS: '99999999' } });
+  const start = async () => { const c = spawn(process.execPath, [path.join(__dirname, '../app/core/core.js')], { stdio: 'ignore', env: { ...process.env, HOME: dir, OAK_ROOT: dir, OAK_PORT: String(port), OAK_TOKEN: key, OAK_TEST_HARDWARE: path.join(dir, 'hw.json'), OAK_ENGINE_URL: `http://127.0.0.1:${engine.address().port}`, OAK_IDLE_MS: '99999999', OAK_NO_AUTO_FULL: '1' } });
     for (let i = 0; i < 100; i++) { try { await fetch(base); break; } catch { await wait(100); } } return c; };
   const api = (p, body) => fetch(base + p, { method: body ? 'POST' : 'GET', headers: { 'X-Oak-Key': key, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
   let core = await start();
