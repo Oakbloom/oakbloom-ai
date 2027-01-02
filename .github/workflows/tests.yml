@@ -244,6 +244,7 @@ jobs:
           node test-setup/t241_named_sizes_unit.js
           node test-setup/t250_pocket_depth_unit.js
           node test-setup/t251_square_walls_unit.js
+          node test-setup/t260_pocket_openings_unit.js
           node test-setup/t253_empty_solids_unit.js
           node test-setup/t254_text_language_unit.js
           node test-setup/t255_feasts_unit.js
