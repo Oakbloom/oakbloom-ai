@@ -200,6 +200,11 @@ for (const t of ['Month,Amount\nJan,1250.00\nMar,310.50\n', 'Month;Amount\nJan;1
   n = note(loan(r => { r[8][2] = '=E8*0.005'; })); assert(!/wrong row/.test(n.note), 'another rate is meant: ' + n.note);
   n = note([['x', 'y'], ...[2, 3, 4, 5, 6, 7].map(i => [i, i === 5 ? '=A4*$A$2' : `=A${i}*$A$2`])]); assert(/B5 was =A4\*\$A\$2, and is now =A5\*\$A\$2/.test(n.note), n.note);
   n = note([['x', 'y'], ...[2, 3, 4].map(i => [i, i === 3 ? '=A2*2' : `=A${i}*2`])]); assert(!/wrong row/.test(n.note), 'three rows are no pattern');
+  // 2.224: nine of 59 rows a step off, in threes, and a right one between two of them (seen: the right one was made wrong and the nine left)
+  const many = off => [['Month', 'Payment', 'Interest so far'], [1, 90, '=B2'], ...Array.from({ length: 59 }, (_, i) => [i + 2, 90 - i, `=C${i + 2}+B${off.includes(i + 3) ? i + 2 : i + 3}`])], nine = [18, 19, 20, 24, 25, 26, 28, 29, 30];
+  n = note(many(nine)); assert(/C18 was =C17\+B17, and is now =C17\+B18/.test(n.note) && !/C27 was/.test(n.note) && /and 4 more/.test(n.note), n.note); assert(n.buffer.equals(note(many([])).buffer), 'all nine, and nothing else');
+  n = note(many(Array.from({ length: 29 }, (_, i) => 2 * i + 4))); assert(!/wrong row/.test(n.note), 'every other row is a pattern of its own');
+  n = note(many(Array.from({ length: 20 }, (_, i) => i + 20))); assert(!/wrong row/.test(n.note), 'a third of the rows is not a slip');
 }
 // 2.206: a formula that takes a cell of an empty row meant the row beside it (seen: 13001 left of a budget, for 9801)
 {

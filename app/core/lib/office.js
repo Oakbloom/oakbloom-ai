@@ -294,16 +294,27 @@ function aimed(rows, { mended, nowhere } = {}) {
 }
 // 2.209: one formula in a long column that points a row off, while those over and under it all follow one pattern (seen: a loan's balance,
 // =E15-D15 among =E14-D14 and =E17-D17 under it: every month after it was wrong, and the answer said that it ended at exactly 0). It gets
-// the pattern when the two over and under it have it, one more beside them, and only the row of a cell sets it apart.
+// the pattern when the two over and under it have it, one more beside them, and only the row of a cell sets it apart. 2.224: and when it is what
+// most of the stretch has (seen: 9 of 59 rows wrong, in threes, and the one right row between them was made like its neighbours). In a long
+// stretch where at least 8 of 10 have one pattern, all the others get it, also side by side.
 function inStep(rows, { stepped } = {}) {
   const f = v => String(v && v.formula || (typeof v === 'string' && /^=./.test(v) ? v : ''));
   const shape = (t, ri, free) => t.replace(REFS, (m, quoted, sheet) => (quoted ? m : (sheet || '') + m.slice((sheet || '').length).replace(/(\$?)([A-Za-z]{1,3})(\$?)(\d+)/g, (_, a, c, b, n) => a + c.toUpperCase() + b + (b ? n : free ? '?' : `[${n - 1 - ri}]`)))).replace(/^=/, '').replace(/\s+/g, '');
-  const at = (r, c) => (rows[r] ? f(rows[r][c]) : ''), out = rows.slice();
+  const at = (r, c) => (rows[r] ? f(rows[r][c]) : ''), out = rows.slice(), runs = new Map();
+  // the rows above and below without a break that differ from this one at most in the rows they point at, and the pattern most of them have
+  const runOf = (ri, ci) => {
+    const k = `${ci}:${ri}`; if (runs.has(k)) return runs.get(k);
+    const free = shape(at(ri, ci), ri, true), same = r => at(r, ci) && shape(at(r, ci), r, true) === free; let a = ri, b = ri; while (same(a - 1)) a--; while (same(b + 1)) b++;
+    const by = new Map(); for (let r = a; r <= b; r++) { const x = shape(at(r, ci), r), e = by.get(x) || { n: 0, r }; e.n++; by.set(x, e); }
+    const [most, { n, r: like }] = [...by].sort((x, y) => y[1].n - x[1].n)[0], run = { a, b, most, n, like, size: b - a + 1 };
+    for (let r = a; r <= b; r++) runs.set(`${ci}:${r}`, run); return run;
+  };
   rows.forEach((row, ri) => row.forEach((v, ci) => {
-    const t = f(v), up = at(ri - 1, ci), down = at(ri + 1, ci); if (!t || !up || !down) return;
-    const want = shape(up, ri - 1); if (shape(t, ri) === want || shape(down, ri + 1) !== want || shape(t, ri, true) !== shape(up, ri - 1, true)) return;
-    if (![ri - 2, ri + 2].some(r => at(r, ci) && shape(at(r, ci), r) === want)) return;
-    const now = up.replace(REFS, (m, quoted, sheet) => (quoted ? m : (sheet || '') + m.slice((sheet || '').length).replace(/(\$?[A-Za-z]{1,3})(\$?)(\d+)/g, (_, c, b, n) => c + b + (b ? n : +n + 1))));
+    const t = f(v); if (!t || !at(ri - 1, ci) || !at(ri + 1, ci)) return;
+    const { a, b, most: want, n, like, size } = runOf(ri, ci); if (shape(t, ri) === want || ri === a || ri === b || n * 2 <= size) return;
+    const beside = [ri - 1, ri + 1].every(r => shape(at(r, ci), r) === want) && [ri - 2, ri + 2].some(r => at(r, ci) && shape(at(r, ci), r) === want);
+    if (!beside && !(size >= 10 && n >= size * 0.8)) return;
+    const now = at(like, ci).replace(REFS, (m, quoted, sheet) => (quoted ? m : (sheet || '') + m.slice((sheet || '').length).replace(/(\$?[A-Za-z]{1,3})(\$?)(\d+)/g, (_, c, b, n) => c + b + (b ? n : +n + ri - like))));
     if (stepped) stepped.push(`${colName(ci)}${ri + 1} was ${t.replace(/^=?/, '=')}, and is now ${now.replace(/^=?/, '=')} like the rows around it`);
     if (out[ri] === row) out[ri] = [...row];
     out[ri][ci] = typeof v === 'string' ? now : { ...v, formula: now }; if (typeof v !== 'string') delete out[ri][ci].value;
@@ -726,7 +737,7 @@ function build(args, pics = new Map()) {
     const leftOut = sheets.flatMap(s => incomeLeftOut(s.rows || []));
     const income = leftOut.length ? `Check what is left: ${leftOut.slice(0, 3).map(x => `${x.cell} (${x.formula}) adds up the costs but leaves out ${x.income}, the income right above them`).join('; ')}. If it is meant to be what is left of the income, make the file again with the income in it.` : '';
     const right = moved.length ? `A total stood in the wrong column and was moved: ${moved.slice(0, 5).join('; ')}.` : '';
-    const aim = [stepped.length ? `A formula took the wrong row and was mended: ${stepped.slice(0, 5).join('; ')}.` : '', mended.length ? `A formula pointed at an empty row and was mended: ${mended.slice(0, 5).join('; ')}.` : '', nowhere.length ? `A formula points at an empty row: ${nowhere.slice(0, 5).join('; ')}. Make the file again with the right cell.` : ''].filter(Boolean).join(' ');
+    const aim = [stepped.length ? `A formula took the wrong row and was mended: ${stepped.slice(0, 5).join('; ')}${stepped.length > 5 ? `; and ${stepped.length - 5} more` : ''}.` : '', mended.length ? `A formula pointed at an empty row and was mended: ${mended.slice(0, 5).join('; ')}.` : '', nowhere.length ? `A formula points at an empty row: ${nowhere.slice(0, 5).join('; ')}. Make the file again with the right cell.` : ''].filter(Boolean).join(' ');
     const lost = nowhere.length || all.some(x => x.error) ? whereThings(sheets).trim() : '';
     const strange = counted(sheets.slice(0, 50).map((s, i) => ({ ...s, name: s.name || `Sheet${i + 1}` }))).rows.flatMap(rs => oddRows(rs, (r, c) => (typeof rs[r][c].value === 'number' ? rs[r][c].value : null))).slice(0, 2).join('\n');
     const note = [strange, set, changed, right, aim, hollow, check, income, bare, values, lost, beside].filter(Boolean).join('\n');
