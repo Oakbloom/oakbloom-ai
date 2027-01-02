@@ -21,7 +21,7 @@ const plain = S.finish(book(made), []); assert(xml(plain.buffer).includes('<c r=
 assert.strictEqual(S.finish(got.buffer, [mine]), null, 'done once'); assert(!S.finish(mine, [mine]).note);
 const st = unzip(got.buffer).text('xl/styles.xml'); assert(st.includes('<font><b val="1"/><sz val="11"/><name val="Calibri"/></font>') && st.includes('<font><name val="Calibri"/><b val="1"/><sz val="11"/></font>'), 'only bold: the name and size of the workbook');
 const bad = S.finish(book([old[0], old[1] + '<c r="D2"><f>A2*2</f><v></v></c>']), []); assert(/Excel will show an error: D2, A2 is text, not a number\. Mend that in the file\./.test(bad.note));
-assert.strictEqual(S.finish(book(made, [['_xmlsignatures/sig1.xml', '<x/>']]), [mine]), null, 'a signed file is not touched'); assert.throws(() => S.finish(Buffer.from('not a workbook, only text')));
+assert.strictEqual(S.finish(book(made, [['_xmlsignatures/sig1.xml', '<x/>']]), [mine]), null, 'a signed file is not touched'); { const r = S.finish(Buffer.from('not a workbook, only text')); assert(r.buffer === null && /broken/.test(r.note), 'told, and left as it is'); }
 
 const T = L('longtable').short, day = (n, f = i => i * 1.5) => 'date,shop,amount\n' + Array.from({ length: n }, (_, i) => `2026-01-${i + 1},North,${f(i + 1)}`).join('\n') + '\n';
 assert.strictEqual(T('a.csv', day(40)), null, 'a short one is shown whole'); const s = T('a.csv', day(60, i => (i === 27 ? '"310,50"' : i === 40 ? '' : i * 1.5)));

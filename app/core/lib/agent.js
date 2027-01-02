@@ -8,7 +8,7 @@ const path = require('path');
 const BP = require('./partjob');
 const addons = require('./addons');   // 2.214: Scan to CAD, Oakbloom's own build of a part from a scan, is an add-on
 const headway = require('./headway');
-const offertext = require('./offertext'), callfix = require('./callfix'), ics = require('./ics');
+const offertext = require('./offertext'), callfix = require('./callfix'), ics = require('./ics'), proof = require('./proof');
 // 2.58: per chat, the programs whose steps the user has said yes to (Oakbloom's own save/build may then go ahead).
 const ALLOWED_IN = new Map();
 // 2.58 app first (test round 259: equal or better on plate/gear/race, 2-4x faster, 40 % of the tokens); off: OAK_OFF=appfirst (tests).
@@ -347,6 +347,7 @@ function sameDocument(tried, args) {
     const old = lines(t.args.markdown), both = [...now].filter(l => old.has(l)).length; return both / Math.max(now.size, old.size) >= 0.8; });
   return t ? String(t.args.path).split(/[\\/]/).pop() : null;
 }
+const wantsBoth = said => /\b(?:two|three|both|another|versions?|copy|copies|separate|två|tre|båda|varsin|versioner|kopia)\b/iu.test(String(said || ''));
 // Has this chat already written, changed or read this file? Then replacing it is part of this chat's work.
 // The same change of the newest picture as one that was just made in this answer; not when the user wants several.
 function editedTwice(tried, args, said) {
@@ -1008,6 +1009,16 @@ async function run(opts) {
   let promised = '', unread500 = 0;         // unread500: how many times in a row the engine could not read the model's step
   let yeses = 0;                            // changes on the computer that the user allowed in this answer
   let noDone = 0;                           // 1: it said that a step was done which the user had said no to (2.216)
+  let noProof = 0, proofAsk = null;         // 2.224: 1: the answer did not add up, and goes back to the model once
+  // The documents this answer has made, in all its rounds (2.209 looked only at the steps of one round, so it never saw the first file).
+  const madeHere = () => { const rows = rowsNow(); return rows.slice(rows.map(r => r.role).lastIndexOf('user') + 1).filter(r => r.role === 'tool' && r.data && r.data.name === 'create_document' && r.data.args).map(r => ({ name: 'create_document', args: r.data.args, ok: r.data.ok !== false, notWritten: r.data.notWritten, text: r.content })); };
+  // The workbooks that this answer made, as they are now.
+  const madeBooks = async rows => {
+    const names = new Set(), out = []; if (!tools.readBytes) return out;
+    for (const r of rows.slice(rows.map(x => x.role).lastIndexOf('user') + 1)) if (r.role === 'tool' && r.data && r.data.ok !== false && !r.data.notWritten) for (const f of [r.data.file, ...(Array.isArray(r.data.files) ? r.data.files : [])]) { const n = String((f && (f.path || f.name)) || f || ''); if (/\.xlsx$/i.test(n)) names.add(n); }
+    for (const n of [...names].slice(-3)) try { const buffer = await tools.readBytes(n); if (buffer && buffer.length < 5e6) out.push({ name: path.basename(n), buffer }); } catch { /* gone, or not ours to read */ }
+    return out;
+  };
   let noDeed = 0;                           // 1: the answer ended with what it was about to do (2.204), and it is asked to do it
   let noFile = 0;                           // 1: the model claimed a file it never made, and is asked to make it
   let usedConnector = false;              // 2.38: once a connector's tool is used, the answer may take more rounds
@@ -1285,7 +1296,7 @@ async function run(opts) {
       : `[Automatic message from Oakbloom, not from the user] ${atLimit() && !stopNow ? 'The step limit of this answer is reached. ' : inCircles ? (head.repeats ? 'The same step was asked for again and again, so the work was stopped here. ' : 'The same error came back again and again, so the work was stopped here. Say honestly what does not work. ') : ''}Please answer now with what you have found so far. Do not call any more tools.` });
 
     const again = !stuck && stepLooped; stepLooped = '';
-    if (again) messages.push({ role: 'user', content: `[Automatic message from Oakbloom] Your last step (${again}) repeated the same text over and over and was stopped before it was run. Write it again, much shorter: let a program make what repeats.` });
+    if (again) messages.push({ role: 'user', content: `[Automatic message from Oakbloom] Your last step (${again}) repeated the same text over and over and was stopped before it was run. Write it again, much shorter: let a program make what repeats.${again === 'create_document' && toolNames.includes('run_python') ? ' A long table is not typed row by row: make the file with run_python, its rows worked out in a loop.' : ''}` });
     if (stuck) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] Your last attempt got stuck repeating the same text and was stopped. ' +
       'Do not think at length now: write your final answer directly, from what you have found so far.' });
     if (hurry) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] You thought for a long time without doing anything, so that was stopped. ' +
@@ -1296,6 +1307,7 @@ async function run(opts) {
     if (noFile === 1) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] You were about to say that the file is made, but you have not called create_document, so there is no file. ' +
       'Call create_document now, with the complete content.' });
     if (noDone === 1) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] The user said no on the card, so nothing was installed, deleted or changed. Your answer said that it was done. Write the answer again: say that it was not done, and ask what they want instead. Call no tool.' });
+    if (noProof === 1) messages.push({ role: 'assistant', content: proofAsk.answer }, { role: 'user', content: `[Automatic message from Oakbloom, not from the user] ${proofAsk.tell} ${proofAsk.again ? '' : 'If a file has the same mistake, mend the file first. Then write the whole answer again with it put right, without a word about this message.'}`.trim() });
     if (noDeed === 1) messages.push({ role: 'user', content: `[Automatic message from Oakbloom] ${promised}` });
     if (unread500) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] Your last step could not be read, so nothing was done. Write it again as a proper tool call, with less in it at a time.' });
     if (noSave === 1) messages.push({ role: 'user', content: '[Automatic message from Oakbloom] Nothing is saved until you call remember. Call it now with what the user asked you to remember.' });
@@ -1327,7 +1339,8 @@ async function run(opts) {
           if (looped || overthought) return;
           if (ev.type === 'step') {
             if (ev.name !== stepName) { stepName = ev.name; stepText = ''; stepSeen = 0; }
-            stepText += ev.text; if (stepText.length > stepSeen + 1500) { stepSeen = stepText.length; if (loopingLong(stepText.slice(-24000))) { looped = true; round.abort(); } }
+            // 2.224: once it went in circles, a document this long is no repetition of itself but rows that count on (seen: 17 minutes of a loan plan).
+            stepText += ev.text; if (stepText.length > stepSeen + 1500) { stepSeen = stepText.length; if (loopingLong(stepText.slice(-24000)) || (stepLoops && ev.name === 'create_document' && stepText.length > 24000)) { looped = true; round.abort(); } }
             return;
           }
           if (ev.type === 'text') partial.content += ev.text;
@@ -1541,6 +1554,45 @@ async function run(opts) {
       last.content = ''; last.toolCalls = [{ id: require('crypto').randomUUID(), name: 'look_at_page', arguments: JSON.stringify({ file: tools.computer.unseen }) }];
       calls.push(...last.toolCalls); emit({ type: 'discard' });
     }
+    // 2.224: the finished answer against what was really made (lib/proof.js): what can only be one thing is put right, the rest goes back to the model once.
+    let doubt = null;
+    if (!calls.length && !goesOn && !signal.aborted && String(last.content || '').trim() && !OFF.has('proof')) {
+      try { const now = rowsNow(); doubt = proof.check({ text: last.content, rows: now, books: await madeBooks(now), canRun: !bare && toolNames.includes('run_python'), standing: [instructions, project && project.instructions, memories && JSON.stringify(memories)].filter(Boolean).join('\n') }); } catch (e) { console.log(`[proof] ${e.message}`); }
+      if (doubt && doubt.wrong.length && !noProof && !finalRound && !talk) {
+        noProof = 1; proofAsk = { answer: last.content, tell: doubt.wrong.map(w => w.tell).join(' '), again: doubt.wrong.some(w => w.again) };
+        console.log(`[proof] ${String(chatId).slice(0, 8)}: sent back: ${proofAsk.tell.slice(0, 300)} The answer began: ${last.content.slice(0, 200).replace(/\s+/g, ' ')}`);
+        emit({ type: 'discard' }); emit({ type: 'status', text: proofAsk.again ? 'Something is missing from the answer; asking the model to mend it…' : 'Something in the answer does not add up; asking the model to look again…' });
+        continue;
+      }
+      if (doubt && doubt.other && !talk && !signal.aborted) try {
+        emit({ type: 'status', text: `The answer came in ${doubt.other.to}; putting it into ${doubt.other.from}…` }); const t0 = Date.now();
+        const standing = [instructions, project && project.instructions, memories && JSON.stringify(memories)].filter(Boolean).join('\n'); let now = '', why = '';
+        for (let k = 0; k < 2 && !now && !signal.aborted; k++) {
+          const r = await llama.streamChat({ model, messages: [{ role: 'user', content: proof.inLanguage(doubt.text, doubt.other.from) }], tools: [], signal, extra: { ...thinkOff(model), max_tokens: Math.min(6000, Math.round(doubt.text.length * 0.7) + 300) }, onEvent() {} });
+          const got = proof.translated(doubt.text, r.content, rowsNow(), standing); now = got.text || ''; if (got.why) why += `${why ? '; ' : ''}${got.why}`;
+        }
+        console.log(`[proof] ${String(chatId).slice(0, 8)}: in ${doubt.other.to}, asked in ${doubt.other.from}: ${now ? 'translated' : 'left as it was'} in ${Math.round((Date.now() - t0) / 1000)} s${why ? ` (${why})` : ''}. It began: ${doubt.text.slice(0, 200).replace(/\s+/g, ' ')}`);
+        if (now) { doubt.mended.push({ was: doubt.text.trim().slice(0, 60), now: now.slice(0, 60), all: now }); doubt.text = now; doubt.strange = []; }
+      } catch (e) { console.log(`[proof] ${e.message}`); }
+      // letters of another language in the middle of a sentence: only those lines are written again, and put in (lib/proof.js)
+      let part = doubt && doubt.strange.length && !talk && proof.linesWith(doubt.text, doubt.strange);
+      if (part) { emit({ type: 'status', text: 'A word slipped into another language; putting it right…' }); const whole = doubt.text, all = part.lines.length, t0 = Date.now(); let n = 0;
+        for (let k = 0; k < 2 && part && !signal.aborted; k++) try {          // once more for a line whose reply did not fit
+          const r = await llama.streamChat({ model, messages: [...messages, { role: 'assistant', content: whole }, { role: 'user', content: part.ask }], tools: bare ? [] : toolDefs, signal, extra: { ...thinkOff(model), max_tokens: 1500 }, onEvent() {} });
+          const put = proof.putLines(doubt.text, part.lines, r.content); doubt.text = put.text; doubt.mended.push(...put.mended); n += put.mended.length;
+          if (put.left.length) console.log(`[proof] ${String(chatId).slice(0, 8)}: a reply that does not fit "${put.left[0].slice(0, 100)}": ${String(r.content || '').slice(0, 200).replace(/\s+/g, ' ')}`);
+          part = put.left.length ? proof.linesWith(doubt.text, doubt.strange, put.left) : null;
+        } catch (e) { console.log(`[proof] ${e.message}`); break; }           // stopped or failed: the answer stays as it was
+        console.log(`[proof] ${String(chatId).slice(0, 8)}: another language: ${doubt.strange.join(', ')}: ${n} of ${all} lines put right in ${Math.round((Date.now() - t0) / 1000)} s`);
+      }
+      if (doubt && doubt.mended.length) {
+        console.log(`[proof] ${String(chatId).slice(0, 8)}: put right: ${doubt.mended.map(m => `${m.was} -> ${m.now}`).join(', ')}`);
+        last.content = doubt.text; emit({ type: 'mended', text: doubt.text, numbers: doubt.mended });
+      }
+      const notes = doubt && !talk ? [...doubt.wrong.map(w => w.show).filter(Boolean), ...(doubt.fill || []).map(f => `${doubt.swedish ? `att fylla i i ${f.name}` : `still to fill in, in ${f.name}`}: ${f.holes.slice(0, 6).join(', ')}`)] : [];
+      if (notes.length) { console.log(`[proof] ${String(chatId).slice(0, 8)}: said under the answer: ${notes.join('; ').slice(0, 300)}`); const note = `\n\n*Oakbloom: ${notes.map(n => n.replace(/[*_]/g, '\\$&')).join('; ')}.*`; last.content += note; emit({ type: 'text', text: note }); }
+    }
+    if (noProof) noProof = 2;
     if (noSave) noSave = 2;
     if (noDone) noDone = 2;
     if (noDeed) noDeed = 2;
@@ -1618,10 +1670,12 @@ async function run(opts) {
       const shellCall = !known(call.name) && SHELL_NAMES.test(call.name) && (toolNames.includes('run_python') || toolNames.includes('use_workspace'));
       const stepName = shellCall ? 'Running a command' : known(call.name) || (early && call.name === 'find_tool') ? tools.label(call.name, args || {}) : `No tool called ${String(call.name).slice(0, 60)}`;
       emit({ type: 'step', id: call.id, name: call.name, args: args || {}, status: 'running', label: stepName });
-      let result, wanted = null, calendar = '';
+      let result, wanted = null, renamed = null, calendar = '';
       if (args && /\.ics$/i.test(String(args.path || '').trim()) && typeof args.content === 'string') { const c = ics.mend(args.content); if (c.said.length) { args = { ...args, content: c.text }; calendar = `\nOakbloom put right in the calendar file: ${c.said.join('; ')}.`; } const old = ics.times(args.content, new Date(), asked(), reminder); if (old) calendar += `\n[Oakbloom note: ${old}]`; }
       // 2.33: a Word, Excel or PowerPoint file whose name is taken by another chat gets the next free name, so the
       // model need not write it all again (and small models do not say it is done when it was not written).
+      // 2.224: the workbook that was found wrong is replaced, not joined by a right one under another name (seen: two files, and the user opened the first).
+      if (args && call.name === 'create_document' && /\.xlsx$/i.test(String(args.path || '')) && !wantsBoth(asked())) { const was = madeHere().filter(t => sameDocument([t], args)).pop(); if (was) { renamed = args.path; args = { ...args, path: was.args.path }; } }
       if (args && (call.name === 'create_document' || call.name === 'write_file') && typeof args.path === 'string' && tools.fileExists && !touchedHere(store.messages(chatId), args.path) && (await tools.fileExists(args.path)) === true) {
         const m = /^(.*?)(\.\w+)?$/s.exec(args.path.trim());
         for (let n = 2; n < 100; n++) { const p = `${m[1]}-${n}${m[2] || ''}`; if ((await tools.fileExists(p)) !== true || touchedHere(store.messages(chatId), p)) { wanted = args.path; args = { ...args, path: p }; break; } }
@@ -1834,6 +1888,12 @@ async function run(opts) {
         const text = schemaText(fullByName.get(call.name).function.parameters);
         if (text) result.text += `\n\nThe arguments of ${call.name}:\n${text.slice(0, 3000)}`;
       }
+      if (renamed && result.ok && !result.notWritten) result.text += ` (It takes the place of the one that was wrong, under that one's name, not ${renamed}. Tell the user this name.)`;
+      // 2.224: numbers of the text to translate that the translation does not have
+      if (call.name === 'create_document' && args && result.ok && !refused && !result.notWritten) { const u = store.messages(chatId).filter(m => m.role === 'user' && !(m.data && m.data.auto)).pop(), src = ((u && u.data && u.data.files) || []).map(f => f.text || '').join('\n'), lost = src ? proof.lostNumbers(src, args.markdown || args.content || '', u.content) : []; if (lost.length) result.text += `\nIn the original but not in this file: ${lost.slice(0, 6).join(', ')}. If something was left out or changed, make the file again under the same name.`;
+        // "with your own drawings", and a file without one (seen: "I cannot put images into files", 3 of 3 times with one model)
+        if (u && /\.(pptx|docx|pdf)$/i.test(String(args.path || '')) && (toolNames.includes('run_python') || toolNames.includes('use_workspace')) && /\b(?:with|including)\b[^.\n]{0,40}\b(?:drawings?|illustrations?|diagrams?)\b|\bmed\b[^.\n]{0,40}(?:ritning|teckning|illustration|diagram)/iu.test(u.content) && !/!\[[^\]]*\]\(/.test(String(args.markdown || args.content || '')) && !/"image"|```(?:mermaid|svg)/.test(JSON.stringify(args))) result.text += `\nThe user asked for drawings and there is none in this file. ${toolNames.includes('run_python') ? 'Draw them' : 'You can: call use_workspace, then draw them'} with run_python (matplotlib, saved as .png) and make the file again under the same name with ![](name.png) where each one goes.`;
+        const strange = proof.foreignLetters(args.markdown || args.content || '', [instructions, ...store.messages(chatId).filter(m => m.role === 'user').map(m => `${m.content || ''} ${((m.data && m.data.files) || []).map(f => f.text || '').join(' ')}`)].join('\n'), store.messages(chatId).filter(m => m.role === 'tool').map(m => m.content || '').join('\n')); if (strange.length) result.text += `\nLetters of another language stand in the file: ${strange.slice(0, 3).map(x => `"${x}"`).join(', ')}. Make it again under the same name with the right word there.`; }
       if (wanted && result.ok) result.text += ` (The name ${wanted} was taken by a file from another chat, which was left unchanged. Tell the user the new name.)`;
       let shots, savedAs;
       if (result.image && saveImage) { try { shots = [saveImage(result.image)]; } catch (e) { result.text += `\n(The screenshot could not be saved: ${e.message})`; } }
@@ -1855,7 +1915,7 @@ async function run(opts) {
       }
       if (!refused) done.push({ name: call.name, ok: connectors && connectors.has(call.name) ? !BP.failed(result) : result.ok !== false, text: result.text, notWritten: result.notWritten });
       // 2.209: the same document under a second name: the user finds two files, and the answer names one (seen with a translated contract).
-      if (call.name === 'create_document' && args && result.ok && !refused) { const twin = sameDocument(tried, args); if (twin) result.text += `\nNote: ${twin}, made a moment ago in this answer, holds nearly the same ${/\.xlsx$/i.test(twin) ? 'rows, with the fault,' : 'text'} and is still there. Say in your answer that there are two files and which one to use.`; }
+      if (call.name === 'create_document' && args && result.ok && !refused) { const twin = sameDocument(madeHere(), args); if (twin) result.text += `\nNote: ${twin}, made a moment ago in this answer, holds nearly the same ${/\.xlsx$/i.test(twin) ? 'rows, with the fault,' : 'text'} and is still there. Say in your answer that there are two files and which one to use.`; }
       // 2.223: another number of slides than the user asked for: said at most twice in an answer (the first new one had the same number again).
       if (call.name === 'create_document' && args && result.ok && !refused && /\.pptx$/i.test(String(args.path || ''))) {
         const want = require('./pptx').slidesAsked((store.messages(chatId).filter(m => m.role === 'user').pop() || {}).content), got = +(/presentation, (\d+) slides?/.exec(String(result.text)) || [])[1];

@@ -333,7 +333,12 @@ async function answer(content, first) {
     else if (ev.type === 'status') { endText(); status(ev.text); }
     else if (ev.type === 'round') { endText(); status('Thinking…'); }
     else if (ev.type === 'discard') { endText(); line(dim('(starting this part again)')); }
-    else if (ev.type === 'mended') { endText(); line(dim(`(copied wrong above: ${ev.numbers.map(n => `${n.was} should be ${n.now}`).join(', ')})`)); }
+    else if (ev.type === 'mended') {
+      // What is on the screen stays there: a translated answer and a line written again are shown in full under it (2.224), a number as before.
+      endText(); const whole = ev.numbers.some(n => n.all), lines = ev.numbers.filter(n => n.line), few = ev.numbers.filter(n => !n.line && !n.all);
+      if (whole) { line(dim('(the answer in your language:)')); line(); inText = true; text.add(ev.text); endText(); }
+      else { if (few.length) line(dim(`(copied wrong above: ${few.map(n => `${n.was} should be ${n.now}`).join(', ')})`)); for (const n of lines) line(dim(`(put right: ${safe(n.line)})`)); }
+    }
     else if (ev.type === 'approve') { endText(); const choice = await approve(ev); await json('POST', `/api/chats/${chat}/approve`, { call: ev.id, choice }).catch(() => {}); }
     else if (ev.type === 'exec') { hits = 0; if (ev.looks) status('Running…'); const r = await runHere(ev); await json('POST', `/api/chats/${chat}/exec`, r).catch(() => {}); }
     else if (ev.type === 'step') {

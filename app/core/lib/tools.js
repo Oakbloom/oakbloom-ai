@@ -296,9 +296,12 @@ async function readWebPage({ url }, signal, PAGE_CHARS = 12000) {
 function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return String(u || '').slice(0, 60); } }
 
 // 2.22: Word and Excel files (2.33: PowerPoint, 2.178: PDF too), written into a workspace folder (the light one also when no code can run).
-const office = require('./office'), ics = require('./ics');
+const office = require('./office'), ics = require('./ics'), proof = require('./proof');
 const dirs = require('./projectdirs');
 async function createDocument(args, folder, signal) {
+  // 2.224: a table that does not add up, or a day that is another weekday (lib/proof.js); in a workbook office.js looks at that itself.
+  const md = args && (args.markdown ? 'markdown' : args.content ? 'content' : ''), doubt = md && typeof args[md] === 'string' && /\.(docx|pdf|pptx)$/i.test(String(args.path || '').trim()) ? proof.inDocument(args[md]) : null;
+  if (doubt && doubt.text !== args[md]) args = { ...args, [md]: doubt.text };
   let pics; try { pics = await office.picturesFor(args, folder.readBytes); } catch (e) { return { ok: false, text: `Error: ${e.message}.`, summary: e.message, sources: [] }; }
   const b = office.build(args || {}, pics);
   if (b.error) return { ok: false, text: `Error: ${b.error}.`, summary: b.error, sources: [] };
@@ -306,7 +309,7 @@ async function createDocument(args, folder, signal) {
   let rel;
   try { rel = await folder.writeBytes(String(args.path).trim(), b.buffer, signal, args); } catch (e) { return { ok: false, text: `Error: ${e.message}`, summary: e.message, sources: [] }; }
   const size = `${b.summary}, ${Math.max(1, Math.round(b.buffer.length / 1024))} KB`;
-  return dirs.marked({ ok: true, text: (folder.question ? `Saved ${rel} (${size}).` : `Created ${rel} (${size}). It is shown in the chat with an Open button, so the user can open it${{ word: ' in Word', excel: ' in Excel', powerpoint: ' in PowerPoint' }[b.kind] || ''}.`) + `${b.note ? '\n' + b.note : ''}${folder.copied ? folder.copied() : ''}`,
+  return dirs.marked({ ok: true, text: (folder.question ? `Saved ${rel} (${size}).` : `Created ${rel} (${size}). It is shown in the chat with an Open button, so the user can open it${{ word: ' in Word', excel: ' in Excel', powerpoint: ' in PowerPoint' }[b.kind] || ''}.`) + `${b.note ? '\n' + b.note : ''}${doubt && doubt.note ? '\n' + doubt.note : ''}${folder.copied ? folder.copied() : ''}`,
     summary: b.summary, file: rel, sources: [] });
 }
 

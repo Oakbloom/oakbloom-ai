@@ -79,7 +79,10 @@ function table(rows, ctx) {
   // Columns share the width by how much text they hold (min 8 %).
   const lens = Array.from({ length: cols }, (_, c) => Math.max(3, ...rows.map(r => String(r.cells[c] || '').length)));
   const total = lens.reduce((a, b) => a + Math.min(b, 60), 0);
-  const ws = lens.map(l => Math.max(Math.round(width * 0.08), Math.round(width * Math.min(l, 60) / total)));
+  // 2.224: and never less than its longest word, when there is room for that (seen: "Månd-ag" and "Lörda-g" in a plan's first column).
+  const word = Array.from({ length: cols }, (_, c) => 260 + 125 * Math.min(22, Math.max(1, ...rows.flatMap(r => String(r.cells[c] || '').replace(/[*_`]|\]\([^)]*\)/g, '').split(/[\s\/-]+/).map(w => w.length))))), fits = word.reduce((a, b) => a + b, 0) <= width;
+  const least = word.map(w => Math.max(Math.round(width * 0.08), fits ? w : 0)), share = lens.map(l => width * Math.min(l, 60) / total), spare = share.map((s, c) => Math.max(0, s - least[c])), room = Math.max(0, width - least.reduce((a, b) => a + b, 0)), all = spare.reduce((a, b) => a + b, 0) || 1;
+  const ws = least.map((l, c) => Math.round(l + room * spare[c] / all));
   const grid = `<w:tblGrid>${ws.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`;
   const body = rows.map((r, ri) => {
     const head = ri === 0 && r.head;
@@ -291,16 +294,27 @@ function aimed(rows, { mended, nowhere } = {}) {
 }
 // 2.209: one formula in a long column that points a row off, while those over and under it all follow one pattern (seen: a loan's balance,
 // =E15-D15 among =E14-D14 and =E17-D17 under it: every month after it was wrong, and the answer said that it ended at exactly 0). It gets
-// the pattern when the two over and under it have it, one more beside them, and only the row of a cell sets it apart.
+// the pattern when the two over and under it have it, one more beside them, and only the row of a cell sets it apart. 2.224: and when it is what
+// most of the stretch has (seen: 9 of 59 rows wrong, in threes, and the one right row between them was made like its neighbours). In a long
+// stretch where at least 8 of 10 have one pattern, all the others get it, also side by side.
 function inStep(rows, { stepped } = {}) {
   const f = v => String(v && v.formula || (typeof v === 'string' && /^=./.test(v) ? v : ''));
   const shape = (t, ri, free) => t.replace(REFS, (m, quoted, sheet) => (quoted ? m : (sheet || '') + m.slice((sheet || '').length).replace(/(\$?)([A-Za-z]{1,3})(\$?)(\d+)/g, (_, a, c, b, n) => a + c.toUpperCase() + b + (b ? n : free ? '?' : `[${n - 1 - ri}]`)))).replace(/^=/, '').replace(/\s+/g, '');
-  const at = (r, c) => (rows[r] ? f(rows[r][c]) : ''), out = rows.slice();
+  const at = (r, c) => (rows[r] ? f(rows[r][c]) : ''), out = rows.slice(), runs = new Map();
+  // the rows above and below without a break that differ from this one at most in the rows they point at, and the pattern most of them have
+  const runOf = (ri, ci) => {
+    const k = `${ci}:${ri}`; if (runs.has(k)) return runs.get(k);
+    const free = shape(at(ri, ci), ri, true), same = r => at(r, ci) && shape(at(r, ci), r, true) === free; let a = ri, b = ri; while (same(a - 1)) a--; while (same(b + 1)) b++;
+    const by = new Map(); for (let r = a; r <= b; r++) { const x = shape(at(r, ci), r), e = by.get(x) || { n: 0, r }; e.n++; by.set(x, e); }
+    const [most, { n, r: like }] = [...by].sort((x, y) => y[1].n - x[1].n)[0], run = { a, b, most, n, like, size: b - a + 1 };
+    for (let r = a; r <= b; r++) runs.set(`${ci}:${r}`, run); return run;
+  };
   rows.forEach((row, ri) => row.forEach((v, ci) => {
-    const t = f(v), up = at(ri - 1, ci), down = at(ri + 1, ci); if (!t || !up || !down) return;
-    const want = shape(up, ri - 1); if (shape(t, ri) === want || shape(down, ri + 1) !== want || shape(t, ri, true) !== shape(up, ri - 1, true)) return;
-    if (![ri - 2, ri + 2].some(r => at(r, ci) && shape(at(r, ci), r) === want)) return;
-    const now = up.replace(REFS, (m, quoted, sheet) => (quoted ? m : (sheet || '') + m.slice((sheet || '').length).replace(/(\$?[A-Za-z]{1,3})(\$?)(\d+)/g, (_, c, b, n) => c + b + (b ? n : +n + 1))));
+    const t = f(v); if (!t || !at(ri - 1, ci) || !at(ri + 1, ci)) return;
+    const { a, b, most: want, n, like, size } = runOf(ri, ci); if (shape(t, ri) === want || ri === a || ri === b || n * 2 <= size) return;
+    const beside = [ri - 1, ri + 1].every(r => shape(at(r, ci), r) === want) && [ri - 2, ri + 2].some(r => at(r, ci) && shape(at(r, ci), r) === want);
+    if (!beside && !(size >= 10 && n >= size * 0.8)) return;
+    const now = at(like, ci).replace(REFS, (m, quoted, sheet) => (quoted ? m : (sheet || '') + m.slice((sheet || '').length).replace(/(\$?[A-Za-z]{1,3})(\$?)(\d+)/g, (_, c, b, n) => c + b + (b ? n : +n + ri - like))));
     if (stepped) stepped.push(`${colName(ci)}${ri + 1} was ${t.replace(/^=?/, '=')}, and is now ${now.replace(/^=?/, '=')} like the rows around it`);
     if (out[ri] === row) out[ri] = [...row];
     out[ri][ci] = typeof v === 'string' ? now : { ...v, formula: now }; if (typeof v !== 'string') delete out[ri][ci].value;
@@ -312,13 +326,14 @@ function inStep(rows, { stepped } = {}) {
 const FACT = /%|(?<!\p{L})(?:rate|term|months?|years?|days|periods?|number of|no\. of|per|monthly|price each|ränta|räntesats|löptid|månader|år|dagar|antal|per månad|månadskostnad|månadsbetalning)(?!\p{L})/iu;
 function facts(rows, ri, ci) {
   const alone = r => r && typeof r[0] === 'string' && r[0].trim() && r.every((v, i) => i === 0 || i === ci || v == null || v === '' || (typeof v === 'string' && !counts(v)));
-  let n = 0; for (let r = ri - 1; r >= 0 && alone(rows[r]) && rows[r][ci] != null && rows[r][ci] !== ''; r--) if (!isTotal(rows[r]) && (FACT.test(rows[r][0]) || /%\s*$/.test(String(rows[r][ci])))) n++;
+  let n = 0, up = ri; while (up > 1 && ri - up < 2 && (rows[up - 1] || []).every(x => x == null || (typeof x === 'string' && !x.trim()))) up--;   // 2.224: over the same empty rows as withTotals
+  for (let r = up - 1; r >= 0 && alone(rows[r]) && rows[r][ci] != null && rows[r][ci] !== ''; r--) if (!isTotal(rows[r]) && (FACT.test(rows[r][0].replace(/\([^)]*\)/g, '').replace(Math.abs(numOf(rows[r][ci])) > 100 ? /%/g : /$^/, '')) || /%\s*$/.test(String(rows[r][ci])))) n++;   // 2.224: "Savings (10%)" 3200 is an amount
   return alone(rows[ri]) && n > 0;
 }
-function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere, stepped } = {}) {
+function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere, stepped, fixed } = {}) {
   rows = aimed(inStep(unshifted(rows, moved), { stepped }), { mended, nowhere });
   const top = rows.length && rows[0].every(v => typeof v === 'string') ? 1 : 0;   // years as headings are not part of a sum
-  return rows.map((row, ri) => {
+  const done = rows.map((row, ri) => {
     if (ri < 2 || !isTotal(row)) return row;
     return row.map((v, ci) => {
       const n = numOf(v);
@@ -326,22 +341,106 @@ function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere,
         if (empty && (v == null || v === '') && ci && !perOne(rows, ci, row) && [1, 2].every(k => ri - k >= top && !isTotal(rows[ri - k]) && counts(rows[ri - k][ci])) && row.some((x, i) => i !== ci && counts(x))) empty.push(colName(ci) + (ri + 1));
         return v;
       }
-      let from = ri; const above = [];
+      // 2.224: over one or two empty rows too (seen: 22200 typed for 22,199, with air above it, and nobody said a word)
+      let from = ri, air = 0; const above = []; while (air < 2 && from > top + 2 && (rows[from - 1] || []).every(x => x == null || (typeof x === 'string' && !x.trim()))) { from--; air++; } const end = ri - air;
       while (from > top && !isTotal(rows[from - 1]) && numOf(rows[from - 1][ci]) != null) { from--; above.push(numOf(rows[from][ci])); }
+      // 2.224: an income on top of the costs is no part of them (seen: "add up to 50999", with the income in it, for 18,999).
+      const named = r => String((r || []).find(x => x != null && x !== '') ?? ''); if (!INCOME.test(named(row)) && above.every(x => x >= 0)) while (above.length > 2 && INCOME.test(named(rows[from]))) { from++; above.pop(); }
       if (above.length < 2) return v;
+      // costs written with a minus, and their total: without the income, with or without a minus, and maybe without the savings at either end
+      if (above.some(x => x < 0) && /expens|cost|outgo|spend|utgift|kostnad/i.test(named(row))) {
+        const at = above.map((x, k) => [x, end - 1 - k]).filter(([x]) => x < 0), is = x => Math.abs(x - Math.abs(n)) <= 0.005;
+        for (let a = 0; a < at.length; a++) { let s = 0; for (let b = a; b < at.length; b++) { s -= at[b][0]; if (is(s)) return v; } }
+        const sum = +(-at.reduce((s, [x]) => s + x, 0)).toFixed(6) * (n < 0 ? -1 : 1);
+        if (wrong && at.length > 1) wrong.push({ cell: colName(ci) + (ri + 1), n, sum, formula: `=${n < 0 ? '' : '-'}SUM(${colName(ci)}${at[at.length - 1][1] + 1}:${colName(ci)}${at[0][1] + 1})` }); return v;
+      }
+      // 2.224: with formulas over these numbers the sum is more than them: not told (seen: "add up to 11080 (=SUM(D4:D5))" where D2 and D3 were formulas).
+      const more = from > top && !isTotal(rows[from - 1]) && numOf(rows[from - 1][ci]) == null && counts(rows[from - 1][ci]);
+      // a column of what is left after each row is not added up (seen: a loan's remaining debt, rightly 0 in the total's row)
+      const standing = /(?<!\p{L})(?:remaining|balance|debt|left|cumulative|running|saldo|kvar\p{L}*|återstående|skuld|ackumuler\p{L}*)(?!\p{L})/iu.test(String(rows[0][ci] ?? ''));
       // 2.204: the rows right above it alone may be what it adds up (the costs of a budget, with the income over them).
       const near = x => Math.abs(x - n) <= 0.005 + Math.abs(n) * 1e-9; let sum = above.reduce((a, b) => a + b, 0);
-      if (!near(sum)) { let part = above[0]; for (let k = 1; k < above.length; k++) { part += above[k]; if (near(part)) { sum = part; from = ri - k - 1; break; } } }
+      if (!near(sum)) { let part = above[0]; for (let k = 1; k < above.length; k++) { part += above[k]; if (near(part)) { sum = part; from = end - k - 1; break; } } }
       // None is right: the one that comes closest says more than the sum with the income in it (seen: 19000 for 18999).
-      if (!near(sum)) { let part = above[0], best = Math.abs(sum - n), at = from; for (let k = 1; k < above.length; k++) { part += above[k]; if (Math.abs(part - n) < best && Math.abs(part - n) <= Math.abs(n) * 0.15) { best = Math.abs(part - n); sum = part; at = ri - k - 1; } } from = at; }
+      // (2.224: not in a list with more columns of numbers: there every row counts)
+      if (!near(sum) && rows[end - 1].filter(counts).length < 2) { let part = above[0], best = Math.abs(sum - n), at = from; for (let k = 1; k < above.length; k++) { part += above[k]; if (Math.abs(part - n) < best && Math.abs(part - n) <= Math.abs(n) * 0.15) { best = Math.abs(part - n); sum = part; at = end - k - 1; } } from = at; }
       if (!near(sum) && facts(rows, ri, ci)) return v;
-      if (!near(sum)) { if (wrong) wrong.push({ cell: colName(ci) + (ri + 1), n, sum: +sum.toFixed(6), formula: `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})` }); return v; }
+      // 2.224: a typed total a hair beside its sum is that sum, rounded or counted wrong (seen: 19000 over 18999; the answer was put right, the file not).
+      // Any other number may be the truer one, from amounts that stand there rounded: that is told.
+      if (!near(sum) && !more && !standing && !asTyped && above.length > 2 && Math.abs(n - sum) <= Math.abs(sum) * 0.003 && n % 10 === 0 && +sum.toFixed(6) % 10 !== 0) {
+        const formula = `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})`; if (fixed) fixed.push(`${colName(ci)}${ri + 1} said ${n} and is now ${formula}, ${+sum.toFixed(6)}`);
+        return { formula, value: +sum.toFixed(6), was: n, format: v && v.format };
+      }
+      if (!near(sum)) { if (wrong && !more && !standing) wrong.push({ cell: colName(ci) + (ri + 1), n, sum: +sum.toFixed(6), formula: `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})` }); return v; }
       if (asTyped) return v;
       const formula = `=SUM(${colName(ci)}${from + 1}:${colName(ci)}${ri})`;
       if (made) made.push(`${colName(ci)}${ri + 1} ${formula}`);
       return { formula, value: n, format: v && v.format };
     });
   });
+  return asTyped ? done : whatIsLeft(done, fixed, wrong);
+}
+// 2.224: "Left over 9800", typed, is the income less the total above (and what stands between them): written as that, so it follows a change, and
+// it follows a total that was just put right. Only when exactly one number of the column above makes it come out.
+function whatIsLeft(rows, fixed, wrong) {
+  const val = v => (v && typeof v === 'object' && v.formula ? (typeof v.value === 'number' ? v.value : null) : numOf(v)), label = r => (r || []).find(v => v != null && v !== '');
+  return rows.map((row, ri) => {
+    if (ri < 3 || !LEFT.test(String(label(row) ?? ''))) return row;
+    return row.map((v, ci) => {
+      const n = numOf(v); if (n == null) return v;
+      // costs with a minus: what is left is the sum of them all (seen: 10,801 under numbers that come to 9,801)
+      const list = []; for (let r = ri - 1; r > 0 && (val(rows[r][ci]) != null || rows[r].every(x => x == null || x === '')); r--) if (val(rows[r][ci]) != null) list.push(r);
+      if (list.length > 2 && !list.some(r => isTotal(rows[r])) && list.filter(r => val(rows[r][ci]) < 0).length > 1 && list.some(r => val(rows[r][ci]) > 0)) {
+        const sum = +list.reduce((a, r) => a + val(rows[r][ci]), 0).toFixed(6), formula = `=SUM(${colName(ci)}${list[list.length - 1] + 1}:${colName(ci)}${ri})`;
+        if (Math.abs(sum - n) <= 0.005) return { formula, value: sum, format: v && v.format };
+        if (wrong) wrong.push({ cell: colName(ci) + (ri + 1), n, sum, formula }); return v;
+      }
+      let t = ri - 1; while (t > 1 && !(isTotal(rows[t]) && rows[t][ci] && rows[t][ci].formula)) t--; if (t <= 1) return v;
+      const total = rows[t][ci], between = []; for (let r = t + 1; r < ri; r++) if (val(rows[r][ci]) != null) between.push(r);
+      const first = +(/SUM\([A-Z]+(\d+)/.exec(total.formula) || [])[1] - 1, sum = total.was ?? val(total), ways = [];
+      for (let r = 0; r < first; r++) { const x = val(rows[r][ci]); if (x == null || isTotal(rows[r])) continue; for (const some of between.length ? [between, []] : [[]]) if (Math.abs(x - sum - some.reduce((a, b) => a + val(rows[b][ci]), 0) - n) <= 0.005) ways.push([r, some]); }
+      // ("Savings goal" among the income rows, over the costs)
+      if (!ways.length) for (let r = 0; r < first; r++) for (let q = 0; q < first; q++) { const x = val(rows[r][ci]), y = val(rows[q][ci]); if (q === r || x == null || !y || isTotal(rows[r]) || isTotal(rows[q])) continue; for (const some of between.length ? [between, []] : [[]]) if (Math.abs(x - sum - y - some.reduce((a, b) => a + val(rows[b][ci]), 0) - n) <= 0.005) ways.push([r, [q, ...some]]); }
+      if (ways.length !== 1) return v;
+      const col = colName(ci), [r, some] = ways[0], formula = `=${[r, t, ...some].map(x => col + (x + 1)).join('-')}`, now = +(n + sum - val(total)).toFixed(6);
+      if (fixed && now !== n) fixed.push(`${col}${ri + 1} said ${n} and is now ${formula}, ${now}`);
+      return { formula, value: now, format: v && v.format };
+    });
+  });
+}
+// 2.224: what cannot be meant, in any sheet: pieces of the call itself in a cell ('Savings",4800],['), and a payment plan whose rows do not add up
+// (seen: 59 of 60 rows typed by hand where the payment was not principal and interest, and 22,944 left at the end; the answer promised 0).
+function oddRows(rows, worth = () => null) {
+  const out = [], bits = [], val = (r, c) => { const v = rows[r][c]; return v && v.formula ? worth(r, c) : numOf(v); };
+  rows.forEach((r, ri) => r.forEach((v, ci) => { if (typeof v === 'string' && v[0] !== '=' && /\]\s*,\s*\[|"\s*,\s*-?\d[\d.]*\s*\]/.test(v)) bits.push(`${colName(ci)}${ri + 1}`); }));
+  if (bits.length) out.push(`Broken pieces of your call stand as text in ${bits.slice(0, 4).join(', ')}: a quote or a bracket was wrong there. Check the rows and make the file again under the same name.`);
+  const dots = rows.findIndex((r, i) => i && r.some(v => /^\s*(?:\.{3}|…)\s*$/.test(String(v ?? ''))) && r.every(v => v == null || v === '' || /^\s*(?:\.{3}|…)\s*$/.test(String(v))));
+  if (dots > 0) out.push(`Rows are left out: row ${dots + 1} is only "...". Let one program with openpyxl work out every row and save the workbook itself, under the same name; do not type the rows.`);
+  for (let h = 0; h < Math.min(rows.length, 15); h++) {
+    const at = re => rows[h].findIndex(v => typeof v === 'string' && re.test(v) && !/rate|total|cumul|sats|ack|extra|%|#|(?<!\p{L})(?:no|nr|number|nummer|date|datum|day|dag|opening|start|starting|begin|beginning|before|ingående|början|före|ib)(?!\p{L})/iu.test(v)), p = at(/^\s*(?:monthly |loan )?(?:payment|betalning|annuitet|månadsbetalning|att betala|månadskostnad)/i), a = at(/^\s*(?:principal|amorti[sz]ation|amortering|capital)/i), i = at(/^\s*(?:interest|ränta)/i), b = at(/balance|remaining|restskuld|skuld|saldo|återstående/i);
+    if (a < 0 || i < 0 || p < 0) continue;
+    const list = []; for (let r = h + 1; r < rows.length && !isTotal(rows[r]); r++) { const x = [p, a, i].map(c => val(r, c)); if (x.every(n => n != null)) list.push([r, ...x, b < 0 ? null : val(r, b)]); }
+    if (list.length < 6) break;
+    const off = list.filter(([, x, y, z]) => Math.abs(Math.abs(x) - Math.abs(y) - Math.abs(z)) > 0.02 + Math.abs(x) * 0.0005), jump = list.filter((l, k) => k && l[4] != null && list[k - 1][4] != null && l[0] === list[k - 1][0] + 1 && Math.abs(list[k - 1][4] - Math.abs(l[2]) - l[4]) > 1 + Math.abs(l[4]) * 0.0005);
+    const say = (n, what) => `The plan does not add up: in ${n} of ${list.length} rows ${what}. Let one program with openpyxl work out every row and save the workbook itself, under the same name; do not type the rows.`;
+    if (off.length > 1) { const [r, x, y, z] = off[0]; out.push(say(off.length, `the payment is not principal plus interest (row ${r + 1}: ${y} + ${z} is not ${x})`)); }
+    else if (jump.length > 1) out.push(say(jump.length, `what is left is not the row above less the principal (row ${jump[0][0] + 1}: ${jump[0][4]})`));
+    else { const low = list.find((l, k) => k && l[4] != null && list[0][4] > 0 && l[4] < -1 - Math.abs(l[1]) * 0.05); if (low) out.push(say(1, `what is left goes below zero (row ${low[0] + 1}: ${low[4]})`).replace(/: in 1 of \d+ rows /, ': '));
+      // interest made up by hand: three times the rate in one month of what it is in another (seen: 0.5 % of the debt at first, 32 % at the end)
+      else { const rates = list.filter((l, k) => k && l[0] === list[k - 1][0] + 1 && list[k - 1][4] > 0.02 * list[0][4] && Math.abs(l[3]) >= 1).map(l => { const was = list.find(x => x[0] === l[0] - 1)[4]; return [Math.abs(l[3]) / was, l, was]; }).sort((x, y) => x[0] - y[0]), hi = rates[rates.length - 1];
+        if (rates.length > 5 && hi[0] > 3 * rates[0][0]) out.push(say(1, `the interest does not follow the debt (row ${hi[1][0] + 1}: ${hi[1][3]} on ${hi[2]}, ${(hi[0] * 100).toFixed(1)} %, and ${(rates[0][0] * 100).toFixed(1)} % in row ${rates[0][1][0] + 1})`).replace(/: in 1 of \d+ rows /, ': ')); } }
+    break;
+  }
+  return out;
+}
+// 2.224: the same look at a sheet that a program wrote: totals typed as numbers that are not the sum above them, and formulas kept as text.
+// worth(row, column): what a formula comes to, or null.
+function inPrograms(rows, worth = () => null) {
+  const wrong = [], texts = [], odd = []; withTotals(rows.map((r, ri) => (isTotal(r) ? r : r.map((v, ci) => (v && v.formula ? worth(ri, ci) ?? v : v)))), { wrong, asTyped: true });
+  rows.forEach((r, ri) => r.forEach((v, ci) => { if (v && v.formula && /(?<![\p{L}\p{N}_\]'.])\[(?:\$?[A-Z]{1,3}\$?\d+|[A-Z]+\()/iu.test(v.formula)) odd.push(`${colName(ci)}${ri + 1} (=${v.formula.slice(0, 30)})`); }));
+  rows.forEach((r, ri) => r.forEach((v, ci) => { if (typeof v === 'string' && /^\s*["']?=\s*(?:[A-Z]{2,}\(|[A-Z]{1,2}\d+\s*[-+*/])/.test(v)) texts.push(`${colName(ci)}${ri + 1} (${v.trim().slice(0, 30)})`); }));
+  const off = wrong.filter(w => { const m = /^([A-Z]+)(\d+)$/.exec(w.cell); return !perOne(rows, colOf(m[1]), rows[m[2] - 1]); });
+  return { texts, odd, strange: oddRows(rows, worth), wrong: off, income: incomeLeftOut(rows) };
 }
 // The number Excel sees in a typed cell (see cell above).
 const typedNumber = v => {
@@ -352,11 +451,11 @@ const typedNumber = v => {
 };
 // 2.203: what the formulas come to (lib/formulas.js): written into the file, for programs that only show it, and told to the model.
 // 2.209: "Remaining" as the sum of the costs alone, with the income in the row right above the first of them (seen: -22,199 where 9,801 was left).
-const LEFT = /^\s*(?:(?:money|amount|what(?:'s| is))\s+)?(?:remaining|left|balance|kvar|återstår|saldo)(?![\p{L}\p{N}])/iu, INCOME = /^\s*(?:(?:monthly|total|net|månads)[\s-]*)?(?:income|salary|wages?|inkomst(?:er)?|nettolön|lön)(?![\p{L}\p{N}]|\s+tax)/iu;
+const LEFT = /^\s*(?:(?:money|amount|what(?:'s| is))\s+)?(?:remaining|left(?:[ -]?over)?|balance|kvar|återstår|saldo)(?![\p{L}\p{N}])/iu, INCOME = /^\s*(?:(?:monthly|total|net|månads)[\s-]*)?(?:income|salary|wages?|inkomst(?:er)?|nettolön|lön)(?![\p{L}\p{N}]|\s+tax)/iu;
 function incomeLeftOut(rows) {
   const found = [], label = r => (Array.isArray(r) ? r.find(v => v != null && v !== '') : null);
   rows.forEach((r, ri) => { if (LEFT.test(String(label(r) ?? ''))) r.forEach((v, ci) => {
-    const f = String((v && typeof v === 'object' ? v.formula : v) ?? '').replace(/\$/g, ''), m = /^\s*=\s*SUM\(\s*([A-Z]{1,3})(\d+)\s*:\s*([A-Z]{1,3})(\d+)\s*\)\s*$/i.exec(f), me = colName(ci);
+    const f = String((v && typeof v === 'object' ? v.formula : v) ?? '').replace(/\$/g, ''), m = /^\s*=?\s*SUM\(\s*([A-Z]{1,3})(\d+)\s*:\s*([A-Z]{1,3})(\d+)\s*\)\s*$/i.exec(f), me = colName(ci);
     if (!m || m[1].toUpperCase() !== me || m[3].toUpperCase() !== me || +m[4] > ri || +m[2] < 2) return;
     const above = rows[+m[2] - 2]; if (Array.isArray(above) && INCOME.test(String(label(above) ?? '')) && numOf(above[ci]) > 0) found.push({ cell: me + (ri + 1), formula: f.trim(), income: me + (+m[2] - 1) });
   }); });
@@ -370,7 +469,7 @@ function counted(list) {
     const f = v && typeof v === 'object' ? v.formula : typeof v === 'string' && /^=./.test(v) ? v : null; if (!f) return v;
     const x = at(si, ri, ci); if (x === null) return v;
     if (r !== list[si].rows[ri] && numOf((list[si].rows[ri] || [])[ci]) != null) return { ...v, value: x };       // a total Oakbloom made a formula of: its number is known
-    found.push({ cell: (list.length > 1 ? `${list[si].name}!` : '') + colName(ci) + (ri + 1), ...(typeof x === 'number' ? { value: x } : x), total: isTotal(r), says: inNames(f, rows[si], ri) });
+    found.push({ cell: (list.length > 1 ? `${list[si].name}!` : '') + colName(ci) + (ri + 1), ...(typeof x === 'number' ? { value: x } : x), total: isTotal(r), says: inNames(f, rows[si], ri), missed: at.missed.get(`${si}/${ri}/${ci}`) });
     return typeof x === 'number' ? { ...(typeof v === 'object' ? v : {}), formula: f, value: x } : v;
   })));
   return { rows: out, found };
@@ -384,6 +483,12 @@ function inNames(f, rows, at) {
   const out = []; for (const [, c, , r2] of f.matchAll(/\bSUM\(\$?([A-Z]{1,2})\$?(\d{1,3}):\$?\1\$?(\d{1,3})\)/gi)) { const b = +r2 + 1, col = [...c.toUpperCase()].reduce((x, k) => x * 26 + k.charCodeAt(0) - 64, 0) - 1; if (b < at + 1 && typeof (rows[b - 1] || [])[col] === 'number' && !new RegExp(`\\b\\$?${c}\\$?${b}\\b`, 'i').test(f)) out.push(`${name(b)} ${rows[b - 1][col]}`); }
   return n ? `${own} = ${text}${out.length ? `, WITHOUT ${out.join(' and ')} in the next row` : ''}` : null;
 }
+// 2.224: a condition that no cell can meet, and how it is written so that it does.
+function missedNote(all, mend) {
+  const m = all.filter(x => x.missed); if (!m.length) return '';
+  const w = m[0].missed, month = /^(\d{4})-(\d\d)-?[*?]+$/.exec(w), next = month && (month[2] === '12' ? [+month[1] + 1, 1] : [+month[1], +month[2] + 1]);
+  return `${m.slice(0, 4).map(x => x.cell).join(', ')}${m.length > 4 ? ' and so on' : ''} finds no row: the cells hold numbers or dates, and text with * never fits those ("${w}"). ${month ? `For a month write ">="&DATE(${month[1]},${+month[2]},1) and "<"&DATE(${next.join(',')},1) as two conditions (SUMIFS). ` : ''}${mend}`;
+}
 // The same in words, for the model.
 function valuesNote(all, mend) {
   const bad = all.filter(x => x.error), good = all.filter(x => !x.error), sums = good.filter(x => x.total).slice(0, 8), rest = good.filter(x => !x.total), room = 12 - sums.length;
@@ -391,7 +496,7 @@ function valuesNote(all, mend) {
   const said = [...sums, ...(rest.length <= room ? rest : [...rest.slice(0, Math.ceil(room / 2)), ...rest.slice(-Math.floor(room / 2))])];
   const told = new Set();       // the same row in the next column is said once
   return [said.length ? `The formulas give ${said.map(x => `${x.cell} = ${+x.value.toFixed(4)}${x.says && !told.has(x.says) ? ` (${told.add(x.says) && x.says})` : ''}`).join(', ')}${good.length > said.length ? ' and so on' : ''}.${said.some(x => x.says) ? ' Check that each formula takes the rows it should; if one is wrong, make the file again.' : ''}` : '',
-    bad.length ? `Excel will show an error: ${bad.slice(0, 5).map(x => `${x.cell}, ${x.error}`).join('; ')}. ${mend}` : ''].filter(Boolean).join(' ');
+    missedNote(all, mend), bad.length ? `Excel will show an error: ${bad.slice(0, 5).map(x => `${x.cell}, ${x.error}`).join('; ')}. ${mend}` : ''].filter(Boolean).join(' ');
 }
 // 2.206: where the numbers stand, by name, when a formula must be written again: the model counted the rows wrong once already.
 function whereThings(sheets) {
@@ -617,7 +722,8 @@ function build(args, pics = new Map()) {
     const buffer = makeXlsx(sheets);
     const cells = sheets.reduce((n, s) => n + s.rows.length, 0);
     // Said to the model only when it happens; it knows if the row is meant to be something else (an average, say).
-    const wrong = [], made = [], empty = [], moved = [], mended = [], nowhere = [], stepped = []; for (const s of sheets) rowsOf(s, { wrong, made, empty, moved, mended, nowhere, stepped });
+    const wrong = [], made = [], empty = [], moved = [], mended = [], nowhere = [], stepped = [], fixed = []; for (const s of sheets) rowsOf(s, { wrong, made, empty, moved, mended, nowhere, stepped, fixed });
+    const set = fixed.length ? `Put right in the file: ${fixed.slice(0, 5).join('; ')}. Use these numbers in your answer.` : '';
     const changed = made.length ? `Totals written as formulas: ${made.slice(0, 5).join(', ')}${made.length > 5 ? ' and more' : ''}.` : '';
     const check = wrong.length ? `Check the total${wrong.length > 1 ? 's' : ''}: ${wrong.slice(0, 5).map(w => `${w.cell} says ${w.n}, but the numbers above it add up to ${w.sum} (${w.formula})`).join('; ')}. If it is meant to be their sum, create the file again with the formula.` : '';
     const all = counted(sheets.slice(0, 50).map((s, i) => ({ ...s, name: s.name || `Sheet${i + 1}` }))).found;
@@ -631,11 +737,12 @@ function build(args, pics = new Map()) {
     const leftOut = sheets.flatMap(s => incomeLeftOut(s.rows || []));
     const income = leftOut.length ? `Check what is left: ${leftOut.slice(0, 3).map(x => `${x.cell} (${x.formula}) adds up the costs but leaves out ${x.income}, the income right above them`).join('; ')}. If it is meant to be what is left of the income, make the file again with the income in it.` : '';
     const right = moved.length ? `A total stood in the wrong column and was moved: ${moved.slice(0, 5).join('; ')}.` : '';
-    const aim = [stepped.length ? `A formula took the wrong row and was mended: ${stepped.slice(0, 5).join('; ')}.` : '', mended.length ? `A formula pointed at an empty row and was mended: ${mended.slice(0, 5).join('; ')}.` : '', nowhere.length ? `A formula points at an empty row: ${nowhere.slice(0, 5).join('; ')}. Make the file again with the right cell.` : ''].filter(Boolean).join(' ');
+    const aim = [stepped.length ? `A formula took the wrong row and was mended: ${stepped.slice(0, 5).join('; ')}${stepped.length > 5 ? `; and ${stepped.length - 5} more` : ''}.` : '', mended.length ? `A formula pointed at an empty row and was mended: ${mended.slice(0, 5).join('; ')}.` : '', nowhere.length ? `A formula points at an empty row: ${nowhere.slice(0, 5).join('; ')}. Make the file again with the right cell.` : ''].filter(Boolean).join(' ');
     const lost = nowhere.length || all.some(x => x.error) ? whereThings(sheets).trim() : '';
-    const note = [changed, right, aim, hollow, check, income, bare, values, lost, beside].filter(Boolean).join('\n');
+    const strange = counted(sheets.slice(0, 50).map((s, i) => ({ ...s, name: s.name || `Sheet${i + 1}` }))).rows.flatMap(rs => oddRows(rs, (r, c) => (typeof rs[r][c].value === 'number' ? rs[r][c].value : null))).slice(0, 2).join('\n');
+    const note = [strange, set, changed, right, aim, hollow, check, income, bare, values, lost, beside].filter(Boolean).join('\n');
     return { buffer, kind: 'excel', note, summary: `Excel workbook, ${sheets.length} sheet${sheets.length > 1 ? 's' : ''}, ${cells.toLocaleString('en-GB')} rows` };
   } catch (e) { return { error: e.message }; }
 }
 
-module.exports = { makeDocx, makeXlsx, build, sheetsOf, picturesFor, DEF, zip, crc32, valuesNote };
+module.exports = { makeDocx, makeXlsx, build, sheetsOf, picturesFor, DEF, zip, crc32, valuesNote, inPrograms };

@@ -26,7 +26,7 @@ function loaded() {
   const log = fs.openSync(path.join(FOLDER, 'logs', 'engine.log'), 'a'), exe = process.env.OAK_LLAMA_BIN || path.join(os.homedir(), '.local', 'bin', 'llama');
   const llama = spawn(exe, ['serve', '--host', '127.0.0.1', '--port', String(INNER), '--jinja', '--sleep-idle-seconds', '300', '--models-max', '1', '--models-memory-margin', '1024', '--models-preset', path.join(FOLDER, 'models.ini')],
     { env: { ...process.env, HF_HUB_CACHE: places.chat }, stdio: ['ignore', log, log] });
-  mine.push(llama.pid); const base = `http://127.0.0.1:${INNER}`;
+  fs.writeFileSync(path.join(FOLDER, 'engine.pid'), String(llama.pid)); mine.push(llama.pid); const base = `http://127.0.0.1:${INNER}`;
   // Who answered: ArcAngel hands what it cannot do to llama.cpp, and a round must say so. GET /who, and run.py puts it in the report.
   const who = { engine: ARC ? 'ArcAngel' : 'llama.cpp', chats: 0, llama: 0, last: '' }, real = globalThis.fetch;
   globalThis.fetch = (u, o) => { if (String(u).startsWith(base) && /chat\/completions/.test(u)) who.llama++; return real(u, o); };

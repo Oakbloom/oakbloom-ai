@@ -25,7 +25,7 @@ const NET_FLAG = Number(process.versions.node.split('.')[0]) >= 25 ? ['--allow-n
 const state = { root: null, folder: null, projects: null, parts: null };   // 2.43: parts = the Oakbloom Parts folder (read-only for programs)
 const pyDir = () => path.join(state.root, 'pyodide', PYODIDE.version);
 const cacheDir = () => path.join(state.root, 'packages');
-const RUNNER = path.join(__dirname, 'light-runner.mjs'), TEXTLANG = path.join(__dirname, 'textlang.cjs');
+const RUNNER = path.join(__dirname, 'light-runner.mjs'), TEXTLANG = path.join(__dirname, 'textlang.cjs'), DRAWN = path.join(__dirname, 'drawn.py');
 const PRELOAD = path.join(__dirname, 'light-preload.mjs');
 
 // root: Oakbloom's own folder for Pyodide; folder: the workspace (a normal folder the user can open).
@@ -339,7 +339,7 @@ async function runPython({ file, code, timeout_seconds, others } = {}, signal) {
   const before = snapshot(), kept = keepOthers(before, others, program);
   // 2.43: the Parts folder is mounted read-only at /parts (Node lets the runner read it, never write it).
   const parts = state.parts && fs.existsSync(state.parts) ? [`--allow-fs-read=${state.parts}`] : [];
-  const r = await runNode([...sandbox(pyDir(), RUNNER, TEXTLANG), ...parts, `--allow-fs-write=${cacheDir()}`, `--allow-fs-read=${cacheDir()}`, RUNNER, pyDir(), folder(), cacheDir(), target, ...(parts.length ? [state.parts] : [])],
+  const r = await runNode([...sandbox(pyDir(), RUNNER, TEXTLANG, DRAWN), ...parts, `--allow-fs-write=${cacheDir()}`, `--allow-fs-read=${cacheDir()}`, RUNNER, pyDir(), folder(), cacheDir(), target, ...(parts.length ? [state.parts] : [])],
     { input, timeout: (t + 15) * 1000, signal });     // + time for Python to start and load packages
   const back = putBack(kept, before, others), done = result(r, started, t, parts.length > 0, program);
   return { ...done, text: done.text + back, files: madeFiles(before) };
