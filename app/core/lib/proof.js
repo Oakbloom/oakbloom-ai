@@ -167,21 +167,24 @@ function foreignLetters(text, said = '', seen = '') {
   return [...new Set(found.filter(m => !own(m)).map(m => /(?:\p{Script=Latin}*)$/u.exec(t.slice(0, m.index))[0] + m[0] + /^\p{Script=Latin}*/u.exec(t.slice(m.index + m[0].length))[0]))];
 }
 // What the model is asked, to put only those lines right, and the answer with them in it. null: the reply does not fit, the answer stays.
-function linesWith(text, pieces) {
-  const lines = []; for (const p of pieces) { const at = text.indexOf(p); if (at < 0) continue; const from = text.lastIndexOf('\n', at) + 1, end = text.indexOf('\n', at), l = text.slice(from, end < 0 ? text.length : end); if (!lines.includes(l)) lines.push(l); }
-  return lines.length && lines.join('').length < 4000 ? { lines, ask: `[Automatic message from Oakbloom, not from the user] In your answer a word slipped into the letters of another language: ${pieces.slice(0, 8).map(p => `"${p}"`).join(', ')}. Write only ${lines.length > 1 ? 'these lines' : 'this line'} again, numbered, each on one line, with the right word in the language of the answer and everything else unchanged:\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}` } : null;
+function linesWith(text, pieces, only = null) {
+  const lines = only || []; if (!only) for (const p of pieces) { const at = text.indexOf(p); if (at < 0) continue; const from = text.lastIndexOf('\n', at) + 1, end = text.indexOf('\n', at), l = text.slice(from, end < 0 ? text.length : end); if (!lines.includes(l)) lines.push(l); }
+  return lines.length && lines.join('').length < 4000 ? { lines, ask: `[Automatic message from Oakbloom, not from the user] In your answer a word slipped into the letters of another language: ${pieces.slice(0, 8).map(p => `"${p}"`).join(', ')}. Write only ${lines.length > 1 ? 'these lines' : 'this line'} again, numbered, each on one line, with that word translated to the language of the answer and everything else unchanged:\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}` } : null;
 }
 function putLines(text, lines, reply) {
-  const got = new Map(); for (const l of String(reply || '').replace(/<think>[\s\S]*?<\/think>/g, '').split('\n')) { const m = /^\s*(\d+)\.\s?(.*)$/.exec(l), n = m && +m[1]; if (m && n <= lines.length && !got.has(n)) got.set(n, m[2]); }
-  let t = text; const done = [];
-  lines.forEach((was, i) => {
-    let now = got.get(i + 1) ?? (lines.length === 1 && !/\n/.test(String(reply || '').trim()) ? String(reply || '').trim() : ''); const lead = /^\s*(?:(?:[-*•]|\d+\.|#+|>|\|)\s*)?/.exec(was)[0];
-    if (lead.trim() && !now.trim().startsWith(lead.trim())) now = lead + now.trim(); else now = /^\s*/.exec(was)[0] + now.trim();
-    const words = x => x.toLowerCase().match(/\p{Script=Latin}{2,}|\d+/gu) || [], a = words(was), b = new Set(words(now)), kept = a.filter(w => b.has(w)).length;
-    if (!now.trim() || now.search(OTHER) >= 0 || now.length > was.length * 1.6 + 30 || now.length < was.length * 0.6 || kept < a.length * 0.7 || (was.match(/\|/g) || []).length !== (now.match(/\|/g) || []).length) return;
-    t = t.replace(was, () => now); done.push({ was: was.trim().slice(0, 60), now: now.trim().slice(0, 60) });
-  });
-  return done.length ? { text: t, mended: done } : null;
+  const own = [...new Set(String(reply || '').replace(/<think>[\s\S]*?<\/think>/g, '').split('\n').flatMap(l => [l.replace(/^\s*\d+[.)]\s?/, ''), l]).map(l => l.trim()).filter(Boolean))], words = x => x.toLowerCase().match(/\p{Script=Latin}{2,}|\d+/gu) || [];
+  let t = text; const done = [], left = [];
+  for (const was of lines) {
+    const lead = /^\s*(?:(?:[-*•]|\d+\.|#+|>)\s*)?/.exec(was)[0], body = was.slice(lead.length), a = words(body); let best = null;
+    // the line of the reply that says the same: not shorter or longer by much, most of its words kept, its table cells as many
+    for (const l of own) {
+      const now = lead.trim() && l.startsWith(lead.trim()) ? l.slice(lead.trim().length).trim() : l, b = new Set(words(now)), kept = a.length ? a.filter(w => b.has(w)).length / a.length : 1;
+      if (!now || now.search(OTHER) >= 0 || now.length > body.length * 1.6 + 30 || now.length < body.length * 0.6 || kept < (a.length < 8 ? 0.5 : 0.7) || (body.match(/\|/g) || []).length !== (now.match(/\|/g) || []).length) continue;
+      if (!best || kept > best[0]) best = [kept, now];
+    }
+    if (best) { const now = lead + best[1]; t = t.replace(was, () => now); done.push({ was: was.trim().slice(0, 60), now: now.trim().slice(0, 60) }); } else left.push(was);
+  }
+  return { text: t, mended: done, left };
 }
 function check({ text, rows, books, standing, canRun }) {
   const mended = [], wrong = []; let t = String(text || '');

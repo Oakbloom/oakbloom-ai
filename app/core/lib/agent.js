@@ -1565,13 +1565,16 @@ async function run(opts) {
         continue;
       }
       // letters of another language in the middle of a sentence: only those lines are written again, and put in (lib/proof.js)
-      const part = doubt && doubt.strange.length && !talk && proof.linesWith(doubt.text, doubt.strange);
-      if (part) try {
-        emit({ type: 'status', text: 'A word slipped into another language; putting it right…' });
-        const r = await llama.streamChat({ model, messages: [...messages, { role: 'assistant', content: doubt.text }, { role: 'user', content: part.ask }], tools: bare ? [] : toolDefs, signal, extra: { ...thinkOff(model), max_tokens: 1500 }, onEvent() {} });
-        const put = proof.putLines(doubt.text, part.lines, r.content); console.log(`[proof] ${String(chatId).slice(0, 8)}: another language: ${doubt.strange.join(', ')}: ${put ? put.mended.length : 0} of ${part.lines.length} lines put right`);
-        if (put) { doubt.text = put.text; doubt.mended.push(...put.mended); }
-      } catch (e) { console.log(`[proof] ${e.message}`); }                  // stopped or failed: the answer stays as it was
+      let part = doubt && doubt.strange.length && !talk && proof.linesWith(doubt.text, doubt.strange);
+      if (part) { emit({ type: 'status', text: 'A word slipped into another language; putting it right…' }); const whole = doubt.text, all = part.lines.length, t0 = Date.now(); let n = 0;
+        for (let k = 0; k < 2 && part && !signal.aborted; k++) try {          // once more for a line whose reply did not fit
+          const r = await llama.streamChat({ model, messages: [...messages, { role: 'assistant', content: whole }, { role: 'user', content: part.ask }], tools: bare ? [] : toolDefs, signal, extra: { ...thinkOff(model), max_tokens: 1500 }, onEvent() {} });
+          const put = proof.putLines(doubt.text, part.lines, r.content); doubt.text = put.text; doubt.mended.push(...put.mended); n += put.mended.length;
+          if (put.left.length) console.log(`[proof] ${String(chatId).slice(0, 8)}: a reply that does not fit "${put.left[0].slice(0, 100)}": ${String(r.content || '').slice(0, 200).replace(/\s+/g, ' ')}`);
+          part = put.left.length ? proof.linesWith(doubt.text, doubt.strange, put.left) : null;
+        } catch (e) { console.log(`[proof] ${e.message}`); break; }           // stopped or failed: the answer stays as it was
+        console.log(`[proof] ${String(chatId).slice(0, 8)}: another language: ${doubt.strange.join(', ')}: ${n} of ${all} lines put right in ${Math.round((Date.now() - t0) / 1000)} s`);
+      }
       if (doubt && doubt.mended.length) {
         console.log(`[proof] ${String(chatId).slice(0, 8)}: put right: ${doubt.mended.map(m => `${m.was} -> ${m.now}`).join(', ')}`);
         last.content = doubt.text; emit({ type: 'mended', text: doubt.text, numbers: doubt.mended });
