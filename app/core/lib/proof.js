@@ -71,6 +71,7 @@ const ONE = /\b(?:rate|price|per|each|unit|average|mean|percent|share|year|date|
 const QTY = /^(?:qty|quantity|antal|hours|hrs|timmar|tim|units|pieces|pcs|st|number|nights|nätter|days|dagar|km|kg|m²|persons|people)\b/iu, EACH = /\b(?:price|rate|à|a-pris|à-pris|pris|unit|each|per|timpris|timlön|styckpris|kr\/h|wage)\b|pris\b/iu, AMOUNT = /^(?:amount|total|sum|summa|belopp|cost|kostnad|pay|lön|line total|totalt|subtotal|delsumma)\b/iu;
 const CELL = /^[^\d\n-]{0,6}([-−]?\d{1,3}(?:[ ,.\u00a0\u202f'’]\d{3})+(?:[.,]\d+)?|[-−]?\d+(?:[.,]\d+)?)\s*(?:\p{L}{1,9}\.?|:-|€|\$|£)?(?:\/\p{L}{1,5})?$/u;
 const decimals = t => (/[.,](\d{1,2})$/.exec(t) || ['', ''])[1].length;
+const LEFT = /^[\s*_]*(?:(?:money|amount|what(?:'s| is))\s+)?(?:remaining|left(?:[ -]?over)?|balance|kvar|återstår|saldo)(?![\p{L}\p{N}])/iu, INCOME = /^[\s*_]*(?:(?:monthly|total|net|månads)[\s-]*)?(?:income|salary|wages?|inkomst(?:er)?|nettolön|lön|månadslön)(?![\p{L}\p{N}]|\s+tax)/iu, GIVES = why => (/(?:price|total)$/.test(why) ? 'gives' : 'add up to');
 // [{ row, col, was, now, why }]: the cells of Markdown tables that do not follow from the others. Only tables with one clear total.
 function tableFaults(text) {
   const out = [];
@@ -83,15 +84,19 @@ function tableFaults(text) {
     const q = head.findIndex(h => QTY.test(bare(h))), e = head.findIndex((h, i) => i !== q && EACH.test(bare(h)) && !/total/i.test(h)), a = head.findIndex((h, i) => i > Math.max(q, e) && AMOUNT.test(bare(h)) && !EACH.test(bare(h)));
     if (q >= 0 && e >= 0 && a >= 0) { const list = rows.map((_, i) => i).filter(i => !sums.includes(i) && [q, e, a].every(c => grid[i][c].n !== undefined)), off = list.filter(i => { const g = grid[i]; return !g[q].all.some(x => g[e].all.some(y => g[a].all.some(z => Math.abs(x * y / 100 - z) <= (g[a].d ? 1 : 51)))); });
       if (list.length > 1 && off.length && off.length <= list.length / 2) for (const i of off) say(i, a, grid[i][q].n * grid[i][e].n / 100, 'quantity x price'); }
-    if (sums.length !== 1 || sums[0] !== rows.length - 1 || rows.length < 3) continue;
-    const last = rows.length - 1;
+    // what is left may stand under the total, with a row or two between them (savings)
+    const last = sums[0], under = rows.length - 1 - last, rest = sums.length === 1 && under > 0 && under < 4 && LEFT.test(label(rows.length - 1)) ? rows.length - 1 : -1;
+    if (sums.length !== 1 || (under && rest < 0) || last < 2) continue;
     for (let c = 1; c < head.length; c++) {
       const t = grid[last][c], parts = grid.slice(0, last).map(r => r[c]); if (t.n === undefined || ONE.test(bare(head[c])) || parts.some(p => p.n === undefined && !p.empty) || parts.filter(p => p.n !== undefined).length < 2) continue;
       if (grid[last].slice(1, c).some((x, i) => x.n !== undefined && /%/.test(x.t))) continue;
       const nums = parts.filter(p => p.n !== undefined), sum = nums.reduce((x, p) => x + p.n, 0), slack = (t.d ? 1 : 50) + nums.filter(p => !p.d).length * (nums.some(p => p.d) || t.d ? 0 : 0) + (t.d < Math.max(...nums.map(p => p.d)) ? 50 : 0) + nums.length * (t.d ? 0.5 : 0);
-      if (Math.abs(sum - t.n) <= slack) continue;
+      // the income less the total and what stands between: only when the total itself is right, and the two are near each other
+      const first = grid[0][c], between = grid.slice(last + 1, rest < 0 ? last + 1 : rest).map(r => r[c]), left = rest < 0 ? null : grid[rest][c];
+      const ok = () => { if (!left || left.n === undefined || !INCOME.test(label(0)) || first.n === undefined || between.some(p => p.n === undefined && !p.empty)) return; const now = Math.abs(first.n) - Math.abs(t.n) - between.reduce((x, p) => x + Math.abs(p.n || 0), 0), off = Math.abs(now - left.n); if (off > (left.d ? 1 : 50) && off <= 0.12 * Math.abs(now)) say(rest, c, now, 'the income less the total'); };
+      if (Math.abs(sum - t.n) <= slack) { ok(); continue; }
       // the rows right over it alone (costs under an income), or an income less the costs
-      let part = 0, fits = false, close = null; for (let k = nums.length - 1; k >= 0; k--) { part += nums[k].n; if (nums.length - k > 1) { if (Math.abs(part - t.n) <= slack) fits = true; else if (k && nums.length - k > 2 && Math.abs(part - t.n) <= 0.03 * Math.abs(t.n)) close = part; } } if (fits || Math.abs(2 * nums[0].n - sum - t.n) <= slack || (close === null && Math.abs(t.n - sum) > Math.abs(sum) * 0.5)) continue;
+      let part = 0, fits = false, close = null; for (let k = nums.length - 1; k >= 0; k--) { part += nums[k].n; if (nums.length - k > 1) { if (Math.abs(part - t.n) <= slack) fits = true; else if (k && nums.length - k > 2 && Math.abs(part - t.n) <= 0.03 * Math.abs(t.n)) close = part; } } if (fits || Math.abs(2 * nums[0].n - sum - t.n) <= slack || (close === null && Math.abs(t.n - sum) > Math.abs(sum) * 0.5)) { ok(); continue; }
       say(last, c, close ?? sum, 'the rows above it');
     }
   }
@@ -206,10 +211,10 @@ function check({ text, rows, books, standing, canRun }) {
     if (e.got && e.exact && times === 1 && !all.some(n => known.has(n)) && e.operands.every(o => meanings(o).some(n => known.has(n) || earlier.has(n)))) { put(e.got, e.right); for (const n of meanings(e.right)) earlier.add(n); continue; }
     if (wrong.length < 3) wrong.push({ tell: `"${e.said}" does not hold: it comes to ${e.right}.`, show: swedish ? `${e.said} stämmer inte: det blir ${e.right}` : `${e.said} does not hold: it comes to ${e.right}` });
   }
-  for (const f of tableFaults(t)) {
+  for (let n = 0, seen = new Set(); n < 4; n++) { const f = tableFaults(t).find(x => !seen.has(x.row + x.col)); if (!f) break; seen.add(f.row + f.col);
     // a total that stands nowhere else, over numbers that are all from this chat or none of them: it is the one that was counted wrong
     if (f.why !== 'quantity x price' && (t.match(WHOLE(f.was)) || []).length === 1 && !meanings(f.was).some(n => known.has(n))) { put(f.was, f.now); continue; }
-    if (wrong.length < 3) wrong.push({ tell: `In your table, ${f.row}, ${f.col || 'the last column'} says ${f.was}, but ${f.why} ${f.why.endsWith('price') ? 'gives' : 'add up to'} ${f.now}.`, show: swedish ? `${f.row}: ${f.was} i tabellen, men det blir ${f.now}` : `${f.row}: the table says ${f.was}, but it comes to ${f.now}` });
+    if (wrong.length < 3) wrong.push({ tell: `In your table, ${f.row}, ${f.col || 'the last column'} says ${f.was}, but ${f.why} ${GIVES(f.why)} ${f.now}.`, show: swedish ? `${f.row}: ${f.was} i tabellen, men det blir ${f.now}` : `${f.row}: the table says ${f.was}, but it comes to ${f.now}` });
   }
   const said = rows.map(r => (r.role === 'assistant' ? '' : String(r.content || ''))).join('\n').toLowerCase();
   for (const d of sums.weekdays(t)) {
@@ -222,6 +227,9 @@ function check({ text, rows, books, standing, canRun }) {
   if (nothingDone(t, rows)) wrong.push({ tell: 'You wrote that it is changed, but no tool was used in this answer, so no file was changed. Change it now with your tools, or say plainly that it is not done.', show: swedish ? 'inget ändrades i någon fil i det här svaret' : 'no file was changed in this answer', again: true });
   const book = otherThanBook(t, books); if (book.length) wrong.push({ tell: `The table in your answer is not what the workbook says. In the workbook: ${book.slice(0, 15).map(([k, v]) => `${k} ${v}`).join(', ')}.`, show: swedish ? `tabellen ovan stämmer inte med filen: ${book.slice(0, 15).map(([k, v]) => `${k} ${v}`).join(', ')}` : `the table above is not what the file says: ${book.slice(0, 15).map(([k, v]) => `${k} ${v}`).join(', ')}` });
   if (canRun && notRun(t, rows)) wrong.push({ tell: 'You gave a program and a result, but the program was never run. Run it with run_python and answer with what it prints.', show: swedish ? 'programmet kördes aldrig, så resultatet är en gissning' : 'the program was never run, so the result is a guess', again: true });
+  // told in the step itself, and still so in the newest file
+  const plan = rows.slice(last + 1).filter(r => r.role === 'tool' && r.data && r.data.ok !== false && /\.xlsx/i.test(JSON.stringify([r.data.file, r.data.files, r.data.args && r.data.args.path]))).pop(), faults = plan && /(The plan does not add up: [^\n]*?\))\. |(Rows are left out: [^\n.]*)/.exec(String(plan.content || ''));
+  if (faults) wrong.push({ tell: `${faults[1] || faults[2]}. This is still so in the file. ${canRun ? 'Let one program with openpyxl work out every row and save the workbook itself (wb.save); do not type the rows.' : 'Make the file again with formulas in the rows.'} Then answer.`, show: swedish ? 'planen i filen går inte ihop, lita inte på dess rader' : 'the plan in the file does not add up, so do not rely on its rows', again: true });
   const gone = notThere(t, rows); if (gone.length) wrong.push({ tell: `You say that ${gone.join(' and ')} is there, but no step of this chat made it. Make it now with your tools, or name the file that is there.`, show: swedish ? `filen ${gone.join(', ')} finns inte` : `there is no file ${gone.join(', ')}`, again: true });
   const mine = rows.filter(r => r.role === 'user' && !(r.data && r.data.auto)), strange = foreignLetters(t, `${mine.map(r => r.content || '').join('\n')}\n${standing || ''}`, rows.filter(r => r.role !== 'assistant').map(r => `${r.content || ''} ${((r.data && r.data.files) || []).map(f => f.text || '').join(' ')}`).join('\n'));
   const other = otherLanguage(t, rows, standing); if (other) wrong.push({ tell: `The user wrote in ${other.from}, but your answer is in ${other.to}. Write the whole answer again in ${other.from}.`, show: '', again: true });
@@ -239,7 +247,8 @@ function inDocument(md) {
     const f = tableFaults(t).find(x => !tell.some(y => y.was === x.was)); if (!f) break;
     if ((t.match(WHOLE(f.was)) || []).length === 1) { t = t.replace(WHOLE(f.was), f.now); set.push(f); } else tell.push(f);
   }
-  const say = f => `${f.row}${f.col ? `, ${f.col}` : ''}: ${f.was}, but ${f.why} ${f.why.endsWith('price') ? 'gives' : 'add up to'} ${f.now}`;
-  return { text: t, note: [set.length ? `Put right in the file: ${set.map(say).join('; ')}. Use these numbers in your answer.` : '', tell.length ? `Check the table: ${tell.map(say).join('; ')}. Mend it and what follows from it, and make the file again under the same name.` : '', daysNote(t), unfilled(t)].filter(Boolean).join('\n') };
+  const say = f => `${f.row}${f.col ? `, ${f.col}` : ''}: ${f.was}, but ${f.why} ${GIVES(f.why)} ${f.now}`;
+  const dots = /^\s*\|(?:\s*(?:\.{3}|…)?\s*\|)+\s*$/m.test(t) && /^\s*\|[^\n]*(?:\.{3}|…)[^\n]*\|\s*$/m.test((t.match(/^\s*\|(?:\s*(?:\.{3}|…)?\s*\|)+\s*$/gm) || []).join('\n')) ? 'Rows are left out: a row of "..." stands in the table. Write them all, and make the file again under the same name.' : '';
+  return { text: t, note: [dots, set.length ? `Put right in the file: ${set.map(say).join('; ')}. Use these numbers in your answer.` : '', tell.length ? `Check the table: ${tell.map(say).join('; ')}. Mend it and what follows from it, and make the file again under the same name.` : '', daysNote(t), unfilled(t)].filter(Boolean).join('\n') };
 }
 module.exports = { check, inDocument, tableFaults, lostNumbers, toFill, nothingDone, besideBook, otherThanBook, notRun, daysNote, foreignLetters, linesWith, putLines, otherLanguage, notThere };

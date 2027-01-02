@@ -402,13 +402,15 @@ function oddRows(rows, worth = () => null) {
   const out = [], bits = [], val = (r, c) => { const v = rows[r][c]; return v && v.formula ? worth(r, c) : numOf(v); };
   rows.forEach((r, ri) => r.forEach((v, ci) => { if (typeof v === 'string' && v[0] !== '=' && /\]\s*,\s*\[|"\s*,\s*-?\d[\d.]*\s*\]/.test(v)) bits.push(`${colName(ci)}${ri + 1}`); }));
   if (bits.length) out.push(`Broken pieces of your call stand as text in ${bits.slice(0, 4).join(', ')}: a quote or a bracket was wrong there. Check the rows and make the file again under the same name.`);
+  const dots = rows.findIndex((r, i) => i && r.some(v => /^\s*(?:\.{3}|…)\s*$/.test(String(v ?? ''))) && r.every(v => v == null || v === '' || /^\s*(?:\.{3}|…)\s*$/.test(String(v))));
+  if (dots > 0) out.push(`Rows are left out: row ${dots + 1} is only "...". Let one program with openpyxl work out every row and save the workbook itself, under the same name; do not type the rows.`);
   for (let h = 0; h < Math.min(rows.length, 15); h++) {
     const at = re => rows[h].findIndex(v => typeof v === 'string' && re.test(v) && !/rate|total|cumul|sats|ack|extra|%|#|(?<!\p{L})(?:no|nr|number|nummer|date|datum|day|dag|opening|start|starting|begin|beginning|before|ingående|början|före|ib)(?!\p{L})/iu.test(v)), p = at(/^\s*(?:monthly |loan )?(?:payment|betalning|annuitet|månadsbetalning|att betala|månadskostnad)/i), a = at(/^\s*(?:principal|amorti[sz]ation|amortering|capital)/i), i = at(/^\s*(?:interest|ränta)/i), b = at(/balance|remaining|restskuld|skuld|saldo|återstående/i);
     if (a < 0 || i < 0 || p < 0) continue;
     const list = []; for (let r = h + 1; r < rows.length && !isTotal(rows[r]); r++) { const x = [p, a, i].map(c => val(r, c)); if (x.every(n => n != null)) list.push([r, ...x, b < 0 ? null : val(r, b)]); }
     if (list.length < 6) break;
     const off = list.filter(([, x, y, z]) => Math.abs(Math.abs(x) - Math.abs(y) - Math.abs(z)) > 0.02 + Math.abs(x) * 0.0005), jump = list.filter((l, k) => k && l[4] != null && list[k - 1][4] != null && l[0] === list[k - 1][0] + 1 && Math.abs(list[k - 1][4] - Math.abs(l[2]) - l[4]) > 1 + Math.abs(l[4]) * 0.0005);
-    const say = (n, what) => `The plan does not add up: in ${n} of ${list.length} rows ${what}. Let a program or formulas work the rows out, and make the file again under the same name.`;
+    const say = (n, what) => `The plan does not add up: in ${n} of ${list.length} rows ${what}. Let one program with openpyxl work out every row and save the workbook itself, under the same name; do not type the rows.`;
     if (off.length > 1) { const [r, x, y, z] = off[0]; out.push(say(off.length, `the payment is not principal plus interest (row ${r + 1}: ${y} + ${z} is not ${x})`)); }
     else if (jump.length > 1) out.push(say(jump.length, `what is left is not the row above less the principal (row ${jump[0][0] + 1}: ${jump[0][4]})`));
     break;
