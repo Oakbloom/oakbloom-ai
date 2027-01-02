@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(os.pat
 sys.path.insert(0, HERE); import jobs as J
 if not (os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")): sys.exit("Only in a container (build.sh, start.sh): the home folder is emptied between jobs.")
 a = argparse.ArgumentParser(); a.add_argument("--engine", required=True); a.add_argument("--out", required=True); a.add_argument("--only", default=""); a.add_argument("--where", default="")
-a.add_argument("--model", default=""); a.add_argument("--again", action="store_true", help="also the jobs that are in the report already"); A = a.parse_args()
+a.add_argument("--model", default=""); a.add_argument("--ctx", default="", help="the context size chosen in Setup, as engine.js has it (OAK_CTX)"); a.add_argument("--again", action="store_true", help="also the jobs that are in the report already"); A = a.parse_args()
 NODE = shutil.which("node"); HOME = os.path.expanduser("~"); ROOT = HOME + "/.local/share/oakbloom"; PORT = "3190"; K = "e" * 64
 os.makedirs(ROOT + "/data", exist_ok=True); os.makedirs(A.out, exist_ok=True)
 setup = lambda js: subprocess.check_output([NODE, "-p", js], cwd=REPO, text=True).strip()
@@ -33,6 +33,7 @@ def start():
     global core
     open(ROOT + "/core.key", "w").write(K); s = ROOT + "/data/settings.json"
     if not os.path.exists(s): json.dump({"welcomed": True, "model": MODEL, "webSearch": True, "workspaceKind": "light"}, open(s, "w"))
+    if A.ctx: setup(f"require('./app/core/lib/setup').setPresetKey({json.dumps(MODEL)}, 'ctx-size', {json.dumps(A.ctx)}, {json.dumps(ROOT + '/data/models.ini')})")
     core = subprocess.Popen([NODE, REPO + "/app/core/core.js"], env={**env, "OAK_TOKEN": K}, cwd=HOME, stdout=open(A.out + "/core.log", "a"), stderr=subprocess.STDOUT)
     for _ in range(240):
         try:
