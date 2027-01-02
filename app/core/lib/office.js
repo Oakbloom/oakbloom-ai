@@ -315,7 +315,8 @@ function inStep(rows, { stepped } = {}) {
 const FACT = /%|(?<!\p{L})(?:rate|term|months?|years?|days|periods?|number of|no\. of|per|monthly|price each|ränta|räntesats|löptid|månader|år|dagar|antal|per månad|månadskostnad|månadsbetalning)(?!\p{L})/iu;
 function facts(rows, ri, ci) {
   const alone = r => r && typeof r[0] === 'string' && r[0].trim() && r.every((v, i) => i === 0 || i === ci || v == null || v === '' || (typeof v === 'string' && !counts(v)));
-  let n = 0; for (let r = ri - 1; r >= 0 && alone(rows[r]) && rows[r][ci] != null && rows[r][ci] !== ''; r--) if (!isTotal(rows[r]) && (FACT.test(rows[r][0].replace(/\([^)]*\)/g, '').replace(Math.abs(numOf(rows[r][ci])) > 100 ? /%/g : /$^/, '')) || /%\s*$/.test(String(rows[r][ci])))) n++;   // 2.224: "Savings (10%)" 3200 is an amount
+  let n = 0, up = ri; while (up > 1 && ri - up < 2 && (rows[up - 1] || []).every(x => x == null || (typeof x === 'string' && !x.trim()))) up--;   // 2.224: over the same empty rows as withTotals
+  for (let r = up - 1; r >= 0 && alone(rows[r]) && rows[r][ci] != null && rows[r][ci] !== ''; r--) if (!isTotal(rows[r]) && (FACT.test(rows[r][0].replace(/\([^)]*\)/g, '').replace(Math.abs(numOf(rows[r][ci])) > 100 ? /%/g : /$^/, '')) || /%\s*$/.test(String(rows[r][ci])))) n++;   // 2.224: "Savings (10%)" 3200 is an amount
   return alone(rows[ri]) && n > 0;
 }
 function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere, stepped, fixed } = {}) {
