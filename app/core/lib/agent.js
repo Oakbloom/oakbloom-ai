@@ -1560,7 +1560,7 @@ async function run(opts) {
       try { const now = rowsNow(); doubt = proof.check({ text: last.content, rows: now, books: await madeBooks(now), canRun: !bare && toolNames.includes('run_python'), standing: [instructions, project && project.instructions, memories && JSON.stringify(memories)].filter(Boolean).join('\n') }); } catch (e) { console.log(`[proof] ${e.message}`); }
       if (doubt && doubt.wrong.length && !noProof && !finalRound && !talk) {
         noProof = 1; proofAsk = { answer: last.content, tell: doubt.wrong.map(w => w.tell).join(' '), again: doubt.wrong.some(w => w.again) };
-        console.log(`[proof] ${String(chatId).slice(0, 8)}: sent back: ${proofAsk.tell.slice(0, 300)}`);
+        console.log(`[proof] ${String(chatId).slice(0, 8)}: sent back: ${proofAsk.tell.slice(0, 300)} The answer began: ${last.content.slice(0, 200).replace(/\s+/g, ' ')}`);
         emit({ type: 'discard' }); emit({ type: 'status', text: proofAsk.again ? 'Something is missing from the answer; asking the model to mend it…' : 'Something in the answer does not add up; asking the model to look again…' });
         continue;
       }
