@@ -33,7 +33,9 @@ def start():
     global core
     open(ROOT + "/core.key", "w").write(K); s = ROOT + "/data/settings.json"
     if not os.path.exists(s): json.dump({"welcomed": True, "model": MODEL, "webSearch": True, "workspaceKind": "light"}, open(s, "w"))
-    if A.ctx: setup(f"require('./app/core/lib/setup').setPresetKey({json.dumps(MODEL)}, 'ctx-size', {json.dumps(A.ctx)}, {json.dumps(ROOT + '/data/models.ini')})")
+    ini = ROOT + "/data/models.ini"                        # without --ctx: what an earlier round chose is gone
+    if A.ctx: setup(f"require('./app/core/lib/setup').setPresetKey({json.dumps(MODEL)}, 'ctx-size', {json.dumps(A.ctx)}, {json.dumps(ini)})")
+    elif os.path.exists(ini): os.remove(ini)
     core = subprocess.Popen([NODE, REPO + "/app/core/core.js"], env={**env, "OAK_TOKEN": K}, cwd=HOME, stdout=open(A.out + "/core.log", "a"), stderr=subprocess.STDOUT)
     for _ in range(240):
         try:
