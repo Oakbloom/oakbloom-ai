@@ -1566,9 +1566,12 @@ async function run(opts) {
       }
       if (doubt && doubt.other && !talk && !signal.aborted) try {
         emit({ type: 'status', text: `The answer came in ${doubt.other.to}; putting it into ${doubt.other.from}…` }); const t0 = Date.now();
-        const r = await llama.streamChat({ model, messages: [{ role: 'user', content: proof.inLanguage(doubt.text, doubt.other.from) }], tools: [], signal, extra: { ...thinkOff(model), max_tokens: Math.min(6000, Math.round(doubt.text.length * 0.7) + 300) }, onEvent() {} });
-        const now = proof.translated(doubt.text, r.content, rowsNow(), [instructions, project && project.instructions, memories && JSON.stringify(memories)].filter(Boolean).join('\n'));
-        console.log(`[proof] ${String(chatId).slice(0, 8)}: in ${doubt.other.to}, asked in ${doubt.other.from}: ${now ? 'translated' : 'left as it was'} in ${Math.round((Date.now() - t0) / 1000)} s. It began: ${doubt.text.slice(0, 200).replace(/\s+/g, ' ')}${now ? '' : ` The reply: ${String(r.content || '').slice(0, 200).replace(/\s+/g, ' ')}`}`);
+        const standing = [instructions, project && project.instructions, memories && JSON.stringify(memories)].filter(Boolean).join('\n'); let now = '', why = '';
+        for (let k = 0; k < 2 && !now && !signal.aborted; k++) {
+          const r = await llama.streamChat({ model, messages: [{ role: 'user', content: proof.inLanguage(doubt.text, doubt.other.from) }], tools: [], signal, extra: { ...thinkOff(model), max_tokens: Math.min(6000, Math.round(doubt.text.length * 0.7) + 300) }, onEvent() {} });
+          const got = proof.translated(doubt.text, r.content, rowsNow(), standing); now = got.text || ''; if (got.why) why += `${why ? '; ' : ''}${got.why}`;
+        }
+        console.log(`[proof] ${String(chatId).slice(0, 8)}: in ${doubt.other.to}, asked in ${doubt.other.from}: ${now ? 'translated' : 'left as it was'} in ${Math.round((Date.now() - t0) / 1000)} s${why ? ` (${why})` : ''}. It began: ${doubt.text.slice(0, 200).replace(/\s+/g, ' ')}`);
         if (now) { doubt.mended.push({ was: doubt.text.trim().slice(0, 60), now: now.slice(0, 60) }); doubt.text = now; doubt.strange = []; }
       } catch (e) { console.log(`[proof] ${e.message}`); }
       // letters of another language in the middle of a sentence: only those lines are written again, and put in (lib/proof.js)

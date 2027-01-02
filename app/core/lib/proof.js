@@ -193,10 +193,16 @@ function putLines(text, lines, reply) {
 }
 // An answer in the wrong language is translated in a request of its own: asked for it again in the chat, one came back wholly in English.
 const inLanguage = (text, to) => `Translate the text below to ${to}. Parts of it may be in ${to} already. Keep the Markdown, the numbers, the names and the code, and leave nothing out. Write only the translation.\n\n${text}`;
+// { text } or { why }: what in the translation shows that something was lost or left.
 function translated(was, now, rows, standing) {
-  const t = String(now || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim(), n = s => (s.match(/\n/g) || []).length, have = numbersIn([t]);
-  if (t.length < was.length * 0.55 || t.length > was.length * 1.8 || Math.abs(n(t) - n(was)) > 4 + n(was) * 0.3 || t.search(OTHER) >= 0 || [...numbersIn([was])].some(x => !have.has(x))) return null;
-  return otherLanguage(t, rows, standing) ? null : t;
+  const t = String(now || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim(), n = s => (s.match(/\n/g) || []).length;
+  if (t.length < was.length * 0.55 || t.length > was.length * 1.4 + 60) return { why: `its length is ${t.length} for ${was.length}` };
+  if (Math.abs(n(t) - n(was)) > 4 + n(was) * 0.3) return { why: `it has ${n(t)} lines for ${n(was)}` };
+  if (t.search(OTHER) >= 0) return { why: 'it has letters of another language' };
+  // "1 960 kr" may become "SEK 1,960", and 9.5 may become 9,5
+  const flat = s => s.replace(/(?<=\d)[ ,.\u00a0\u202f](?=\d)/g, ''), have = new Set(flat(t).match(/\d+/g) || []), lost = (flat(was).match(/\d{2,}/g) || []).find(x => !have.has(x)); if (lost) return { why: `the number ${lost} is lost` };
+  const wrong = otherLanguage(was, rows, standing), left = wrong && was.replace(/```[\s\S]*?(?:```|$)/g, '').split('\n').map(l => l.replace(/^\s*(?:[-*•>#]+|\d+\.)\s*/, '').trim()).find(l => l.length > 40 && NAMES[textLang(l)] === wrong.to && t.includes(l)); if (left) return { why: `a line is as it was: ${left.slice(0, 60)}` };
+  return otherLanguage(t, rows, standing) ? { why: 'it is in the same language' } : { text: t };
 }
 function check({ text, rows, books, standing, canRun }) {
   const mended = [], wrong = []; let t = String(text || '');

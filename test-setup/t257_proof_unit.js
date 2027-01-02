@@ -218,7 +218,8 @@ async function go(ask, steps) {
     await agent.run({ llama, store, tools, chatId: 'c', model: 'm', signal: new AbortController().signal, emit() {}, dataUrl: null });
     assert.match(asked[1], /\(create_document\) repeated the same text/); assert(wrote > 20000 && wrote < 30000, 'stopped after ' + wrote); assert.match(asked[2], /\(create_document\)/); assert.equal(n, 3); }
   { const SV = 'Jag har gjort budgeten åt dig. Den visar att kostnaderna är 22,199 kr i månaden och att du har 9,801 kr kvar när allt är betalt. Du kan ändra siffrorna i bladet så följer summorna med av sig själva när du gör det.';
-    r = await go(SV_ASK, [EN, SV]); assert.equal(r.calls, 2); assert.equal(r.answer, SV); assert.match(r.seen[1][0].content, /^Translate the text below to Swedish/); assert.equal(r.seen[1].length, 1);
+    for (const t of [SV, SV.replace('22,199', '22 199').replace('9,801', '9.801')]) assert.equal(proof.translated(EN, t, [user(SV_ASK)]).text, t); assert.match(proof.translated(`- ${EN}\n- ${EN}`, `- ${SV}\n- ${EN}`, [user(SV_ASK)]).why, /a line is as it was/);
+    r = await go(SV_ASK, [EN, 'nej', SV]); assert.equal(r.calls, 3); assert.equal(r.answer, SV); r = await go(SV_ASK, [EN, SV]); assert.equal(r.calls, 2); assert.equal(r.answer, SV); assert.match(r.seen[1][0].content, /^Translate the text below to Swedish/); assert.equal(r.seen[1].length, 1);
     for (const bad of [EN, 'Jag kan inte.', SV.replace('9,801', '9,810')]) { r = await go(SV_ASK, [EN, bad]); assert.equal(r.answer, EN, 'a bad translation is not used'); } }
   // the workbook that was wrong is replaced
   const wrong = { path: 'budget.xlsx', sheets: [{ name: 'B', rows: BUDGET(15000, 13800) }] }, right = { path: 'budget-2027.xlsx', sheets: [{ name: 'B', rows: BUDGET('=SUM(B3:B6)', '=B2-B7-B8') }] };
