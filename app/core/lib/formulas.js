@@ -1,11 +1,11 @@
 // Oakbloom Core - what the formulas in a new workbook come to (2.203). Excel counts them when the file is opened, but the model
 // that wrote "=B2*C2" had only its own head for the answer in the chat (seen: 21,047.50 for 21,037.50, over a file that was right).
 // Only plain arithmetic, SUM, AVERAGE, MIN, MAX, COUNT, PRODUCT, ROUND, ABS and the loan functions (PMT and its kin), on cells and ranges of any sheet in the file.
-// 2.224: SUMIF(S), COUNTIF(S), AVERAGEIF(S) and DATE, and whole columns (A:A).
+// 2.224: SUMIF(S), COUNTIF(S), AVERAGEIF(S) and DATE, whole columns (A:A), and the sheet's name said twice (Budget!B6:Budget!B9).
 // Everything else is null: not known here, Excel knows.
 'use strict';
 const col = s => [...s.toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
-const TOKEN = /\s*(?:(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?(\$?[A-Za-z]{1,3}\$?\d{1,7})(?::(\$?[A-Za-z]{1,3}\$?\d{1,7}))?(?![\p{L}\p{N}_(])|([A-Za-z]+)\s*\(|([-+*/^%(),;&])|"((?:[^"]|"")*)"|((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})(?![\p{L}\p{N}_(]))/uy;
+const TOKEN = /\s*(?:(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?(\$?[A-Za-z]{1,3}\$?\d{1,7})(?::(?:\2)?(\$?[A-Za-z]{1,3}\$?\d{1,7}))?(?![\p{L}\p{N}_(])|([A-Za-z]+)\s*\(|([-+*/^%(),;&])|"((?:[^"]|"")*)"|((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})(?![\p{L}\p{N}_(]))/uy;
 const CAP = 200000;
 // 2.209: loans and savings, as Excel counts them (seen: a loan plan with PMT, where nothing after it was known here: the debt was wrong in
 // every row, and the model wrote that it ended at 0). r: the rate of one period; type 1: paid at the start of the period.
