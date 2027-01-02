@@ -28,8 +28,8 @@ assert(lib.beyond({ tool_choice: 'required' }, true));
     });
   }); await new Promise(ok => llama.listen(0, '127.0.0.1', ok));
   const base = `http://127.0.0.1:${llama.address().port}`, root = path.join(tmp, 'root'), model = path.join(tmp, 'm.gguf'); fs.writeFileSync(model, 'x');
-  let on = false; const said = [];
-  const arc = lib.make({ root, logDir: path.join(tmp, 'logs'), base, files: id => (id === Q ? { model, mmproj: model } : null), on: () => on, hw: () => B580, log: t => said.push(t) });
+  let on = false, room = 65536; const said = [];
+  const arc = lib.make({ root, logDir: path.join(tmp, 'logs'), base, files: id => (id === Q ? { model, mmproj: model } : null), on: () => on, size: () => room, hw: () => B580, log: t => said.push(t) });
   const home = path.join(root, 'arcangel', lib.COMMIT.slice(0, 12)), realFetch = globalThis.fetch;
   for (const d of ['build', 'server/.venv/bin']) fs.mkdirSync(path.join(home, d), { recursive: true });
   fs.writeFileSync(path.join(home, 'build/libinkling.so'), ''); fs.writeFileSync(path.join(home, 'oakbloom.json'), '{"chip":"bmg_g21"}'); fs.copyFileSync(path.join(__dirname, 'fake_arcangel.py'), path.join(home, 'server/inkling_server.py'));
@@ -59,6 +59,11 @@ assert(lib.beyond({ tool_choice: 'required' }, true));
     // llama.cpp's turn: another program with a schema, and back
     const slow = post('arc:long').then(async x => { const rr = x.body.getReader(); let n = 0; while (!(await rr.read()).done) n++; return n; });
     await wait(300); assert.equal(await say('x', { response_format: { type: 'json_schema' } }), 'llama'); assert(await slow > 150, 'the running answer was finished first'); assert(!arc.status().running); assert.equal(await say('again'), HELLO); assert.equal(started(), 2); ok('llama.cpp gets the card after the running answer, and gives it back');
+    { // 2.225: another context size chosen in Setup: started anew with it at the next question, once
+      const had = started(), startsWith = () => { const s = fs.readFileSync(arcLog, 'utf8').trim().split('\n').map(JSON.parse).filter(l => l.start).pop().start; return s[s.indexOf('--n-ctx') + 1]; };
+      room = 131072; assert.equal(await say('large'), HELLO); assert.equal(await say('again'), HELLO); assert.equal(started(), had + 1); assert.equal(startsWith(), '131072');
+      assert.equal((await (await fetch(`${base}/props?model=${encodeURIComponent(Q)}&autoload=false`)).json()).default_generation_settings.n_ctx, 131072); assert.equal(JSON.parse(fs.readFileSync(arcLog, 'utf8').trim().split('\n').pop()).body.max_tokens, 131072);
+      room = 65536; assert.equal(await say('standard'), HELLO); assert.equal(startsWith(), '65536'); ok('another context size: started anew with it'); }
     assert.equal(await say('x', { tool_choice: 'required' }), HELLO); assert.equal(await say('x', { tool_choice: 'required' }, { headers: { 'X-Oak-Strict': '1' } }), 'llama');
     assert.equal(await say('again'), HELLO); await fetch(`${base}/models/unload`, { method: 'POST', body: JSON.stringify({ model: Q }) }); assert(!arc.status().running); ok('unload stops it (pictures need the card)');
     // 2.205: ended in the middle of an answer (another program comes, Oakbloom closes): ArcAngel lets go of the answer first, its job on the card is not cut off.

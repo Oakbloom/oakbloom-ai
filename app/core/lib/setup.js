@@ -377,6 +377,23 @@ function globalPresetFor(h, sup = {}) {
 // reading 187-203 tok/s at every size. The engine never shrinks it: it moves more experts to system memory instead
 // (31 of 42 layers at 32k, 39 of 42 at 131k), and the card stays about 9.1 of 11.3 GB full either way.
 const BIG_CTX = 65536;
+// 2.225: the larger one, for the user to choose (Setup → Model, "Context size"); never by itself. The choice is the model's own
+// ctx-size in models.ini, nothing else is stored, so a value typed there by hand shows in Setup too.
+// Offered where there is room for it beside the chats the engine keeps in memory (about 27 MB for each 1,000 tokens of Qwen 4).
+// Measured with the real models (test-setup/context), 65,536 -> 131,072, no errors: all answers right at both.
+//   Qwen 4 Q4_K_M, 24 GB Nvidia, Windows: reads 1,420 -> 1,054 tok/s, writes 67 -> 73, card 22.6 -> 22.5 GB.
+//   Qwen 4 Q4_K_M, 12 GB Arc B580, ArcAngel: reads 1,076 -> 994, writes 60 -> 56, card the same (68 -> 49 experts of 256 kept there).
+//   The same card with llama.cpp: reads 207 -> 166, writes 18 -> 21; a full chat of 116,000 tokens took 13 minutes to read anew.
+//   Glimmer, 24 GB Nvidia: reads 1,734 -> 1,558, writes 80 -> 81, card 20.3 -> 21.1 GB.
+const LARGE_CTX = 131072;
+const contextOf = (id, file) => Number((iniSections(readIni(file))[id] || {})['ctx-size']) || 0;
+const roomForLarge = (h, id, bytes) => !!(h && !h.error && (tierOf(id) ? vram(h) >= 7.5 * GiB && h.ram >= 58 * GiB && fitOf(h, bytes || tierOf(id).approxBytes) !== 'gpu'
+  : altOf(id) === GLIMMER && vram(h) >= 22 * GiB && h.ram >= 31 * GiB));
+// What Setup shows for a model: null where there is nothing to choose.
+function contextChoice(h, id, bytes, file) {
+  const size = contextOf(id, file);
+  return roomForLarge(h, id, bytes) || size > BIG_CTX ? { size: size || BIG_CTX, standard: BIG_CTX, large: LARGE_CTX } : null;
+}
 // How many words the model's own guessing layers (MTP) guess ahead (2.60: 2; 2.85: 3). Test PC, Qwen4 Q4_K_M at 32k:
 // no guessing 24.9 tok/s, 2 ahead 33.6 (75 % right), 3 ahead 35.8 (68 % right; code and JSON +10-13 %, prose -7 %).
 // Unsloth's separate DFlash2 drafter (240 MB) was slower: 30.0 with 3 ahead, 26.2 with 7.
@@ -754,4 +771,4 @@ async function selfTest(base, model, signal, report) {
   return results;
 }
 
-module.exports = { bestFor, plainError, LOOK_WINDOWS, HOST_KEYS, readsOnHost, FIT_TARGET, needsRoom, BIG_CTX, MTP_AHEAD, isSidecar, fixUdSections, noUd, dropOldMoeRule, dropOldArcRules, dropPresetKey, setPresetKey, canChat, globalPresetFor, ensureGlobal, reloadPresets, migrateFromLlama, removePreset, deleteModel, hfSize, hardware, fitOf, presetFor, ensurePreset, readIni, iniSections, downloadModel, selfTest, MODEL, SMALL, MODELS, pickFor, GLIMMER, ALTS, altOf, identityOf, buildNo, tierOf, isModel, GEMMA, GEMMA_SMALL, GEMMAS, gemmaFor, altsFor, autoFor, speedOf, presetOf, choiceOf, INI };
+module.exports = { LARGE_CTX, contextOf, contextChoice, bestFor, plainError, LOOK_WINDOWS, HOST_KEYS, readsOnHost, FIT_TARGET, needsRoom, BIG_CTX, MTP_AHEAD, isSidecar, fixUdSections, noUd, dropOldMoeRule, dropOldArcRules, dropPresetKey, setPresetKey, canChat, globalPresetFor, ensureGlobal, reloadPresets, migrateFromLlama, removePreset, deleteModel, hfSize, hardware, fitOf, presetFor, ensurePreset, readIni, iniSections, downloadModel, selfTest, MODEL, SMALL, MODELS, pickFor, GLIMMER, ALTS, altOf, identityOf, buildNo, tierOf, isModel, GEMMA, GEMMA_SMALL, GEMMAS, gemmaFor, altsFor, autoFor, speedOf, presetOf, choiceOf, INI };

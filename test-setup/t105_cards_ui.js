@@ -58,6 +58,12 @@ async function mine() {
   await q.locator('[data-version="std"]').click();
   check(await q.locator('button', { hasText: /^Use$/ }).count() === 1 && /✓ Uncensored/.test(await text(q)), 'Standard shows Use; the switch still marks what is in use');
   check(pc.settings().uncensored === true, 'looking at a version changes nothing');
+  // 2.225: the context size, on the card of the version shown; for both versions.
+  const pick = () => q.locator('.m-ctx select');
+  check(await pick().inputValue() === '65536' && /65,536 tokens/.test(await text(q)) && /large context keeps much more/.test(await text(pg.locator('#unc-about'))) && await n.locator('.m-ctx').count() === 0 && await card(pg, 'Gemma 4 12B').locator('.m-ctx').count() === 0, 'Qwen 4 offers a context size, models that are not here do not');
+  await pick().selectOption('131072'); await pg.locator('#hint', { hasText: 'large context at your next question' }).waitFor().catch(() => {}); await pg.waitForTimeout(600);
+  check(await pick().inputValue() === '131072' && [Q.id, Q.uncensored.id].every(id => pc.ini()[id]['ctx-size'] === '131072'), 'Large is saved for both versions, and shown');
+  await shot(pg, 'large_dark'); await pick().selectOption('65536'); await pg.waitForTimeout(900); check(pc.ini()[Q.id]['ctx-size'] === '65536', 'and back to Standard');
   await shot(pg, 'look_dark');
   await q.locator('button', { hasText: /^Use$/ }).click(); await pg.waitForTimeout(900);
   check(pc.settings().uncensored === false && /✓ Standard/.test(await text(q)), 'Use switches to the standard version');

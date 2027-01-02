@@ -27,7 +27,7 @@ const PORT = Number(process.env.OAK_ARC_PORT) || 9935;
 const URL_ = `http://127.0.0.1:${PORT}`;
 const ONEAPI = process.env.OAK_ONEAPI || '/opt/intel/oneapi';
 const HERE = path.join(__dirname, '..', 'arcangel');
-const CTX = 65536;                                       // as today's engine (setup.BIG_CTX)
+const CTX = 65536;                                       // as today's engine (setup.BIG_CTX); the user can choose a larger one (size)
 const IDLE_MS = Number(process.env.OAK_ARC_IDLE_MS) || 300000;   // as llama.cpp's --sleep-idle-seconds 300
 const ALIVE_MS = Number(process.env.OAK_ARC_ALIVE_MS) || 20000;
 const START_MS = Number(process.env.OAK_ARC_START_MS) || 120000; // 6-19 s on the test PC
@@ -109,11 +109,11 @@ function beyond(b, strict) {
 const endsInAnswer = b => { const l = (b.messages || [])[((b.messages || []).length) - 1]; return !!l && l.role === 'assistant'; };
 const hasPictures = b => (b.messages || []).some(m => Array.isArray(m.content) && m.content.some(p => p.type === 'image_url'));
 
-function requestFor(body) {
+function requestFor(body, size = CTX) {
   const b = { ...body };
   delete b.model; delete b.return_progress;
   for (const [k, v] of Object.entries(SAMPLING)) if (b[k] === undefined || b[k] === null) b[k] = v;
-  if (!b.max_tokens && !b.max_completion_tokens) b.max_tokens = CTX;   // its own limit is 32,768; llama.cpp writes until the context is full
+  if (!b.max_tokens && !b.max_completion_tokens) b.max_tokens = size;   // its own limit is 32,768; llama.cpp writes until the context is full
   return b;
 }
 
@@ -133,13 +133,13 @@ function overflowOf(message) {
 
 // root: Oakbloom's folder. files(id): { model, mmproj } of a Qwen 4 that ArcAngel can run and that is on this computer, or null.
 // on(): the user chose ArcAngel. hw(): the hardware as last seen. taken(): Oakbloom itself uses the card for something else (a
-// picture, a video, speech).
-function make({ root, logDir, files, on, hw, taken = () => false, log = () => {}, base }) {
+// picture, a video, speech). size(id): the context the user chose for the model (2.225).
+function make({ root, logDir, files, on, hw, taken = () => false, size = () => CTX, log = () => {}, base }) {
   const dir = path.join(root, 'arcangel'), NEW = COMMIT.slice(0, 12), home = path.join(dir, NEW);
   const libOf = h => path.join(h, 'build', 'libinkling.so'), pythonOf = h => path.join(h, 'server', '.venv', 'bin', 'python'), pidFile = path.join(root, 'arcangel.pid');
   const key = crypto.randomBytes(32).toString('hex'), auth = { Authorization: `Bearer ${key}` };
   let plain = null;                                      // fetch as it was before install()
-  let child = null, ready = false, starting = null, idle = null, failed = null, model = '', reads = false;
+  let child = null, ready = false, starting = null, idle = null, failed = null, model = '', reads = false, room = CTX;   // room: the context it was started with
   const told = new Set();
   const using = { arc: 0, llama: 0 };                    // chat requests now with each engine
 
@@ -279,7 +279,7 @@ function make({ root, logDir, files, on, hw, taken = () => false, log = () => {}
     const out = fs.openSync(logFile, 'a');
     const how = v.name === NEW ? RUN : v.run || FIRST_RUN;   // this Oakbloom's own version gets what this Oakbloom knows, also when it was built earlier
     const args = [path.join(HERE, 'env.sh'), ONEAPI, pythonOf(v.home), '-u', path.join(HERE, 'serve.py'), path.join(v.home, 'server'), '--model', f.model, ...(f.mmproj ? ['--mmproj', f.mmproj] : []),
-      '--n-ctx', String(CTX), ...how.args, '--host', '127.0.0.1', '--port', String(PORT)];
+      '--n-ctx', String(room = size(id)), ...how.args, '--host', '127.0.0.1', '--port', String(PORT)];
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ARCANGEL|INK|Q4)_|^OAK_TOKEN$/.test(k)));
     Object.assign(env, how.env, { OAK_ARC_KEY: key, XDG_CACHE_HOME: path.join(dir, 'cache'), PYTHONDONTWRITEBYTECODE: '1' });
     fs.writeSync(out, `\n==== ${new Date().toISOString()} starting ArcAngel ${v.name.slice(0, 7)}: ${args.slice(6).join(' ')}\n`);
@@ -326,8 +326,8 @@ function make({ root, logDir, files, on, hw, taken = () => false, log = () => {}
     if (child) { await stop(); throw new Error(`it answered "${words(said).slice(0, 60)}" when asked for one word`); }
   }
   const up = id => {
-    if (ready && child && model === id) return Promise.resolve();
-    if (!starting) starting = (child ? stop('another version of the model') : Promise.resolve()).then(() => start(id)).finally(() => { starting = null; });
+    if (ready && child && model === id && room === size(id)) return Promise.resolve();
+    if (!starting) starting = (child ? stop(model === id ? 'another context size' : 'another version of the model') : Promise.resolve()).then(() => start(id)).finally(() => { starting = null; });
     return starting;
   };
   const stats = async () => { try { const r = await plain(`${URL_}/stats`, { headers: auth, signal: AbortSignal.timeout(2000) }); return r.ok ? await r.json() : null; } catch { return null; } };
@@ -409,7 +409,7 @@ function make({ root, logDir, files, on, hw, taken = () => false, log = () => {}
       if (Date.now() - since > may && child === c) { full = crowded(); ctl.abort(new Error(`no word for ${Math.round((Date.now() - since) / 1000)} seconds`)); }
     }, Math.min(3000, QUIET_MS / 4)); look.unref();
     try {
-      r = await plain(`${URL_}/v1/chat/completions`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(requestFor(body)), signal: signal ? AbortSignal.any([signal, ctl.signal]) : ctl.signal });
+      r = await plain(`${URL_}/v1/chat/completions`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(requestFor(body, room)), signal: signal ? AbortSignal.any([signal, ctl.signal]) : ctl.signal });
       if (!body.stream || !r.ok) {
         const text = await r.text();
         let j = null; try { j = JSON.parse(text); } catch { /* no JSON */ }
@@ -507,7 +507,7 @@ function make({ root, logDir, files, on, hw, taken = () => false, log = () => {}
     if (method === 'GET' && child && q.get('model') === model) {
       if (p === '/props') {
         if (!ready) return json(400, { error: { message: 'model is not loaded' } });
-        return json(200, { default_generation_settings: { n_ctx: CTX }, modalities: { vision: reads, audio: false }, chat_template: template(),
+        return json(200, { default_generation_settings: { n_ctx: room }, modalities: { vision: reads, audio: false }, chat_template: template(),
           chat_template_caps: { supports_reasoning_effort: true, reasoning_effort_levels: LEVELS } });
       }
       if (p === '/slots') { restIdle(); const s = await stats(); return json(200, s ? [{ id: 0, is_processing: !!s.busy }] : []); }

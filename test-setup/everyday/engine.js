@@ -1,7 +1,7 @@
 // The engine for a test round on a computer with Oakbloom installed: the installed engine programs and models, started a second
 // time for the round, with settings and logs of their own. Oakbloom itself may be open, but with no model
 // loaded: two on one card can crash it, so this ends at once when another one comes. The jobs reach it on one port, as they would llama.cpp.
-//   node engine.js FOLDER [--arcangel]        FOLDER: for settings and logs. Ends with Ctrl+C, or when the file FOLDER/stop is there.
+//   node engine.js FOLDER [--arcangel]        FOLDER: for settings and logs. OAK_CTX=131072: the larger context of Setup → Model (run.py --ctx 131072 too). Ends with Ctrl+C, or when the file FOLDER/stop is there.
 'use strict';
 const fs = require('node:fs'), http = require('node:http'), os = require('node:os'), path = require('node:path'), { spawn, execFileSync } = require('node:child_process');
 const FOLDER = path.resolve(process.argv[2] || 'engine-files'), ARC = process.argv.includes('--arcangel'), PORT = 9940, INNER = 9941;
@@ -23,6 +23,7 @@ function loaded() {
   const settings = JSON.parse(fs.readFileSync(path.join(HERE, 'data', 'settings.json'), 'utf8')), model = process.env.OAK_MODEL || setup.MODEL.id;      // what run.py asks for, not what the owner has chosen
   const places = modelhome.places(settings.modelsFolder || '', { root: HERE, dataDir: path.join(HERE, 'data') });
   fs.copyFileSync(path.join(HERE, 'data', 'models.ini'), path.join(FOLDER, 'models.ini'));
+  const CTX = Number(process.env.OAK_CTX) || 0; if (CTX) setup.setPresetKey(model, 'ctx-size', String(CTX), path.join(FOLDER, 'models.ini'));
   const log = fs.openSync(path.join(FOLDER, 'logs', 'engine.log'), 'a'), exe = process.env.OAK_LLAMA_BIN || path.join(os.homedir(), '.local', 'bin', 'llama');
   const llama = spawn(exe, ['serve', '--host', '127.0.0.1', '--port', String(INNER), '--jinja', '--sleep-idle-seconds', '300', '--models-max', '1', '--models-memory-margin', '1024', '--models-preset', path.join(FOLDER, 'models.ini')],
     { env: { ...process.env, HF_HUB_CACHE: places.chat }, stdio: ['ignore', log, log] });
@@ -38,7 +39,7 @@ function loaded() {
     const [repo, quant] = model.split(':'), snap = path.join(places.chat, `models--${repo.replace('/', '--')}`, 'snapshots');
     const files = id => (id !== model ? null : { model: first(snap, new RegExp(`${quant.replace(/^UD-/, '')}[^/]*-00001-of-\\d+\\.gguf$|${quant.replace(/^UD-/, '')}\\.gguf$`, 'i')), mmproj: first(snap, /mmproj.*bf16.*\.gguf$/i) || first(snap, /mmproj.*\.gguf$/i) });
     say(`model files: ${JSON.stringify(files(model))}`);
-    arc = require('../../app/core/lib/arcangel').make({ root: FOLDER, logDir: path.join(FOLDER, 'logs'), base, files, on: () => true, hw: () => hw, log: t => { who.last = t; say(t); } });
+    arc = require('../../app/core/lib/arcangel').make({ root: FOLDER, logDir: path.join(FOLDER, 'logs'), base, files, size: () => CTX || setup.BIG_CTX, on: () => true, hw: () => hw, log: t => { who.last = t; say(t); } });
     arc.install(); arc.onFail((why, how) => say(`ArcAngel: ${why} (${how || 'failed'})`));
   }
   const server = http.createServer(async (q, r) => {

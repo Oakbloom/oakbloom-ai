@@ -6,6 +6,7 @@ const { toModelMessages } = require('./agent');
 const { quick } = require('./thinking');
 
 const START_AT = 0.85;   // summarize when the history is over 85 % of the budget…
+const START_LARGE = 0.95; // …later with a context the user made larger (2.225): a long job is then worth keeping word for word
 const KEEP = 0.4;        // …and keep the newest ~40 % of the budget as real messages
 const CHUNK = 30000;     // chars of old chat per summary call (fits a 32k-token context with room to write)
 const MAX_WORDS = 900;
@@ -34,10 +35,10 @@ function line(r) {
 
 // Which rows to summarize: everything before the newest user message that still leaves ~KEEP of the budget
 // as real messages. Returns the id of the last row to summarize, or 0 when nothing can be cut.
-function cutPoint(rows, budget, dataUrl) {
+function cutPoint(rows, budget, dataUrl, wide) {
   const users = rows.map((r, i) => (r.role === 'user' && !(r.data && r.data.hidden) ? i : -1)).filter(i => i > 0);
   for (const i of users) {
-    const rest = toModelMessages(rows.slice(i), dataUrl, { budget: Infinity });
+    const rest = toModelMessages(rows.slice(i), dataUrl, { budget: Infinity, wide });
     if (sizeOf(rest) <= budget * KEEP) return rows[i - 1].id;
   }
   // Even the latest exchange alone is big: summarize everything before the latest user message.
@@ -77,10 +78,10 @@ async function ensure({ llama, store, chatId, model, budget, dataUrl, emit, sign
   if (!chat) return false;
   const upto = chat.summary ? chat.summary_upto : 0;
   const rows = store.messages(chatId).filter(r => r.id > upto);
-  const all = toModelMessages(rows, dataUrl, { budget: Infinity });
+  const wide = require('./ctx').isLarge(model), all = toModelMessages(rows, dataUrl, { budget: Infinity, wide });
   const room = budget - (chat.summary ? chat.summary.length : 0);
-  if (sizeOf(all) <= room * START_AT) return false;
-  const until = cutPoint(rows, budget, dataUrl);
+  if (sizeOf(all) <= room * (wide ? START_LARGE : START_AT)) return false;
+  const until = cutPoint(rows, budget, dataUrl, wide);
   if (!until) return false;
   const old = rows.filter(r => r.id <= until).map(line).filter(Boolean);
   if (!old.length) return false;

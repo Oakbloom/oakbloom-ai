@@ -15,7 +15,7 @@ const PORT = Number(process.env.OAK_PORT || 3090);
 const TOKEN = process.env.OAK_TOKEN || '';
 const DATA = process.env.OAK_DATA || path.join(os.homedir(), '.oakbloom2');
 const UI = path.join(__dirname, 'ui');
-const VERSION = '2.224.0';
+const VERSION = '2.225.0';
 
 if (!TOKEN || TOKEN.length < 32) {
   console.error('OAK_TOKEN is missing. Start Oakbloom with start.ps1.');
@@ -344,7 +344,8 @@ memory.configure(DATA);
 docs.configure(DATA);
 const longtable = require('./lib/longtable'), attached = require('./lib/attached'); attached.configure(DATA);   // 2.203: the attached files themselves
 folders.configure(docs);      // PDF, Word, Excel and PowerPoint files in the user's folders (2.32.6: was never connected)
-ctx.configure(DATA);
+ctx.configure(DATA, id => SETUP_LIB.contextOf(id) > SETUP_LIB.BIG_CTX,
+  id => SETUP_LIB.contextOf(id) <= SETUP_LIB.BIG_CTX && !!SETUP_LIB.contextChoice(hwKnown, id, modelBytes(id)));
 lightws.configure({ root: path.join(ROOT, 'light'), folder: HOME.workspace, projects: projectDirs.root() });
 let lightSetup = null;
 function setupLight(onStatus = () => {}) {
@@ -655,6 +656,7 @@ function arcFiles(id) {
   return { model, mmproj };
 }
 const arc = require('./lib/arcangel').make({ root: ROOT, logDir: path.join(ROOT, 'logs'), base: LLAMA, files: arcFiles, on: () => readSettings().arcangel === true, hw: () => hwKnown, log: t => console.log(t),
+  size: id => Math.max(setup.BIG_CTX, setup.contextOf(id)),   // 2.225
   taken: () => pictures.isBusy() || speech.onCard() || music.isBusy() });
 arc.install();
 engine.alsoStop(() => arc.stop());
@@ -901,6 +903,13 @@ async function healLoad(model, emit) {
       return true;
     }
   }
+  // 2.225: no room for the larger context after all: the standard one, and Setup shows it.
+  if (setup.contextOf(model) > setup.BIG_CTX && !/specul|spec-type|ngram|draft|failed to load model ''/i.test(why) && setup.setPresetKey(model, 'ctx-size', String(setup.BIG_CTX))) {
+    ctx.expect(model, setup.BIG_CTX);
+    emit({ type: 'status', text: 'The model could not be loaded with the large context. Set it back to the standard size, trying again…' });
+    await setup.reloadPresets(LLAMA);
+    return true;
+  }
   // "cannot run the operation (SET_ROWS)": the attention cache does not fit the card's limits. First give the model a
   // fixed 32k context if it has none (2.31: Qwen4 on an Arc B580 asked for 4 x 262k); then flash attention on.
   const sec = setup.iniSections(setup.readIni())[model] || {};
@@ -929,7 +938,7 @@ async function healLoad(model, emit) {
 // too, after 18 minutes of steady work), the model is only started again: one reset must not cost the user the answer.
 async function healDeviceLost(model, emit) {
   const changed = [setup.setPresetKey(model, 'batch-size', '512'), setup.setPresetKey(model, 'ubatch-size', '512'),
-    setup.setPresetKey(model, 'ctx-size', '32768'), setup.setPresetKey(model, 'parallel', '1')].some(Boolean);
+    setup.setPresetKey(model, 'ctx-size', setup.contextOf(model) > setup.BIG_CTX ? String(setup.BIG_CTX) : '32768'), setup.setPresetKey(model, 'parallel', '1')].some(Boolean);   // 2.225: from the larger context to the standard one first
   console.log(`[engine] ${model}: graphics card lost (DeviceLost); ${changed ? 'smaller steps set, retrying' : 'settings were already small'}`);
   emit({ type: 'discard' });                       // the text written before the crash is shown again by the retry
   emit({ type: 'status', text: changed ? 'The graphics card gave up on a big step. Changed the model to smaller steps, trying again…' : 'The graphics driver reset the card. Starting the model again…' });
@@ -1190,7 +1199,7 @@ async function answerIn(folder, res, chatId, model, webSearch, prepare, useWorks
       else if (ctx.isOverflow(e)) {
         const { nCtx } = ctx.info(model);
         msg = `This is more text than ${model.replace(/^.*\//, '').replace(/[-_.]GGUF.*$/i, '').replace(/:.*$/, '')} can read at once (it holds about ${nCtx.toLocaleString('en-GB')} tokens). ` +
-          'Send very long text as an attached file (Oakbloom then lets the model search it), start a new chat, or pick a model that can read more.';
+          'Send very long text as an attached file (Oakbloom then lets the model search it), start a new chat, or pick a model that can read more.' + ctx.hint(model);
       } else if (/HTTP 501|not_supported|without text generation|does not support chat|embedding/i.test(msg)) {
         markNotChat(model);
         msg = `${model} is not a chat model (it cannot write replies). Pick a chat model at the top, or remove this one in "Setup".`;
@@ -1393,6 +1402,8 @@ const setup = require('./lib/setup');
 const upgrade = require('./lib/upgrade').make({ setup, dataDir: DATA, log: t => console.log(t) });
 // The models on this computer, also when the engine is not running: every id Oakbloom knows of that has files.
 const modelsOnDisk = () => [...new Set([...Object.keys(setup.iniSections(setup.readIni())), ...setup.MODELS.flatMap(m => [m.id, m.uncensored.id]), ...setup.ALTS.flatMap(a => [a.id, ...(a.uncensored ? [a.uncensored.id] : [])]), ...installed.load().models, readSettings().model])].filter(id => id && id !== '*' && modelBytes(id) > 0);
+// Every version of a model that is one card in Setup.
+const sameModel = id => (setup.tierOf(id) ? setup.MODELS : [setup.altOf(id)].filter(Boolean)).flatMap(m => [m.id, ...(m.uncensored ? [m.uncensored.id] : [])]);
 const llamaUp = async () => (await llamaModels()).ok;
 // 2.204: a download that was stopped must not hide the version that is already whole (lib/hubcache.js).
 // 2.218: it goes on by itself when Hugging Face is busy or the network blinks, and says when the disk is full (lib/modelget.js).
@@ -1551,10 +1562,11 @@ async function setupRoute(req, res, p, M) {
         installed: installed.has(T.id), fits: hw.error ? null : T.fits(hw) };
       if (!hw.error && setup.bestFor(T, hw)) o.best = setup.bestFor(T, hw);   // what to choose it for, where there is a choice
       if (!hw.error) o.fit = setup.fitOf(hw, o.bytes);
+      if (o.installed) o.context = setup.contextChoice(hw.error ? null : hw, T.id, modelBytes(T.id));   // 2.225
       if (!o.installed) o.kept = Math.min(modelget.kept(engine.HF_CACHE, T.id), o.bytes);   // 2.218: what a stopped download left
       if (!U) return o;
       o.uncensored = { id: U.id, by: U.by, quant: U.quant, bytes: (ub ? ub + (U.visionBytes || T.visionBytes || 0.9e9) + (T.sidecarBytes || 0) : U.approxBytes) + (T.drafter ? T.drafter.bytes : 0), installed: installed.has(U.id) };
-      if (o.uncensored.installed) o.uncensored.pin = pinState(U.id);   // ok / unchecked / bad (2.71)
+      if (o.uncensored.installed) { o.uncensored.pin = pinState(U.id); o.uncensored.context = setup.contextChoice(hw.error ? null : hw, U.id, modelBytes(U.id)); }   // pin: ok / unchecked / bad (2.71)
       return o;
     };
     const model = await info(M);
@@ -1659,6 +1671,21 @@ async function setupRoute(req, res, p, M) {
         if (!/ready/i.test(said)) { writeSettings({ arcangel: false }); await arc.stop('a wrong answer to the first question'); throw new Error(`ArcAngel runs, but answered "${said.trim().slice(0, 60)}" when asked for one word. Oakbloom goes on with the normal engine.`); }
       });
     }
+    // 2.225: the context size of a model, for every version of it that is here. It is loaded with it at the next question.
+    if (p === '/api/setup/context') {
+      const id = String(body.id || ''), c = setup.isModel(id) ? setup.contextChoice(hwKnown, id, modelBytes(id)) : null;
+      if (!c || ![c.standard, c.large].includes(body.size)) return sendJson(res, 400, { error: 'This computer does not have room for that context size.' });
+      if (running.size || shareBusy) return sendJson(res, 409, { error: 'An answer is still being written. Change the size when it is done.' });
+      const ids = sameModel(id).filter(x => x === id || (haveModel(x) && setup.contextChoice(hwKnown, x, modelBytes(x))));
+      for (const x of ids) { setup.setPresetKey(x, 'ctx-size', String(body.size)); ctx.expect(x, body.size); }
+      console.log(`[setup] ctx-size = ${body.size} for ${ids.join(', ')} (chosen in Setup; backup: models.ini.bak)`);
+      if (await llamaUp()) {
+        await setup.reloadPresets(LLAMA);
+        // Loaded with the old size: put away (by way of ArcAngel too, when it is the one that runs).
+        for (const m of (await llamaModels()).models) if (ids.includes(m.id) && m.state && !/^unloaded$/.test(m.state)) await fetch(`${LLAMA}/models/unload`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: m.id }), signal: AbortSignal.timeout(15000) }).catch(() => {});
+      }
+      return sendJson(res, 200, { ok: true, size: body.size });
+    }
     if (p === '/api/setup/start-engine') {
       return await job(res, async (send) => {
         const r = body.restart ? await engine.restart(text => send({ type: 'status', text })) : await startLlama(text => send({ type: 'status', text }));
@@ -1689,7 +1716,10 @@ async function setupRoute(req, res, p, M) {
         const sup = await engine.supports().catch(() => ({}));
         const global = setup.globalPresetFor(hw, sup);
         if (setup.ensureGlobal(global)) send({ type: 'status', text: `Saved safe settings for all models (${Object.entries(global).map(([k, v]) => `${k} = ${v}`).join(', ')}).` });
-        const preset = { ...setup.presetFor(hw, id, (await setup.hfSize(id).catch(() => 0)) || (isUnc ? tier.uncensored : tier).approxBytes, sup), ...(alt ? setup.presetOf(alt, hw) : {}) };
+        const approx = (await setup.hfSize(id).catch(() => 0)) || (isUnc ? tier.uncensored : tier).approxBytes;
+        const preset = { ...setup.presetFor(hw, id, approx, sup), ...(alt ? setup.presetOf(alt, hw) : {}) };
+        // 2.225: another version of a model that has the larger context gets it too.
+        if (sameModel(id).some(x => x !== id && haveModel(x) && setup.contextOf(x) === setup.LARGE_CTX) && setup.contextChoice(hw, id, approx)) preset['ctx-size'] = setup.LARGE_CTX;
         if (setup.HOST_KEYS.some(k => (setup.iniSections(setup.readIni())['*'] || {})[k] !== undefined)) delete preset['op-offload'];   // 2.158: the user's own choice for all models
         // Its tested settings stay as they are: the start-up passes (guessing layers, 2.85 context) leave it alone.
         if (alt) writeSettings({ mtpSet: [...new Set([...(readSettings().mtpSet || []), id])], tuneSet: [...new Set([...(readSettings().tuneSet || []), id])] });
