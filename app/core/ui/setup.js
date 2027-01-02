@@ -328,6 +328,7 @@ function drawModels(s, win, installing) {
   const all = [s.model, ...(s.alts || [])].filter(Boolean).sort((a, b) => !!b.auto - !!a.auto), first = all.find(m => m.fits !== false);
   for (const m of all) box.append(modelCard(s, m, total, win, m === first));
   $('swap-about').hidden = !all.some(m => m.best);
+  $('ctx-about').hidden = !box.querySelector('.m-ctx');
 }
 function modelCard(s, m, total, win, first) {
   const u = m.uncensored, name = shortName(m), o = m === s.model ? m.other : null;   // Qwen 4's sizes are one card; Gemma's other size is another model
@@ -360,6 +361,8 @@ function modelCard(s, m, total, win, first) {
     card.append(seg);
   }
 
+  if (v.installed && v.context && s.llamaRunning) card.append(contextRow(v, name));
+
   const foot = el('div', 'm-foot'), state = el('div', 'quiet small m-state'), act = el('div', 'm-act');
   const size = shows === 'unc' ? `by ${u.by.replace('-', '\u2011')}` : fmtGB(v.bytes);   // the bar above has the size too
   const say = (text, cls) => { state.append(el('div', cls || null, text), el('div', null, size)); state.title = v.quant; };
@@ -388,6 +391,27 @@ function modelCard(s, m, total, win, first) {
   }
   foot.append(state, act); card.append(foot);
   return card;
+}
+// 2.225: how much of a chat the model has in mind at once. A size typed into the settings file by hand is shown as it is.
+function contextRow(v, name) {
+  const c = v.context, row = el('div', 'm-ctx'), pick = el('select', 'voice-pick'), id = `ctx-${v.id.replace(/\W/g, '-')}`, label = el('label', 'small', 'Context size');
+  const say = n => `${n.toLocaleString('en-GB')} tokens`;
+  pick.id = id; label.htmlFor = id;
+  for (const [n, text] of [[c.standard, 'Standard'], [c.large, 'Large']]) pick.append(new Option(text, n));
+  if (![c.standard, c.large].includes(c.size)) pick.append(new Option('Set by hand', c.size));
+  pick.value = String(c.size);
+  const note = el('div', 'quiet small', say(c.size));
+  pick.addEventListener('change', async () => {
+    const size = Number(pick.value), before = c.size; pick.disabled = true; note.textContent = 'Saving\u2026';
+    try {
+      await ask('/api/setup/context', { id: v.id, size });
+      await refreshSetup();
+      flashHint(`${name} is loaded with the ${size === c.large ? 'large' : 'standard'} context at your next question.`);
+      const again = $(id); if (again) again.focus();
+    } catch (e) { pick.value = String(before); pick.disabled = false; note.textContent = e.message; note.className = 'small warn-text'; }
+  });
+  row.append(label, pick, note);
+  return row;
 }
 // Redraws only the cards from what is already known; the keyboard focus stays on the switch.
 function refreshCards(name, k) {

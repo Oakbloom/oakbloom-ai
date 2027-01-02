@@ -382,6 +382,8 @@ function maxLooks(model) {
 const SHOW_CHARS = 12000, HEAD_CHARS = 8500, TAIL_CHARS = 3000;
 // 2.47: with little room for the chat (a model with a small memory, or many tools) a long result is shown shorter.
 const SMALL_ROOM = 60000, SMALL_SHOW = 6000, SMALL_HEAD = 4200, SMALL_TAIL = 1500;
+// 2.225: with a context the user made larger, twice as much of each result.
+const WIDE_SHOW = 24000, WIDE_HEAD = 17000, WIDE_TAIL = 6000;
 const OLD_HEAD = 850, OLD_TAIL = 350;   // what stays of an older long result once the chat no longer fits
 const PART_TOOLS = /^(view_part|find_features|part_sketches|compare_to_scan)$/;
 const SHORTEN_TO = 0.5;   // when older results must be shortened, shorten enough to get this far under the budget
@@ -685,7 +687,7 @@ const isShot = r => r.role === 'tool' && !!r.data && !!r.data.images && r.data.i
 
 // shortened: the ids of tool results already shortened for this chat (kept by the caller between rounds), so a result is
 // shortened once and then stays as it is: text that changes in the middle of a chat makes the engine read on from there again.
-function toModelMessages(rows, dataUrl, { toolImages = true, budget = CONTEXT_CHARS, shortened = null, stamp = false } = {}) {
+function toModelMessages(rows, dataUrl, { toolImages = true, budget = CONTEXT_CHARS, shortened = null, stamp = false, wide = false } = {}) {
   const out = [];
   const withImages = rows.filter(r => r.role === 'user' && r.data && r.data.images && r.data.images.length);
   const keep = new Set(withImages.slice(-KEEP_IMAGE_TURNS));
@@ -693,7 +695,7 @@ function toModelMessages(rows, dataUrl, { toolImages = true, budget = CONTEXT_CH
   // engine can reuse what it already read (changing an earlier message makes it read everything after it
   // again). Screenshots from earlier answers are dropped.
   const toolShots = rows.filter(isShot);
-  const [show, head, tail] = budget < SMALL_ROOM ? [SMALL_SHOW, SMALL_HEAD, SMALL_TAIL] : [SHOW_CHARS, HEAD_CHARS, TAIL_CHARS];
+  const [show, head, tail] = budget < SMALL_ROOM ? [SMALL_SHOW, SMALL_HEAD, SMALL_TAIL] : wide ? [WIDE_SHOW, WIDE_HEAD, WIDE_TAIL] : [SHOW_CHARS, HEAD_CHARS, TAIL_CHARS];
   const keepShots = new Set(toolImages ? toolShots.slice(-MAX_SHOTS) : []);
   // Screenshots from look_at_page travel in a user message right after the tool results they belong to
   // (tool messages themselves carry text only).
@@ -1243,7 +1245,7 @@ async function run(opts) {
       const mine = rows.slice(lastU + 1).filter(r => !job || r.id > job.upto);
       // Measured as the model would get it after the usual shortening of older results (first 1,200 characters each), so
       // notes are written only when even that no longer fits (the test PC: notes every 2 steps cost ~5 of 20 minutes).
-      const sizeNow = toModelMessages(applyJob(rows), dataUrl, { toolImages, budget: Infinity, stamp: true }).reduce((n, m, i, all) => {
+      const sizeNow = toModelMessages(applyJob(rows), dataUrl, { toolImages, budget: Infinity, stamp: true, wide: ctx.isLarge(model) }).reduce((n, m, i, all) => {
         let c = Array.isArray(m.content) ? 6000 : String(m.content || '').length;
         if (m.role === 'tool' && c > 1500 && all.slice(i + 1).filter(x => x.role === 'tool').length >= 2) c = 1300;
         return n + c + JSON.stringify(m.tool_calls || '').length;
@@ -1279,7 +1281,7 @@ async function run(opts) {
     // 2.127: Continue goes on inside the stopped answer: the engine writes on from its last letter, so words and lines join
     // as they should (a new message made "beauty" + "deep blues" into "beautydeep blues"), and it has nothing extra to read.
     const goesOn = rounds === 1 && !noGoOn && !stuck && !tight && !finalRound && continuesText(rows);
-    let history = toModelMessages(applyJob(goesOn ? rows.slice(0, -1) : rows), dataUrl, { toolImages, budget, shortened, stamp: true });
+    let history = toModelMessages(applyJob(goesOn ? rows.slice(0, -1) : rows), dataUrl, { toolImages, budget, shortened, stamp: true, wide: ctx.isLarge(model) });
     if (shortened && shortened.size > cutBefore) { trimmedBefore = trimmedAt; trimmedAt = rounds; }
     // After a loop: a small, clean context (the question, the model's own notes, short excerpts of what the
     // tools found) so the model has plenty of room to write the answer.
@@ -1377,7 +1379,7 @@ async function run(opts) {
           rounds--; emit({ type: 'status', text: 'The model wrote a step that could not be read; asking it to write it again…' });
           continue;
         }
-        tight++; if (++tightRun > 2) throw await failWith(ROOM_ERROR);
+        tight++; if (++tightRun > 2) throw await failWith(ROOM_ERROR + ctx.hint(model));
         justTight = true; rounds--;
         emit({ type: 'status', text: 'The model ran out of room; asking it to do the next step more briefly…' });
         continue;
@@ -1429,7 +1431,7 @@ async function run(opts) {
     // or a tool call cut off half way). Drop that output and try again with a smaller context and no long thinking.
     if (last.finishReason === 'length' && !finalRound) {
       emit({ type: 'discard' });
-      tight++; if (++tightRun > 2) throw await failWith(ROOM_ERROR);
+      tight++; if (++tightRun > 2) throw await failWith(ROOM_ERROR + ctx.hint(model));
       justTight = true; rounds--;
       emit({ type: 'status', text: 'The model ran out of room; asking it to do the next step more briefly…' });
       continue;
