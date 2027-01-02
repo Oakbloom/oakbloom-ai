@@ -335,6 +335,13 @@ function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere,
       // 2.224: an income on top of the costs is no part of them (seen: "add up to 50999", with the income in it, for 18,999).
       const named = r => String((r || []).find(x => x != null && x !== '') ?? ''); if (!INCOME.test(named(row)) && above.every(x => x >= 0)) while (above.length > 2 && INCOME.test(named(rows[from]))) { from++; above.pop(); }
       if (above.length < 2) return v;
+      // costs written with a minus, and their total: without the income, with or without a minus, and maybe without the savings at either end
+      if (above.some(x => x < 0) && /expens|cost|outgo|spend|utgift|kostnad/i.test(named(row))) {
+        const at = above.map((x, k) => [x, end - 1 - k]).filter(([x]) => x < 0), is = x => Math.abs(x - Math.abs(n)) <= 0.005;
+        for (let a = 0; a < at.length; a++) { let s = 0; for (let b = a; b < at.length; b++) { s -= at[b][0]; if (is(s)) return v; } }
+        const sum = +(-at.reduce((s, [x]) => s + x, 0)).toFixed(6) * (n < 0 ? -1 : 1);
+        if (wrong && at.length > 1) wrong.push({ cell: colName(ci) + (ri + 1), n, sum, formula: `=${n < 0 ? '' : '-'}SUM(${colName(ci)}${at[at.length - 1][1] + 1}:${colName(ci)}${at[0][1] + 1})` }); return v;
+      }
       // 2.224: with formulas over these numbers the sum is more than them: not told (seen: "add up to 11080 (=SUM(D4:D5))" where D2 and D3 were formulas).
       const more = from > top && !isTotal(rows[from - 1]) && numOf(rows[from - 1][ci]) == null && counts(rows[from - 1][ci]);
       // a column of what is left after each row is not added up (seen: a loan's remaining debt, rightly 0 in the total's row)
