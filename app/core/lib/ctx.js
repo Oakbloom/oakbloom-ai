@@ -11,6 +11,7 @@ const DEFAULT_CTX = 32768;    // the size Oakbloom's presets use; the real one i
 const DEFAULT_CPT = 2.6;      // characters per token when nothing is known yet (careful: dense text)
 const MIN_SHARE = 0.20;       // of the context, at least, for the chat history
 const PROMPT_SHARE = 0.75;    // of the context for what is sent; the rest for thinking and the answer (0.68 until 2.46)
+const LARGE_SHARE = 0.85;     // the same with a context the user made larger: what is left (19,600 tokens of 131,072) is still more than at 65,536
 let file = null, known = {}, large = () => false, more = () => false;
 
 // isLarge(model): the user gave this model a larger context than Oakbloom's own (2.225, setup.LARGE_CTX). canGrow(model): Setup offers one and it is
@@ -66,7 +67,7 @@ async function learnProps(llama, model) {
 // a context the user made larger: that is asked for to keep more of a long job, so all of its share is used (2.225).
 function historyChars(model, overheadChars, cap) {
   const { nCtx, cpt } = info(model);
-  const room = Math.floor(nCtx * PROMPT_SHARE * cpt) - overheadChars;
+  const room = Math.floor(nCtx * (large(model) ? LARGE_SHARE : PROMPT_SHARE) * cpt) - overheadChars;
   // 2.47: never less than a fifth of the model's memory for the chat itself. The old floor of 6,000 characters was reached
   // whenever the instructions and tools alone took two thirds of the memory, and the model then worked from scraps.
   return Math.max(Math.floor(nCtx * MIN_SHARE * cpt), large(model) ? room : Math.min(cap, room));

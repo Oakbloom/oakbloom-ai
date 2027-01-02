@@ -118,6 +118,7 @@ async function job() {
     if (ARC) try { r.arc = (await api('GET', '/api/setup/arcangel')).arcangel; r.cache = (fs.readFileSync(path.join(ROOT, 'logs', 'arcangel.log'), 'utf8').match(/hot-expert cache.*/g) || []).pop(); } catch { /* no log */ }
     say(`${size}: loaded in ${r.loadSeconds} s ("${a.text.trim().slice(0, 20)}"), the engine says ${r.says}, card ${r.card} MB, ${r.free} GB of memory free${ARC ? `, ArcAngel ${r.arc && r.arc.running ? 'runs' : `DOES NOT RUN: ${r.arc && r.arc.failed}`}, ${r.cache}` : ''}`); keep();
     for (const [n, f] of [['read', () => read(size)], ['job', job]]) if (stages.includes(n) && !ended) { try { r[n] = await f(); } catch (e) { r[n] = { error: e.message }; say(`${n} FAILED: ${e.message}`); } keep(); }
+    try { r.counted = JSON.parse(fs.readFileSync(path.join(DATA, 'model-ctx.json'), 'utf8'))[MODEL]; say(`characters for each token, as the app counted them: ${r.counted.cpt}`); } catch { /* none yet */ }
     r.peak = { ...peak, leastFree: GB(peak.leastFree) }; if (ARC) r.arcAfter = (await api('GET', '/api/setup/arcangel').catch(() => ({}))).arcangel; say(`${size}: at most ${peak.card} MB of the card, at least ${GB(peak.leastFree)} GB of memory free${ARC ? `, ArcAngel failed: ${(r.arcAfter || {}).failed || 'no'}` : ''}`); keep();
   }
   await end('done');

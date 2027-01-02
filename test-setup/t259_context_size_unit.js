@@ -19,7 +19,7 @@ let n = 0; const ok = t => { n++; console.log('ok:', t); };
   const big = new Set([Q]); ctx.configure(data, id => big.has(id), id => id === N);
   for (const id of [Q, U]) ctx.learnOverflow(id, 300000, 100000, 131072);
   assert.strictEqual(ctx.historyChars(U, 15000, CONTEXT_CHARS), 78643, 'as before without the choice (a fifth of the context, which the engine gave by itself)');
-  const room = ctx.historyChars(Q, 15000, CONTEXT_CHARS); assert(room === Math.floor(131072 * 0.75 * 3) - 15000, `${room}`);
+  const room = ctx.historyChars(Q, 15000, CONTEXT_CHARS); assert(room === Math.floor(131072 * 0.85 * 3) - 15000, `${room}`);
   assert(/Context size/.test(ctx.hint(N)) && ctx.hint(Q) === ''); ok(`the chat may take ${room} characters instead of ${CONTEXT_CHARS}`);
   const rows = [{ id: 1, role: 'user', content: 'go', data: {} }]; for (let i = 0; i < 20; i++) rows.push({ id: 2 + i * 2, role: 'assistant', content: '', data: { toolCalls: [{ id: `c${i}`, name: 'x__y', arguments: '{}' }] } }, { id: 3 + i * 2, role: 'tool', content: `${i} `.repeat(10000).slice(0, 20000), data: { name: 'x__y', toolCallId: `c${i}` } });
   const kept = o => toModelMessages(rows, null, o).filter(m => m.role === 'tool' && m.content.length >= 11000).length, whole = o => toModelMessages(rows, null, o).filter(m => m.role === 'tool' && m.content.length === 20000).length;

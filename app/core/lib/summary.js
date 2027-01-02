@@ -6,6 +6,7 @@ const { toModelMessages } = require('./agent');
 const { quick } = require('./thinking');
 
 const START_AT = 0.85;   // summarize when the history is over 85 % of the budget…
+const START_LARGE = 0.95; // …later with a context the user made larger (2.225): a long job is then worth keeping word for word
 const KEEP = 0.4;        // …and keep the newest ~40 % of the budget as real messages
 const CHUNK = 30000;     // chars of old chat per summary call (fits a 32k-token context with room to write)
 const MAX_WORDS = 900;
@@ -79,7 +80,7 @@ async function ensure({ llama, store, chatId, model, budget, dataUrl, emit, sign
   const rows = store.messages(chatId).filter(r => r.id > upto);
   const wide = require('./ctx').isLarge(model), all = toModelMessages(rows, dataUrl, { budget: Infinity, wide });
   const room = budget - (chat.summary ? chat.summary.length : 0);
-  if (sizeOf(all) <= room * START_AT) return false;
+  if (sizeOf(all) <= room * (wide ? START_LARGE : START_AT)) return false;
   const until = cutPoint(rows, budget, dataUrl, wide);
   if (!until) return false;
   const old = rows.filter(r => r.id <= until).map(line).filter(Boolean);
