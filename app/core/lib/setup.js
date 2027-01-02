@@ -380,6 +380,11 @@ const BIG_CTX = 65536;
 // 2.225: the larger one, for the user to choose (Setup → Model, "Context size"); never by itself. The choice is the model's own
 // ctx-size in models.ini, nothing else is stored, so a value typed there by hand shows in Setup too.
 // Offered where there is room for it beside the chats the engine keeps in memory (about 27 MB for each 1,000 tokens of Qwen 4).
+// Measured with the real models (test-setup/context), 65,536 -> 131,072, no errors: all answers right at both.
+//   Qwen 4 Q4_K_M, 24 GB Nvidia, Windows: reads 1,420 -> 1,054 tok/s, writes 67 -> 73, card 22.6 -> 22.5 GB.
+//   Qwen 4 Q4_K_M, 12 GB Arc B580, ArcAngel: reads 1,076 -> 994, writes 60 -> 56, card the same (68 -> 49 experts of 256 kept there).
+//   The same card with llama.cpp: reads 207 -> 166, writes 18 -> 21; a full chat of 116,000 tokens took 13 minutes to read anew.
+//   Glimmer, 24 GB Nvidia: reads 1,734 -> 1,558, writes 80 -> 81, card 20.3 -> 21.1 GB.
 const LARGE_CTX = 131072;
 const contextOf = (id, file) => Number((iniSections(readIni(file))[id] || {})['ctx-size']) || 0;
 const roomForLarge = (h, id, bytes) => !!(h && !h.error && (tierOf(id) ? vram(h) >= 7.5 * GiB && h.ram >= 58 * GiB && fitOf(h, bytes || tierOf(id).approxBytes) !== 'gpu'
