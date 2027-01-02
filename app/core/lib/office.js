@@ -413,6 +413,7 @@ function oddRows(rows, worth = () => null) {
     const say = (n, what) => `The plan does not add up: in ${n} of ${list.length} rows ${what}. Let one program with openpyxl work out every row and save the workbook itself, under the same name; do not type the rows.`;
     if (off.length > 1) { const [r, x, y, z] = off[0]; out.push(say(off.length, `the payment is not principal plus interest (row ${r + 1}: ${y} + ${z} is not ${x})`)); }
     else if (jump.length > 1) out.push(say(jump.length, `what is left is not the row above less the principal (row ${jump[0][0] + 1}: ${jump[0][4]})`));
+    else { const low = list.find((l, k) => k && l[4] != null && list[0][4] > 0 && l[4] < -1 - Math.abs(l[1]) * 0.05); if (low) out.push(say(1, `what is left goes below zero (row ${low[0] + 1}: ${low[4]})`).replace(/: in 1 of \d+ rows /, ': ')); }
     break;
   }
   return out;

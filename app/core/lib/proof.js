@@ -191,6 +191,13 @@ function putLines(text, lines, reply) {
   }
   return { text: t, mended: done, left };
 }
+// An answer in the wrong language is translated in a request of its own: asked for it again in the chat, one came back wholly in English.
+const inLanguage = (text, to) => `Translate the text below to ${to}. Parts of it may be in ${to} already. Keep the Markdown, the numbers, the names and the code, and leave nothing out. Write only the translation.\n\n${text}`;
+function translated(was, now, rows, standing) {
+  const t = String(now || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim(), n = s => (s.match(/\n/g) || []).length, have = numbersIn([t]);
+  if (t.length < was.length * 0.55 || t.length > was.length * 1.8 || Math.abs(n(t) - n(was)) > 4 + n(was) * 0.3 || t.search(OTHER) >= 0 || [...numbersIn([was])].some(x => !have.has(x))) return null;
+  return otherLanguage(t, rows, standing) ? null : t;
+}
 function check({ text, rows, books, standing, canRun }) {
   const mended = [], wrong = []; let t = String(text || '');
   const put = (was, now) => { if (mended.some(m => m.was === was)) return; t = t.replace(WHOLE(was), now); mended.push({ was, now }); };
@@ -232,8 +239,8 @@ function check({ text, rows, books, standing, canRun }) {
   if (faults) wrong.push({ tell: `${faults[1] || faults[2]}. This is still so in the file. ${canRun ? 'Let one program with openpyxl work out every row and save the workbook itself (wb.save); do not type the rows.' : 'Make the file again with formulas in the rows.'} Then answer.`, show: swedish ? 'planen i filen går inte ihop, lita inte på dess rader' : 'the plan in the file does not add up, so do not rely on its rows', again: true });
   const gone = notThere(t, rows); if (gone.length) wrong.push({ tell: `You say that ${gone.join(' and ')} is there, but no step of this chat made it. Make it now with your tools, or name the file that is there.`, show: swedish ? `filen ${gone.join(', ')} finns inte` : `there is no file ${gone.join(', ')}`, again: true });
   const mine = rows.filter(r => r.role === 'user' && !(r.data && r.data.auto)), strange = foreignLetters(t, `${mine.map(r => r.content || '').join('\n')}\n${standing || ''}`, rows.filter(r => r.role !== 'assistant').map(r => `${r.content || ''} ${((r.data && r.data.files) || []).map(f => f.text || '').join(' ')}`).join('\n'));
-  const other = otherLanguage(t, rows, standing); if (other) wrong.push({ tell: `The user wrote in ${other.from}, but your answer is in ${other.to}. Write the whole answer again in ${other.from}.`, show: '', again: true });
-  return { text: t, mended, wrong, strange, fill: toFill(t, rows), swedish };
+  const other = otherLanguage(t, rows, standing);
+  return { text: t, mended, wrong, strange, other, fill: toFill(t, rows), swedish };
 }
 const DAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 // The weekday of a date in a document that was just made: the note for the model.
@@ -251,4 +258,4 @@ function inDocument(md) {
   const dots = /^\s*\|(?:\s*(?:\.{3}|…)?\s*\|)+\s*$/m.test(t) && /^\s*\|[^\n]*(?:\.{3}|…)[^\n]*\|\s*$/m.test((t.match(/^\s*\|(?:\s*(?:\.{3}|…)?\s*\|)+\s*$/gm) || []).join('\n')) ? 'Rows are left out: a row of "..." stands in the table. Write them all, and make the file again under the same name.' : '';
   return { text: t, note: [dots, set.length ? `Put right in the file: ${set.map(say).join('; ')}. Use these numbers in your answer.` : '', tell.length ? `Check the table: ${tell.map(say).join('; ')}. Mend it and what follows from it, and make the file again under the same name.` : '', daysNote(t), unfilled(t)].filter(Boolean).join('\n') };
 }
-module.exports = { check, inDocument, tableFaults, lostNumbers, toFill, nothingDone, besideBook, otherThanBook, notRun, daysNote, foreignLetters, linesWith, putLines, otherLanguage, notThere };
+module.exports = { check, inDocument, tableFaults, lostNumbers, toFill, nothingDone, besideBook, otherThanBook, notRun, daysNote, foreignLetters, linesWith, putLines, inLanguage, translated, otherLanguage, notThere };

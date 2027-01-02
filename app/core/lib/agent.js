@@ -1564,6 +1564,13 @@ async function run(opts) {
         emit({ type: 'discard' }); emit({ type: 'status', text: proofAsk.again ? 'Something is missing from the answer; asking the model to mend it…' : 'Something in the answer does not add up; asking the model to look again…' });
         continue;
       }
+      if (doubt && doubt.other && !talk && !signal.aborted) try {
+        emit({ type: 'status', text: `The answer came in ${doubt.other.to}; putting it into ${doubt.other.from}…` }); const t0 = Date.now();
+        const r = await llama.streamChat({ model, messages: [{ role: 'user', content: proof.inLanguage(doubt.text, doubt.other.from) }], tools: [], signal, extra: { ...thinkOff(model), max_tokens: Math.min(6000, Math.round(doubt.text.length * 0.7) + 300) }, onEvent() {} });
+        const now = proof.translated(doubt.text, r.content, rowsNow(), [instructions, project && project.instructions, memories && JSON.stringify(memories)].filter(Boolean).join('\n'));
+        console.log(`[proof] ${String(chatId).slice(0, 8)}: in ${doubt.other.to}, asked in ${doubt.other.from}: ${now ? 'translated' : 'left as it was'} in ${Math.round((Date.now() - t0) / 1000)} s. It began: ${doubt.text.slice(0, 200).replace(/\s+/g, ' ')}${now ? '' : ` The reply: ${String(r.content || '').slice(0, 200).replace(/\s+/g, ' ')}`}`);
+        if (now) { doubt.mended.push({ was: doubt.text.trim().slice(0, 60), now: now.slice(0, 60) }); doubt.text = now; doubt.strange = []; }
+      } catch (e) { console.log(`[proof] ${e.message}`); }
       // letters of another language in the middle of a sentence: only those lines are written again, and put in (lib/proof.js)
       let part = doubt && doubt.strange.length && !talk && proof.linesWith(doubt.text, doubt.strange);
       if (part) { emit({ type: 'status', text: 'A word slipped into another language; putting it right…' }); const whole = doubt.text, all = part.lines.length, t0 = Date.now(); let n = 0;
