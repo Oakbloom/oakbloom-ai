@@ -249,6 +249,7 @@ jobs:
           node test-setup/t255_feasts_unit.js
           node test-setup/t256_slides_asked_unit.js
           node test-setup/t257_proof_unit.js
+          node test-setup/t258_terminal_mended_unit.js
           node test-setup/t206_ball_boss_unit.js
           node test-setup/t206_scan_say_unit.js
           node test-setup/t206_outline_sizes_unit.js

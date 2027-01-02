@@ -187,7 +187,7 @@ function putLines(text, lines, reply) {
       if (!now || now.search(OTHER) >= 0 || now.length > body.length * 1.6 + 30 || now.length < body.length * 0.6 || kept < (a.length < 8 ? 0.5 : 0.7) || (body.match(/\|/g) || []).length !== (now.match(/\|/g) || []).length) continue;
       if (!best || kept > best[0]) best = [kept, now];
     }
-    if (best) { const now = lead + best[1]; t = t.replace(was, () => now); done.push({ was: was.trim().slice(0, 60), now: now.trim().slice(0, 60) }); } else left.push(was);
+    if (best) { const now = lead + best[1]; t = t.replace(was, () => now); done.push({ was: was.trim().slice(0, 60), now: now.trim().slice(0, 60), line: now.trim() }); } else left.push(was);
   }
   return { text: t, mended: done, left };
 }

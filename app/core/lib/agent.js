@@ -1572,7 +1572,7 @@ async function run(opts) {
           const got = proof.translated(doubt.text, r.content, rowsNow(), standing); now = got.text || ''; if (got.why) why += `${why ? '; ' : ''}${got.why}`;
         }
         console.log(`[proof] ${String(chatId).slice(0, 8)}: in ${doubt.other.to}, asked in ${doubt.other.from}: ${now ? 'translated' : 'left as it was'} in ${Math.round((Date.now() - t0) / 1000)} s${why ? ` (${why})` : ''}. It began: ${doubt.text.slice(0, 200).replace(/\s+/g, ' ')}`);
-        if (now) { doubt.mended.push({ was: doubt.text.trim().slice(0, 60), now: now.slice(0, 60) }); doubt.text = now; doubt.strange = []; }
+        if (now) { doubt.mended.push({ was: doubt.text.trim().slice(0, 60), now: now.slice(0, 60), all: now }); doubt.text = now; doubt.strange = []; }
       } catch (e) { console.log(`[proof] ${e.message}`); }
       // letters of another language in the middle of a sentence: only those lines are written again, and put in (lib/proof.js)
       let part = doubt && doubt.strange.length && !talk && proof.linesWith(doubt.text, doubt.strange);
