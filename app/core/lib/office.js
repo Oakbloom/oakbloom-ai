@@ -315,7 +315,7 @@ function inStep(rows, { stepped } = {}) {
 const FACT = /%|(?<!\p{L})(?:rate|term|months?|years?|days|periods?|number of|no\. of|per|monthly|price each|ränta|räntesats|löptid|månader|år|dagar|antal|per månad|månadskostnad|månadsbetalning)(?!\p{L})/iu;
 function facts(rows, ri, ci) {
   const alone = r => r && typeof r[0] === 'string' && r[0].trim() && r.every((v, i) => i === 0 || i === ci || v == null || v === '' || (typeof v === 'string' && !counts(v)));
-  let n = 0; for (let r = ri - 1; r >= 0 && alone(rows[r]) && rows[r][ci] != null && rows[r][ci] !== ''; r--) if (!isTotal(rows[r]) && (FACT.test(rows[r][0]) || /%\s*$/.test(String(rows[r][ci])))) n++;
+  let n = 0; for (let r = ri - 1; r >= 0 && alone(rows[r]) && rows[r][ci] != null && rows[r][ci] !== ''; r--) if (!isTotal(rows[r]) && (FACT.test(rows[r][0].replace(/\([^)]*\)/g, '').replace(Math.abs(numOf(rows[r][ci])) > 100 ? /%/g : /$^/, '')) || /%\s*$/.test(String(rows[r][ci])))) n++;   // 2.224: "Savings (10%)" 3200 is an amount
   return alone(rows[ri]) && n > 0;
 }
 function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere, stepped, fixed } = {}) {
@@ -333,7 +333,7 @@ function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere,
       let from = ri, air = 0; const above = []; while (air < 2 && from > top + 2 && (rows[from - 1] || []).every(x => x == null || (typeof x === 'string' && !x.trim()))) { from--; air++; } const end = ri - air;
       while (from > top && !isTotal(rows[from - 1]) && numOf(rows[from - 1][ci]) != null) { from--; above.push(numOf(rows[from][ci])); }
       // 2.224: an income on top of the costs is no part of them (seen: "add up to 50999", with the income in it, for 18,999).
-      const named = r => String((r || []).find(x => x != null && x !== '') ?? ''); if (!INCOME.test(named(row))) while (above.length > 2 && INCOME.test(named(rows[from]))) { from++; above.pop(); }
+      const named = r => String((r || []).find(x => x != null && x !== '') ?? ''); if (!INCOME.test(named(row)) && above.every(x => x >= 0)) while (above.length > 2 && INCOME.test(named(rows[from]))) { from++; above.pop(); }
       if (above.length < 2) return v;
       // 2.224: with formulas over these numbers the sum is more than them: not told (seen: "add up to 11080 (=SUM(D4:D5))" where D2 and D3 were formulas).
       const more = from > top && !isTotal(rows[from - 1]) && numOf(rows[from - 1][ci]) == null && counts(rows[from - 1][ci]);
@@ -359,16 +359,23 @@ function withTotals(rows, { wrong, made, asTyped, empty, moved, mended, nowhere,
       return { formula, value: n, format: v && v.format };
     });
   });
-  return asTyped ? done : whatIsLeft(done, fixed);
+  return asTyped ? done : whatIsLeft(done, fixed, wrong);
 }
 // 2.224: "Left over 9800", typed, is the income less the total above (and what stands between them): written as that, so it follows a change, and
 // it follows a total that was just put right. Only when exactly one number of the column above makes it come out.
-function whatIsLeft(rows, fixed) {
+function whatIsLeft(rows, fixed, wrong) {
   const val = v => (v && typeof v === 'object' && v.formula ? (typeof v.value === 'number' ? v.value : null) : numOf(v)), label = r => (r || []).find(v => v != null && v !== '');
   return rows.map((row, ri) => {
     if (ri < 3 || !LEFT.test(String(label(row) ?? ''))) return row;
     return row.map((v, ci) => {
       const n = numOf(v); if (n == null) return v;
+      // costs with a minus: what is left is the sum of them all (seen: 10,801 under numbers that come to 9,801)
+      const list = []; for (let r = ri - 1; r > 0 && (val(rows[r][ci]) != null || rows[r].every(x => x == null || x === '')); r--) if (val(rows[r][ci]) != null) list.push(r);
+      if (list.length > 2 && !list.some(r => isTotal(rows[r])) && list.filter(r => val(rows[r][ci]) < 0).length > 1 && list.some(r => val(rows[r][ci]) > 0)) {
+        const sum = +list.reduce((a, r) => a + val(rows[r][ci]), 0).toFixed(6), formula = `=SUM(${colName(ci)}${list[list.length - 1] + 1}:${colName(ci)}${ri})`;
+        if (Math.abs(sum - n) <= 0.005) return { formula, value: sum, format: v && v.format };
+        if (wrong) wrong.push({ cell: colName(ci) + (ri + 1), n, sum, formula }); return v;
+      }
       let t = ri - 1; while (t > 1 && !(isTotal(rows[t]) && rows[t][ci] && rows[t][ci].formula)) t--; if (t <= 1) return v;
       const total = rows[t][ci], between = []; for (let r = t + 1; r < ri; r++) if (val(rows[r][ci]) != null) between.push(r);
       const first = +(/SUM\([A-Z]+(\d+)/.exec(total.formula) || [])[1] - 1, sum = total.was ?? val(total), ways = [];
@@ -419,7 +426,7 @@ const typedNumber = v => {
 };
 // 2.203: what the formulas come to (lib/formulas.js): written into the file, for programs that only show it, and told to the model.
 // 2.209: "Remaining" as the sum of the costs alone, with the income in the row right above the first of them (seen: -22,199 where 9,801 was left).
-const LEFT = /^\s*(?:(?:money|amount|what(?:'s| is))\s+)?(?:remaining|left|balance|kvar|återstår|saldo)(?![\p{L}\p{N}])/iu, INCOME = /^\s*(?:(?:monthly|total|net|månads)[\s-]*)?(?:income|salary|wages?|inkomst(?:er)?|nettolön|lön)(?![\p{L}\p{N}]|\s+tax)/iu;
+const LEFT = /^\s*(?:(?:money|amount|what(?:'s| is))\s+)?(?:remaining|left(?:[ -]?over)?|balance|kvar|återstår|saldo)(?![\p{L}\p{N}])/iu, INCOME = /^\s*(?:(?:monthly|total|net|månads)[\s-]*)?(?:income|salary|wages?|inkomst(?:er)?|nettolön|lön)(?![\p{L}\p{N}]|\s+tax)/iu;
 function incomeLeftOut(rows) {
   const found = [], label = r => (Array.isArray(r) ? r.find(v => v != null && v !== '') : null);
   rows.forEach((r, ri) => { if (LEFT.test(String(label(r) ?? ''))) r.forEach((v, ci) => {

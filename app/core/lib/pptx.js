@@ -290,6 +290,8 @@ const rels = list => XML + `<Relationships xmlns="http://schemas.openxmlformats.
 
 // zip: the packer in office.js. Returns { buffer, slides }.
 function makePptx(markdown, { title = '', zip, pics = new Map() } = {}) {
+  // 2.224: a page break stood as text on the slide
+  markdown = String(markdown).replace(/^[ \t]*\\(?:pagebreak|newpage)[ \t]*$(?=\s*(#)?)/gim, (_, title) => (title ? '' : '---'));
   let blocks = splitSlides(markdown).map(parseSlide);
   // "# Name of the talk" alone, and then the real title slide.
   if (blocks.length > 2 && !blocks[0].items.length && !blocks[0].pics.length && titleLike(blocks[1]) && blocks[1].items.length && blocks[1].items.every(i => i.kind === 'text')) blocks.shift();
